@@ -101,7 +101,6 @@ public class MainActivity extends BridgeActivity {
 
         registerPlugin(TimerNotificationPlugin.class);
         registerPlugin(StrictModePlugin.class);
-        registerPlugin(AccessibilityBlockerPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Lock default app orientation strictly to portrait on launch

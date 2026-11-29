@@ -73,12 +73,6 @@ import {
   StrictModeConfigModal,
   StrictCountdownWarningModal,
 } from './StrictModeModal';
-import {
-  AccessibilityBlocker,
-  loadBlockShortsReelsEnabled,
-  saveBlockShortsReelsEnabled,
-  REELS_BLOCKER_TOAST_ID,
-} from '../../lib/accessibility-blocker';
 import { soundFx, AmbientSoundType } from '../../lib/audio';
 import { useAtmosphere } from '../focus/useAtmosphere';
 import confetti from 'canvas-confetti';
@@ -219,7 +213,6 @@ export function StudyTimer() {
   // Strict Mode State & Background Enforcement (Strictly Native Android Only)
   const [isAndroid, setIsAndroid] = useState(false);
   const [isStrictMode, setIsStrictMode] = useState(false);
-  const [isBlockShortsReels, setIsBlockShortsReels] = useState(false);
   const [allowedApps, setAllowedApps] = useState<string[]>([]);
   const [isAllowedAppsModalOpen, setIsAllowedAppsModalOpen] = useState(false);
   const [isStrictConfigOpen, setIsStrictConfigOpen] = useState(false);
@@ -229,7 +222,6 @@ export function StudyTimer() {
   const pendingStartSubjectIdRef = useRef<string | null>(null);
   const [hasUsagePerm, setHasUsagePerm] = useState(false);
   const [hasOverlayPerm, setHasOverlayPerm] = useState(false);
-  const [hasAccessibilityPerm, setHasAccessibilityPerm] = useState(false);
   const [isDeviceAdminActive, setIsDeviceAdminActive] = useState(false);
 
   // Optional Timer Alarm state for Countdown, Ultra Strict & Pomodoro modes
@@ -266,14 +258,9 @@ export function StudyTimer() {
   isStrictModeRef.current = isStrictMode;
   const isUltraStrictRef = useRef(isUltraStrict);
   isUltraStrictRef.current = isUltraStrict;
-  const isBlockShortsReelsRef = useRef(isBlockShortsReels);
-  isBlockShortsReelsRef.current = isBlockShortsReels;
   const allowedAppsRef = useRef(allowedApps);
   allowedAppsRef.current = allowedApps;
-  const pendingEnableReelsRef = useRef(false);
   const pendingEnableDeviceAdminRef = useRef(false);
-  const isTogglingReelsRef = useRef(false);
-  const lastReelsToggleTimeRef = useRef(0);
   const isTogglingStrictRef = useRef(false);
   const lastStrictToggleTimeRef = useRef(0);
   const isTogglingUltraRef = useRef(false);
@@ -293,7 +280,6 @@ export function StudyTimer() {
         setTimerMode('countdown');
       }
       setAllowedApps(loadAllowedApps());
-      setIsBlockShortsReels(loadBlockShortsReelsEnabled());
     }
   }, []);
 
@@ -303,13 +289,6 @@ export function StudyTimer() {
     if (isAndroid) {
       StrictMode.hasUsagePermission().then(({ granted }) => setHasUsagePerm(granted)).catch(() => { });
       StrictMode.hasOverlayPermission().then(({ granted }) => setHasOverlayPerm(granted)).catch(() => { });
-      AccessibilityBlocker.isServiceEnabled().then((enabled) => {
-        setHasAccessibilityPerm(enabled);
-        if (!enabled) {
-          setIsBlockShortsReels(false);
-          saveBlockShortsReelsEnabled(false);
-        }
-      }).catch(() => { });
       StrictMode.isDeviceAdminActive().then(({ active }) => {
         if (!isUltraStrict) {
           setIsDeviceAdminActive(false);
@@ -523,65 +502,6 @@ export function StudyTimer() {
     }
   };
 
-  const handleToggleBlockShortsReels = async () => {
-    const now = Date.now();
-    if (now - lastReelsToggleTimeRef.current < 400 || isTogglingReelsRef.current) {
-      return;
-    }
-    lastReelsToggleTimeRef.current = now;
-    isTogglingReelsRef.current = true;
-
-    try {
-      if (isStudying) {
-        toast('Reels & Shorts Blocker cannot be changed during active focus sessions', {
-          id: REELS_BLOCKER_TOAST_ID,
-          icon: '🔒',
-        });
-        return;
-      }
-      const enabled = await AccessibilityBlocker.isServiceEnabled().catch(() => false);
-      setHasAccessibilityPerm(enabled);
-      if (!enabled) {
-        pendingEnableReelsRef.current = true;
-        toast('Accessibility permission required to block Reels & Shorts. Please grant in Settings.', {
-          id: REELS_BLOCKER_TOAST_ID,
-          icon: '⚙️',
-        });
-        try {
-          await AccessibilityBlocker.openSettings();
-        } catch (e) {
-          console.warn('[AccessibilityBlocker] openSettings failed:', e);
-        }
-        return;
-      }
-
-      setIsBlockShortsReels((prev) => {
-        const nextVal = !prev;
-        saveBlockShortsReelsEnabled(nextVal);
-        if (nextVal) {
-          toast.success('Reels & Shorts Blocker enabled', { id: REELS_BLOCKER_TOAST_ID, icon: '🛡️' });
-        } else {
-          toast('Reels & Shorts Blocker disabled', { id: REELS_BLOCKER_TOAST_ID });
-        }
-        return nextVal;
-      });
-      triggerHaptic('medium');
-    } finally {
-      setTimeout(() => {
-        isTogglingReelsRef.current = false;
-      }, 350);
-    }
-  };
-
-  const handleRequestAccessibilityPermission = async () => {
-    pendingEnableReelsRef.current = true;
-    try {
-      await AccessibilityBlocker.openSettings();
-    } catch (e) {
-      console.warn('[AccessibilityBlocker] openSettings failed:', e);
-    }
-  };
-
   const handleRequestDeviceAdmin = async () => {
     if (!isAndroid) return;
     pendingEnableDeviceAdminRef.current = true;
@@ -610,23 +530,6 @@ export function StudyTimer() {
         setHasUsagePerm(usageGranted);
         const { granted: overlayGranted } = await StrictMode.hasOverlayPermission();
         setHasOverlayPerm(overlayGranted);
-        const accessibilityEnabled = await AccessibilityBlocker.isServiceEnabled().catch(() => false);
-        setHasAccessibilityPerm(accessibilityEnabled);
-        if (accessibilityEnabled) {
-          if (pendingEnableReelsRef.current) {
-            setIsBlockShortsReels(true);
-            saveBlockShortsReelsEnabled(true);
-            pendingEnableReelsRef.current = false;
-            toast.success('Accessibility granted! Reels & Shorts Blocker enabled', {
-              id: REELS_BLOCKER_TOAST_ID,
-              icon: '🛡️',
-            });
-          }
-        } else {
-          setIsBlockShortsReels(false);
-          saveBlockShortsReelsEnabled(false);
-          pendingEnableReelsRef.current = false;
-        }
         const { active: adminActive } = await StrictMode.isDeviceAdminActive();
         if (!isUltraStrictRef.current) {
           setIsDeviceAdminActive(false);
@@ -687,31 +590,6 @@ export function StudyTimer() {
       }
     };
   }, [isAndroid, isPermissionModalOpen]);
-
-  // When opening Strict Mode settings modal, immediately re-verify accessibility & usage permissions
-  useEffect(() => {
-    if (isAndroid && isStrictConfigOpen) {
-      AccessibilityBlocker.isServiceEnabled().then((enabled) => {
-        setHasAccessibilityPerm(enabled);
-        if (enabled && pendingEnableReelsRef.current) {
-          setIsBlockShortsReels(true);
-          saveBlockShortsReelsEnabled(true);
-          pendingEnableReelsRef.current = false;
-        }
-      }).catch(() => { });
-    }
-  }, [isAndroid, isStrictConfigOpen]);
-
-  // Enable / disable Accessibility Reels & Shorts Blocker based on active study session
-  // Bypassed when the session was started remotely from PC/desktop
-  useEffect(() => {
-    if (!isAndroid) return;
-    if (isStudying && isBlockShortsReels && !isRemoteSession) {
-      AccessibilityBlocker.enable().catch(() => { });
-    } else {
-      AccessibilityBlocker.disable().catch(() => { });
-    }
-  }, [isStudying, isBlockShortsReels, isAndroid, isRemoteSession]);
 
   // Background app monitoring via Capacitor App listener
   useEffect(() => {
@@ -2994,19 +2872,19 @@ export function StudyTimer() {
               }}
               className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-full border text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 ${isRemoteSession
                 ? 'border-sky-500/30 bg-sky-500/10 text-sky-400 font-medium'
-                : isStrictMode || isBlockShortsReels
+                : isStrictMode
                   ? 'border-white/20 bg-white/10 text-white font-medium shadow-xs'
                   : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
                 }`}
               title={
                 isRemoteSession
                   ? 'Remote session active from desktop (Strict Mode bypassed on phone)'
-                  : isStudying && (isStrictMode || isBlockShortsReels)
-                    ? (isUltraStrict ? 'Ultra Strict Mode is active (all apps locked)' : 'Strict / Blocker is active and locked during study')
-                    : (isUltraStrict ? 'Ultra Strict Mode (Full Lockdown)' : 'Strict Mode & Reels Blocker')
+                  : isStudying && isStrictMode
+                    ? (isUltraStrict ? 'Ultra Strict Mode is active (all apps locked)' : 'Strict Mode is active and locked during study')
+                    : (isUltraStrict ? 'Ultra Strict Mode (Full Lockdown)' : 'Strict Mode')
               }
             >
-              <Shield className={`w-3.5 h-3.5 shrink-0 ${isRemoteSession ? 'text-sky-400' : isStrictMode || isBlockShortsReels ? 'text-emerald-400' : 'text-[var(--text-dim)]'}`} />
+              <Shield className={`w-3.5 h-3.5 shrink-0 ${isRemoteSession ? 'text-sky-400' : isStrictMode ? 'text-emerald-400' : 'text-[var(--text-dim)]'}`} />
               <span>
                 {isRemoteSession
                   ? 'Remote Focus'
@@ -3014,15 +2892,13 @@ export function StudyTimer() {
                     ? 'Ultra: ON'
                     : isStrictMode
                       ? 'Strict: ON'
-                      : isBlockShortsReels
-                        ? 'Reels: Block'
-                        : 'Strict: OFF'}
+                      : 'Strict: OFF'}
               </span>
-              {!isRemoteSession && (isStrictMode || isBlockShortsReels) && (
+              {!isRemoteSession && isStrictMode && (
                 <span className="inline-flex items-center gap-1 ml-0.5">
                   {isStudying ? (
                     <Lock className="w-3 h-3 text-white/50 shrink-0" />
-                  ) : isStrictMode && allowedApps.length > 0 ? (
+                  ) : allowedApps.length > 0 ? (
                     <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-white/80 leading-none">
                       {allowedApps.length}
                     </span>
@@ -3081,10 +2957,8 @@ export function StudyTimer() {
           onClose={() => setIsStrictConfigOpen(false)}
           isStrictMode={isStrictMode}
           isUltraStrict={isUltraStrict}
-          isBlockShortsReels={isBlockShortsReels}
           onToggleStrictMode={handleToggleStrictMode}
           onToggleUltraStrict={handleToggleUltraStrict}
-          onToggleBlockShortsReels={handleToggleBlockShortsReels}
           allowedAppsCount={allowedApps.length}
           onOpenAllowedApps={() => {
             if (isStudying) {
@@ -3096,11 +2970,9 @@ export function StudyTimer() {
           }}
           hasUsagePermission={hasUsagePerm}
           hasOverlayPermission={hasOverlayPerm}
-          hasAccessibilityPermission={hasAccessibilityPerm}
           isDeviceAdminActive={isDeviceAdminActive}
           onRequestUsagePermission={handleRequestPermission}
           onRequestOverlayPermission={handleRequestOverlayPermission}
-          onRequestAccessibilityPermission={handleRequestAccessibilityPermission}
           onRequestDeviceAdmin={handleRequestDeviceAdmin}
           isFocusing={isStudying}
         />

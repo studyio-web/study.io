@@ -86,19 +86,7 @@ export default function PrivacyPage() {
           <div className="space-y-4 pt-1">
             <div className="space-y-1">
               <h3 className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wide">
-                A. Accessibility Service (android.permission.BIND_ACCESSIBILITY_SERVICE)
-              </h3>
-              <p className="text-sm leading-relaxed text-slate-300">
-                <strong>Purpose:</strong> Used exclusively if you enable the optional &ldquo;Block Reels &amp; Shorts&rdquo; feature. When active, it checks window state transitions to detect when short-form video players (such as Instagram Reels or YouTube Shorts) are opened during a study session, prompting you back to your study timer.
-              </p>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                <strong>Guarantees:</strong> It does not monitor keyboard input, read text on your screen, inspect chat contents, or run outside an active focus session. When your timer pauses or reaches zero, this service automatically becomes inactive.
-              </p>
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wide">
-                B. Device Admin (android.permission.BIND_DEVICE_ADMIN)
+                A. Device Admin (android.permission.BIND_DEVICE_ADMIN)
               </h3>
               <p className="text-sm leading-relaxed text-slate-300">
                 <strong>Purpose:</strong> Used exclusively in &ldquo;Ultra Strict Mode&rdquo; to prevent impulsive app uninstallation while a locked study timer countdown is running.
@@ -110,13 +98,25 @@ export default function PrivacyPage() {
 
             <div className="space-y-1">
               <h3 className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wide">
-                C. Usage Access (android.permission.PACKAGE_USAGE_STATS)
+                B. Usage Access (android.permission.PACKAGE_USAGE_STATS)
               </h3>
               <p className="text-sm leading-relaxed text-slate-300">
                 <strong>Purpose:</strong> Used in Strict Mode to compare the active foreground package identifier against your permitted apps whitelist.
               </p>
               <p className="text-xs text-slate-400 leading-relaxed">
                 <strong>Guarantees:</strong> App usage evaluation is performed purely in volatile memory on your device. Your overall app usage history or browsing activity is never stored, tracked, or uploaded.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wide">
+                C. Display Over Other Apps (android.permission.SYSTEM_ALERT_WINDOW)
+              </h3>
+              <p className="text-sm leading-relaxed text-slate-300">
+                <strong>Purpose:</strong> Used in Strict Mode to display the distraction blocker overlay when a restricted app is opened during an active focus session.
+              </p>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                <strong>Guarantees:</strong> The overlay only triggers when a non-whitelisted app comes to the foreground during a study session. It cannot interact with, read, or capture third-party application content.
               </p>
             </div>
           </div>

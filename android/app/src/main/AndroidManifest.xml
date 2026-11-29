@@ -136,20 +136,6 @@
             android:turnScreenOn="true"
             android:exported="false" />
 
-        <!-- Accessibility Service to block Instagram Reels and YouTube Shorts -->
-        <service
-            android:name=".ShortsReelsBlockerService"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:label="@string/accessibility_service_label"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
-
         <!-- Alarm Foreground Service for Countdown & Pomodoro Alarm -->
         <service
             android:name=".AlarmService"

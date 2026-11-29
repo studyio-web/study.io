@@ -775,18 +775,18 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               <ChevronDown className="w-4 h-4 text-zinc-300 transition-transform duration-200 group-open:rotate-180 shrink-0 ml-3" />
             </summary>
             <p className="mt-3 text-sm sm:text-base text-zinc-300 leading-relaxed font-sans">
-              On Android, Strict Mode uses on-device Accessibility and Device Admin permissions to prevent opening distracting apps while your timer is running. Device Admin blocks uninstalling and System Shield guards phone settings to prevent force-stopping until the countdown finishes.
+              On Android, Strict Mode uses on-device Usage Access and Device Admin permissions to prevent opening distracting apps while your timer is running. Device Admin blocks uninstalling and System Shield guards phone settings to prevent force-stopping until the countdown finishes.
             </p>
           </details>
 
           {/* FAQ 4 */}
           <details className="group rounded-2xl bg-white/[0.02] border border-white/[0.08] p-5 sm:p-6 transition-all duration-200 open:bg-white/[0.04] open:border-white/[0.14]">
             <summary className="font-hud font-bold text-base sm:text-lg text-white flex items-center justify-between cursor-pointer list-none select-none">
-              <span>Can I block just Reels and Shorts?</span>
+              <span>Can I allow specific study apps during Strict Mode?</span>
               <ChevronDown className="w-4 h-4 text-zinc-300 transition-transform duration-200 group-open:rotate-180 shrink-0 ml-3" />
             </summary>
             <p className="mt-3 text-sm sm:text-base text-zinc-300 leading-relaxed font-sans">
-              Yes. When the Reels &amp; Shorts blocker is active, study.io detects and exits short-form video feeds inside apps like Instagram and YouTube while leaving direct messages, study materials, and searches accessible.
+              Yes. You can customize your Allowed Apps list so essential tools like calculators, note-taking apps, and dictionary apps remain accessible while all distracting apps and games stay locked.
             </p>
           </details>
 

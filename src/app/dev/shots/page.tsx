@@ -243,7 +243,7 @@ export default function DevShotsPage() {
             <div className="w-full h-full flex flex-col justify-between p-6 pt-12">
               <div className="border-b border-white/[0.08] pb-4">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-cyan-400 font-bold">
-                  Accessibility Blocker
+                  Focus Shield
                 </span>
                 <h3 className="text-xl font-bold text-white tracking-tight mt-1">Reels & Shorts Blocker</h3>
                 <p className="text-xs text-slate-400 font-mono mt-1">
