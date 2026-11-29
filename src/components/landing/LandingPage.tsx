@@ -315,12 +315,12 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         <div className="max-w-5xl mx-auto text-center flex flex-col items-center">
           {/* Big Hero Display Headline (64-80px desktop, 40px mobile) */}
           <h1 className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] text-white tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance">
-            The focus app built for rank-chasing students
+            study.io — The focus app built for rank-chasing students
           </h1>
 
           {/* Subtext: one accurate sentence */}
           <p className="mt-6 sm:mt-8 text-base sm:text-xl text-white/70 max-w-2xl mx-auto leading-relaxed text-balance">
-            Lock down distractions on your phone, track deep work with precision timers, and climb 23 seasonal ranks from Bronze to Grandmaster.
+            Study IO locks down distractions on your phone, tracks deep work with precision timers, and climbs 23 seasonal ranks from Bronze to Grandmaster.
           </p>
 
           {/* Action CTAs */}

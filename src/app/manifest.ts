@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'study.io - Focus & Habit Tracking',
+    name: 'study.io (Study IO) - Focus & Habit Tracking',
     short_name: 'study.io',
     description: 'Gamified collaborative focus and habit tracking platform',
     start_url: '/',
