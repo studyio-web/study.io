@@ -300,7 +300,9 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun stopAlarm(call: PluginCall) {
         try {
-            Log.d(TAG, "stopAlarm called from plugin: stopping AlarmService and clearing ringing state")
+            Log.d(TAG, "stopAlarm called from plugin: canceling pending alarms, stopping AlarmService and clearing ringing state")
+            AlarmScheduler.cancelAlarm(context)
+            AlarmScheduler.markAlarmDismissed(context)
             AlarmService.stopAlarmService(context)
             (activity as? MainActivity)?.clearAlarmWindowFlags()
             call.resolve()

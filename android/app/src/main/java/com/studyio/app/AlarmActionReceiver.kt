@@ -18,7 +18,9 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         Log.i(TAG, "AlarmActionReceiver received: $action")
 
-        // Stop the currently ringing foreground AlarmService
+        // Stop pending/active alarms synchronously before emitting event to WebView
+        AlarmScheduler.cancelAlarm(context)
+        AlarmScheduler.markAlarmDismissed(context)
         AlarmService.stopAlarmService(context)
 
         when (action) {

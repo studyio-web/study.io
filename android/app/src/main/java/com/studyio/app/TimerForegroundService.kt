@@ -140,7 +140,7 @@ class TimerForegroundService : Service() {
             if (inst != null && isServiceRunning) {
                 val running = inst.isRunning && !inst.isPaused
                 val liveElapsed = inst.getCurrentElapsedSeconds()
-                val isCompleted = (inst.mode == "countdown" && inst.targetSeconds > 0 && liveElapsed >= inst.targetSeconds)
+                val isCompleted = inst.hasCompletedCurrentTarget || ((inst.mode == "countdown" || inst.mode == "pomodoro") && inst.targetSeconds > 0 && liveElapsed >= inst.targetSeconds)
                 return LiveTimerState(
                     isActive = inst.isRunning || inst.isPaused || isCompleted,
                     isRunning = running && !isCompleted,
@@ -301,6 +301,8 @@ class TimerForegroundService : Service() {
     private var phase: String = "work"
     private var isRunning: Boolean = false
     private var isPaused: Boolean = false
+    @Volatile
+    private var hasCompletedCurrentTarget: Boolean = false
     private var startedAtMs: Long = 0L
     private var startedElapsedRealtime: Long = 0L
     private var baseElapsedSeconds: Int = 0
@@ -676,6 +678,7 @@ class TimerForegroundService : Service() {
         when (action) {
             ACTION_START -> {
                 parseIntentExtras(intent)
+                hasCompletedCurrentTarget = false
                 isRunning = true
                 isPaused = false
                 acquireWakeLock()
@@ -687,15 +690,20 @@ class TimerForegroundService : Service() {
             }
 
             ACTION_UPDATE -> {
+                val prevPhase = phase
+                val prevTarget = targetSeconds
                 parseIntentExtras(intent)
+                if (phase != prevPhase || targetSeconds != prevTarget) {
+                    hasCompletedCurrentTarget = false
+                }
                 savePersistedState()
                 if (isRunning && !isPaused) {
                     acquireWakeLock()
                     reanchorNotification()
+                    scheduleFinishCheckIfNeeded()
                 } else {
                     updateNotification()
                 }
-                scheduleFinishCheckIfNeeded()
             }
 
             ACTION_PAUSE -> {
@@ -809,6 +817,7 @@ class TimerForegroundService : Service() {
         }
         startedAtMs = System.currentTimeMillis()
         startedElapsedRealtime = SystemClock.elapsedRealtime()
+        hasCompletedCurrentTarget = false
         isRunning = true
         isPaused = false
         acquireWakeLock()
@@ -822,6 +831,7 @@ class TimerForegroundService : Service() {
 
     private fun handleStop() {
         Log.d(TAG, "Stopping TimerForegroundService")
+        hasCompletedCurrentTarget = false
         cancelScheduledFinishCheck()
         releaseWakeLock()
         stopStrictMonitoring()
@@ -1217,6 +1227,13 @@ class TimerForegroundService : Service() {
     }
 
     private fun onTimerTargetReached() {
+        val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+        if (hasCompletedCurrentTarget || (!isRunning && prefs.getBoolean("is_completed", false))) {
+            Log.d("StudyAlarm", "TimerForegroundService: ignoring duplicate onTimerTargetReached (already completed)")
+            cancelScheduledFinishCheck()
+            return
+        }
+        hasCompletedCurrentTarget = true
         Log.d("StudyAlarm", "TimerForegroundService: onTimerTargetReached: mode=$mode, phase=$phase, isUltra=$isUltraStrict")
         cancelScheduledFinishCheck()
         val wasUltra = isUltraStrict

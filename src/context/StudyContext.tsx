@@ -349,7 +349,7 @@ export function getStoredSessions(uid?: string, subjectList: Subject[] = [], cur
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch {}
+  } catch { }
   return [];
 }
 
@@ -360,7 +360,7 @@ export function persistSessionsToLocalStorage(sessions: StudySession[], uid?: st
     const recent = sessions.filter(s => new Date(s.startTime || (s as any).started_at || 0).getTime() >= oneMonthAgo);
     try {
       localStorage.setItem('studyio_cached_recent_sessions', JSON.stringify(recent.slice(0, 100)));
-    } catch {}
+    } catch { }
 
     if (db && db.sessions) {
       const dbRecords = recent.map(s => ({
@@ -375,9 +375,9 @@ export function persistSessionsToLocalStorage(sessions: StudySession[], uid?: st
         client_session_id: s.client_session_id || s.id,
         created_at: s.startTime,
       }));
-      db.sessions.clear().then(() => db.sessions.bulkPut(dbRecords)).catch(() => {});
+      db.sessions.clear().then(() => db.sessions.bulkPut(dbRecords)).catch(() => { });
     }
-  } catch {}
+  } catch { }
 }
 
 export function deduplicateSubjects(list: Subject[]): Subject[] {
@@ -418,7 +418,7 @@ export const getStoredLastSeenLevel = (userId?: string): number | null => {
     }
     const globalVal = localStorage.getItem('last_seen_level') || localStorage.getItem('studypulse_last_seen_level');
     if (globalVal !== null && !isNaN(Number(globalVal))) return Number(globalVal);
-  } catch {}
+  } catch { }
   return null;
 };
 
@@ -430,7 +430,7 @@ export const setStoredLastSeenLevel = (level: number, userId?: string) => {
     }
     localStorage.setItem('last_seen_level', String(level));
     localStorage.setItem('studypulse_last_seen_level', String(level));
-  } catch {}
+  } catch { }
 };
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
@@ -457,7 +457,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Hydrate persistent device_id from Capacitor Preferences on app launch
   useEffect(() => {
-    initDeviceId().catch(() => {});
+    initDeviceId().catch(() => { });
   }, []);
 
   // Request native notification permissions
@@ -490,7 +490,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             return deduplicateSubjects(parsed);
           }
         }
-      } catch {}
+      } catch { }
     }
     return [];
   });
@@ -509,7 +509,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem(getSelectedSubjectStorageKey(uid));
         localStorage.removeItem('study_io_selected_subject_guest');
         localStorage.removeItem('studypulse_selected_subject_id');
-      } catch {}
+      } catch { }
     }
   }, [user?.id]);
 
@@ -529,7 +529,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             data: { current_subject_id: id }
           }).catch(e => console.warn('Failed to sync subject selection:', e));
         }
-      } catch {}
+      } catch { }
     }
   }, [subjects]);
 
@@ -579,7 +579,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const saved = localStorage.getItem('studyio_timer_mode');
         if (saved === 'stopwatch' || saved === 'pomodoro' || saved === 'countdown') return saved as TimerMode;
-      } catch (e) {}
+      } catch (e) { }
     }
     return 'stopwatch';
   });
@@ -592,7 +592,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           const parsed = parseInt(saved, 10);
           if (!isNaN(parsed) && parsed > 0) return parsed;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     return 3600;
   });
@@ -603,7 +603,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('studyio_timer_countdown_target', String(target));
-      } catch (e) {}
+      } catch (e) { }
     }
   }, []);
 
@@ -630,7 +630,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       if (typeof window !== 'undefined') {
         try {
           localStorage.setItem('studyio_ultra_strict_enabled', next ? 'true' : 'false');
-        } catch {}
+        } catch { }
       }
       return next;
     });
@@ -641,7 +641,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('studyio_timer_mode', mode);
-      } catch {}
+      } catch { }
     }
     if (isUltra !== undefined) {
       setIsUltraStrict(isUltra);
@@ -676,12 +676,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', uid)
-        .then(() => {}, () => {});
+        .then(() => { }, () => { });
     } catch (err) {
       console.warn('[Realtime Broadcast timer_mode_sync error]:', err);
     }
   }, [user?.id, setIsUltraStrict, setCountdownTarget]);
-  
+
   const [isStudying, setIsStudying] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -689,7 +689,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
         const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
         return (wasActive && savedStart > 0) || (!isNaN(savedSec) && savedSec > 0);
-      } catch {}
+      } catch { }
     }
     return false;
   });
@@ -704,7 +704,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
         if (!wasActive && !isNaN(savedSec) && savedSec > 0) return true;
         return false;
-      } catch {}
+      } catch { }
     }
     return false;
   });
@@ -721,7 +721,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           return Math.max(!isNaN(savedSec) && savedSec > 0 ? savedSec : 0, Math.floor((Date.now() - savedStart) / 1000));
         }
         return !isNaN(savedSec) && savedSec > 0 ? savedSec : 0;
-      } catch {}
+      } catch { }
     }
     return 0;
   });
@@ -730,7 +730,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const saved = localStorage.getItem('studyio_timer_pomodoro_phase');
         if (saved === 'work' || saved === 'shortBreak' || saved === 'longBreak') return saved as PomodoroPhase;
-      } catch (e) {}
+      } catch (e) { }
     }
     return 'work';
   });
@@ -739,11 +739,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const saved = localStorage.getItem('studypulse_pomodoro_preset');
         if (saved === '25/5' || saved === '50/10') return saved;
-      } catch {}
+      } catch { }
     }
     return '25/5';
   });
   const [pomodoroCompletedPhase, setPomodoroCompletedPhase] = useState<PomodoroCompletedPhase>(null);
+  const pomodoroCompletedPhaseRef = useRef<PomodoroCompletedPhase>(null);
+  pomodoroCompletedPhaseRef.current = pomodoroCompletedPhase;
 
   const pomodoroWorkDuration = useMemo(() => {
     return pomodoroPreset === '50/10' ? 50 * 60 : 25 * 60;
@@ -761,7 +763,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroPresetState(preset);
     try {
       localStorage.setItem('studypulse_pomodoro_preset', preset);
-    } catch {}
+    } catch { }
     setElapsedSeconds(0);
     accumulatedSecondsRef.current = 0;
     idleCheckFiredRef.current = false;
@@ -807,7 +809,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const storedUser = localStorage.getItem('studypulse_active_user');
         if (storedUser) uid = JSON.parse(storedUser)?.id;
-      } catch {}
+      } catch { }
     }
     return getStoredSessions(uid);
   });
@@ -896,12 +898,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (user?.id && !user.id.startsWith('user-scholar')) {
           updateProfile({ last_acknowledged_season: seasonRecap.newSeasonId });
         }
-      } catch {}
+      } catch { }
     }
     setSeasonRecap(null);
     try {
       localStorage.removeItem('studypulse_season_recap');
-    } catch {}
+    } catch { }
   }, [seasonRecap, user?.id, updateProfile]);
 
   // Developer / Test simulation of monthly season soft-reset
@@ -928,7 +930,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         localStorage.setItem(`has_seen_recap_${prevMonth}`, 'false');
         localStorage.setItem('studypulse_season_recap', JSON.stringify(emptyRecapPayload));
-      } catch {}
+      } catch { }
       setSeasonRecap(null);
       return;
     }
@@ -951,7 +953,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         localStorage.setItem(`has_seen_recap_${prevMonth}`, 'false');
         localStorage.setItem('studypulse_season_recap', JSON.stringify(firstRecap));
-      } catch {}
+      } catch { }
       return;
     }
 
@@ -974,7 +976,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(`has_seen_recap_${prevMonth}`, 'false');
       localStorage.setItem('studypulse_season_recap', JSON.stringify(recap));
-    } catch {}
+    } catch { }
   }, [updateProfile]);
 
   const [seasonResetAlert, setSeasonResetAlert] = useState<SeasonResetData | null>(null);
@@ -989,7 +991,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(`has_seen_recap_${currentMonth}`, 'true');
       localStorage.setItem('has_seen_recap_current', 'true');
       localStorage.setItem('studypulse_recap_viewed', 'true');
-    } catch {}
+    } catch { }
   }, []);
 
   const simulateSeasonResetModal = useCallback((mockData?: Partial<SeasonResetData>) => {
@@ -1023,7 +1025,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const isAcknowledged = localStorage.getItem(`season_reset_alert_acknowledged_${safeKey}`) === 'true';
         if (isAcknowledged) return;
-      } catch {}
+      } catch { }
 
       if (isLoading || !isAuthenticated || !user?.id || user.id.startsWith('user-scholar') || user.id.startsWith('guest')) return;
 
@@ -1040,7 +1042,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           if (dbSess && dbSess.length > 0) {
             activeSessions = dbSess;
           }
-        } catch {}
+        } catch { }
       }
 
       // Resolve exact rank and soft reset dynamically per user
@@ -1074,7 +1076,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             }
           }
         }
-      } catch {}
+      } catch { }
 
       const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' });
 
@@ -1354,7 +1356,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const wasActive = localStorage.getItem('studyio_timer_is_active') === 'true' || localStorage.getItem('timer-is-active') === 'true';
       const start = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
       if (wasActive && start > 0) return start;
-    } catch {}
+    } catch { }
     return null;
   })() : null;
   const startTimeRef = useRef<number | null>(initialStartTime);
@@ -1363,7 +1365,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     try {
       const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
       return !isNaN(savedSec) && savedSec > 0 ? savedSec : 0;
-    } catch {}
+    } catch { }
     return 0;
   })() : 0;
   const accumulatedSecondsRef = useRef<number>(initialAccumulated);
@@ -1502,12 +1504,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     timerIntervalRef.current = setInterval(() => {
       if (startTimeRef.current === null) return;
-      
+
       const now = Date.now();
       lastTickTimeRef.current = now;
 
       const actualElapsed = Math.floor((now - startTimeRef.current) / 1000);
-      
+
       const prevWaterCount = Math.floor(accumulatedSecondsRef.current / 1800);
       const newWaterCount = Math.floor(actualElapsed / 1800);
       if (newWaterCount > prevWaterCount && newWaterCount > 0) {
@@ -1577,6 +1579,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             startTimeRef.current = null;
             isPausedRef.current = true;
             setIsPaused(true);
+            pomodoroCompletedPhaseRef.current = 'work';
             setPomodoroCompletedPhase('work');
             if (typeof window !== 'undefined') {
               try {
@@ -1588,7 +1591,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 localStorage.setItem('studyio_timer_is_active', 'false');
                 localStorage.setItem('timer-is-active', 'false');
                 localStorage.removeItem('studyio_timer_start_time');
-              } catch {}
+              } catch { }
             }
             syncActiveSessionToDbRef.current?.('paused', {
               action: 'pause',
@@ -1600,7 +1603,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               pomodoroPhase: 'work',
               targetDuration: target,
               client_session_id: clientSessionIdRef.current,
-            }).catch?.(() => {});
+            }).catch?.(() => { });
             hapticSuccess();
             toast.success('Pomodoro session completed! Great focus! 🍅', { duration: 5000 });
             notify('pomodoro_work_completed');
@@ -1626,7 +1629,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             if (typeof window !== 'undefined') {
               try {
                 localStorage.removeItem('studyio_timer_pomodoro_completed');
-              } catch {}
+              } catch { }
             }
             toast.success('Break time is over! Ready to focus? 🚀', { duration: 5000 });
             notify('pomodoro_break_over');
@@ -1668,11 +1671,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
-          } catch {}
+          } catch { }
         }
       }
     };
-    
+
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [isStudying, isPaused]);
@@ -1707,10 +1710,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('studyio_timer_pomodoro_phase');
       localStorage.removeItem('studyio_timer_pomodoro_completed');
       localStorage.removeItem('studyio_timer_completed_at');
+      localStorage.removeItem('studyio_timer_alarm_dismissed');
+      localStorage.removeItem('studyio_timer_alarm_fired');
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
       localStorage.removeItem('studyio_timer_session_id');
-      
+
       // KILL THE ZOMBIE: Aggressively clear any fallback/legacy keys that might resurrect the timer
       localStorage.removeItem('timer-start-time');
       localStorage.removeItem('timer-is-active');
@@ -1770,8 +1775,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           today_seconds: todayTotal,
           timestamp: Date.now(),
         },
-      }).catch(() => {});
-    } catch {}
+      }).catch(() => { });
+    } catch { }
 
     const executeSync = async () => {
       const isUuid = (id?: string | null) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -1818,7 +1823,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               token = data?.session?.access_token || null;
             }
             if (token) headers['Authorization'] = `Bearer ${token}`;
-          } catch {}
+          } catch { }
           return headers;
         };
 
@@ -1840,7 +1845,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 if (!legacyStop.error) {
                   stopSynced = true;
                 }
-              } catch {}
+              } catch { }
             }
           } else {
             try {
@@ -1848,7 +1853,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               if (!legacyStop.error) {
                 stopSynced = true;
               }
-            } catch {}
+            } catch { }
           }
 
           if (!stopSynced) {
@@ -1872,7 +1877,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               .from('active_sessions')
               .update({ status: 'idle', started_at: null, accumulated_seconds: 0, updated_at: new Date().toISOString() })
               .eq('user_id', uid)
-              .then(() => {}, () => {});
+              .then(() => { }, () => { });
           }
         } catch (e) {
           console.warn('[Timer Write: stop_session exception]:', e);
@@ -1890,12 +1895,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const effectiveClientSessionId = extra?.client_session_id !== undefined ? extra.client_session_id : (clientSessionIdRef.current || null);
         const finalDeviceId = `${deviceId}${effectiveMode === 'countdown' ? '#countdown' : ''}${effectiveIsUltra ? '#ultra' : ''}${effectiveClientSessionId ? `#sess:${effectiveClientSessionId}` : ''}`;
         const dbMode = effectiveMode === 'pomodoro' ? 'pomodoro' : 'stopwatch';
-        
+
         const effectivePhase = extra?.pomodoroPhase || pomodoroPhase;
         const dbPhase = effectiveMode === 'pomodoro'
           ? (effectivePhase === 'work' ? 'focus' : 'break')
           : null;
-        
+
         const dbDuration = effectiveMode === 'pomodoro'
           ? (extra?.targetDuration ?? (effectivePhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration))
           : null;
@@ -1980,7 +1985,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               tok = data?.session?.access_token || null;
             }
             if (tok) pauseHeaders['Authorization'] = `Bearer ${tok}`;
-          } catch {}
+          } catch { }
           const apiRes = await fetch('/api/timer/action', {
             method: 'POST',
             headers: pauseHeaders,
@@ -2012,7 +2017,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const finalDeviceId = `${deviceId}${effectiveMode === 'countdown' ? '#countdown' : ''}${effectiveIsUltra ? '#ultra' : ''}${effectiveClientSessionId ? `#sess:${effectiveClientSessionId}` : ''}`;
         const dbMode = effectiveMode === 'pomodoro' ? 'pomodoro' : 'stopwatch';
         const effectivePhase = extra?.pomodoroPhase || pomodoroPhase;
-        
+
         const targetDuration = extra?.targetDuration !== undefined ? extra.targetDuration : (
           effectiveMode === 'pomodoro'
             ? (effectivePhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration)
@@ -2124,7 +2129,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               tok = data?.session?.access_token || null;
             }
             if (tok) runHeaders['Authorization'] = `Bearer ${tok}`;
-          } catch {}
+          } catch { }
           const apiRes = await fetch('/api/timer/action', {
             method: 'POST',
             headers: runHeaders,
@@ -2174,8 +2179,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const syncTimerWithServerTime = useCallback(async (providedServerTime?: number): Promise<number | null> => {
     // 1. ZOMBIE KILLER: Check if the timer was legitimately cleared from persistent storage during a save.
     const hasStorageState = Boolean(
-      localStorage.getItem('studyio_timer_seconds') || 
-      localStorage.getItem('studyio_timer_mode') || 
+      localStorage.getItem('studyio_timer_seconds') ||
+      localStorage.getItem('studyio_timer_mode') ||
       localStorage.getItem('timer-is-active')
     );
 
@@ -2191,7 +2196,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
           localStorage.setItem('studyio_timer_mode', timerMode);
           localStorage.setItem('studyio_timer_start_time', String(startTimeRef.current));
-        } catch {}
+        } catch { }
       } else {
         console.warn('[ZOMBIE KILLER]: Aborted timer recalculation on background sync because persistent storage is empty. Forcing memory reset.');
         setIsStudying(false);
@@ -2268,6 +2273,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const target = pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration;
       if (actualElapsed >= target) {
         if (pomodoroPhase === 'work') {
+          const alreadyCompletedWork =
+            pomodoroCompletedPhaseRef.current === 'work' ||
+            (typeof window !== 'undefined' && localStorage.getItem('studyio_timer_pomodoro_completed') === 'work');
+
           if (timerIntervalRef.current) {
             clearInterval(timerIntervalRef.current);
             timerIntervalRef.current = null;
@@ -2277,6 +2286,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           startTimeRef.current = null;
           isPausedRef.current = true;
           setIsPaused(true);
+          if (alreadyCompletedWork) {
+            return target;
+          }
+          pomodoroCompletedPhaseRef.current = 'work';
           setPomodoroCompletedPhase('work');
           try {
             localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
@@ -2285,7 +2298,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             }
             localStorage.setItem('studyio_timer_is_paused', 'true');
             localStorage.setItem('studyio_timer_accumulated', String(target));
-          } catch {}
+          } catch { }
           syncActiveSessionToDb('paused', {
             startedAt: null,
             accumulatedSeconds: target,
@@ -2337,7 +2350,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem('studyio_timer_countdown_completed', 'true');
-          } catch {}
+          } catch { }
         }
         return countdownTarget;
       }
@@ -2347,7 +2360,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
-      } catch {}
+      } catch { }
     }
     return actualElapsed;
   }, [
@@ -2414,7 +2427,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         fetchAuthoritativeServerTime().then(serverNow => {
           syncTimerWithServerTime(serverNow);
-        }).catch(() => {});
+        }).catch(() => { });
       }
     };
 
@@ -2424,8 +2437,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           if (isActive) {
             handleForegroundResume();
           }
-        }).then(h => { appStateHandle = h; }).catch(() => {});
-      }).catch(() => {});
+        }).then(h => { appStateHandle = h; }).catch(() => { });
+      }).catch(() => { });
 
       const handleVisChange = () => {
         if (document.visibilityState === 'visible') {
@@ -2437,7 +2450,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       window.addEventListener('resume' as any, handleForegroundResume);
 
       return () => {
-        appStateHandle?.remove?.().catch(() => {});
+        appStateHandle?.remove?.().catch(() => { });
         document.removeEventListener('visibilitychange', handleVisChange);
         window.removeEventListener('focus', handleForegroundResume);
         window.removeEventListener('resume' as any, handleForegroundResume);
@@ -2463,7 +2476,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           mode: timerMode,
           pomodoroPhase,
           client_session_id: clientSessionIdRef.current,
-        }).catch(() => {});
+        }).catch(() => { });
         return;
       }
 
@@ -2560,7 +2573,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         try {
           localStorage.removeItem('studyio_timer_countdown_completed');
           localStorage.removeItem('studyio_timer_countdown_halfway_notified');
-        } catch {}
+        } catch { }
         window.dispatchEvent(
           new CustomEvent('studyio_remote_session_saved', {
             detail: {
@@ -2770,7 +2783,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         body: 'Your focus session is running on another device and syncing live.',
         channelId: 'timer_alerts',
         tab: 'timer',
-      }).catch(() => {});
+      }).catch(() => { });
     } else if (isRemoteDevice && status === 'paused' && isStudyingRef.current && !isPausedRef.current) {
       toast('Focus timer was paused on another device ⏸️', {
         id: 'remote-timer-status',
@@ -2845,8 +2858,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         sessionStartTimeRef.current = remoteSession.session_created_at
           ? new Date(remoteSession.session_created_at)
           : (remoteSession.created_at
-              ? new Date(remoteSession.created_at)
-              : new Date(started_at ? new Date(started_at).getTime() - (baseAccumulated * 1000) : (serverNow - (targetDuration * 1000))));
+            ? new Date(remoteSession.created_at)
+            : new Date(started_at ? new Date(started_at).getTime() - (baseAccumulated * 1000) : (serverNow - (targetDuration * 1000))));
         isStudyingRef.current = true;
         isPausedRef.current = true;
         setElapsedSeconds(targetDuration);
@@ -2856,7 +2869,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (!pomodoro_phase || pomodoro_phase === 'work' || pomodoro_phase === 'focus') {
           try {
             localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
-          } catch {}
+          } catch { }
         }
       } else {
         accumulatedSecondsRef.current = baseAccumulated;
@@ -2864,8 +2877,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         sessionStartTimeRef.current = remoteSession.session_created_at
           ? new Date(remoteSession.session_created_at)
           : (remoteSession.created_at
-              ? new Date(remoteSession.created_at)
-              : new Date(started_at ? new Date(started_at).getTime() - (baseAccumulated * 1000) : (startTimeRef.current || (serverNow - (baseAccumulated * 1000)))));
+            ? new Date(remoteSession.created_at)
+            : new Date(started_at ? new Date(started_at).getTime() - (baseAccumulated * 1000) : (startTimeRef.current || (serverNow - (baseAccumulated * 1000)))));
         setElapsedSeconds(calculatedElapsed);
         setIsStudying(true);
         setIsPaused(false);
@@ -2884,8 +2897,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       sessionStartTimeRef.current = remoteSession.session_created_at
         ? new Date(remoteSession.session_created_at)
         : (remoteSession.created_at
-            ? new Date(remoteSession.created_at)
-            : new Date(serverNow - (baseAccumulated * 1000)));
+          ? new Date(remoteSession.created_at)
+          : new Date(serverNow - (baseAccumulated * 1000)));
       accumulatedSecondsRef.current = baseAccumulated;
       startTimeRef.current = null;
       setElapsedSeconds(baseAccumulated);
@@ -3107,7 +3120,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             today_seconds: todayTotal,
             timestamp: Date.now(),
           },
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }).subscribe();
 
@@ -3197,7 +3210,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             const p = JSON.parse(raw);
             if (Array.isArray(p)) localCached = p;
           }
-        } catch {}
+        } catch { }
 
         if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
           const mappedSubjects: Subject[] = dbSubjects.map(s => ({
@@ -3214,9 +3227,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           const merged = deduplicateSubjects([...mappedSubjects, ...localCached]);
           saveSubjects(merged);
           latestSubjects = merged;
-          
+
           const activeSubs = merged.filter(s => !s.is_archived);
-          
+
           // Fix: Sync any local cached subjects that are missing in Supabase
           const missingSubjects = localCached.filter(l => !mappedSubjects.some(m => m.id === l.id || m.name === l.name));
           if (missingSubjects.length > 0) {
@@ -3407,7 +3420,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             createdAt: t.created_at,
           }));
           setTodos(mappedTodos);
-          try { localStorage.setItem('studypulse_todos', JSON.stringify(mappedTodos)); } catch {}
+          try { localStorage.setItem('studypulse_todos', JSON.stringify(mappedTodos)); } catch { }
         }
       } catch {
         // fallback to local data
@@ -3685,7 +3698,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
 
     // Cache fallback helper
-    const cacheLocallyFallback = () => {};
+    const cacheLocallyFallback = () => { };
 
     if (!supabase) {
       console.error("Error saving session:", new Error("Supabase client not initialized"));
@@ -3844,7 +3857,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.setItem('studyio_timer_start_time', String(nowAnchor));
-      } catch {}
+      } catch { }
     }
     soundFx.playStartChime();
     soundFx.resumeAmbient();
@@ -3915,7 +3928,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (clientSessionIdRef.current) {
           localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
-      } catch {}
+      } catch { }
     }
     soundFx.playStopChime();
     soundFx.pauseAmbient();
@@ -3970,7 +3983,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (clientSessionIdRef.current) {
           localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
-      } catch {}
+      } catch { }
     }
     setPomodoroCompletedPhase(null);
     soundFx.playStartChime();
@@ -4047,7 +4060,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined') {
       try {
         restoredSessionId = localStorage.getItem('studyio_timer_session_id');
-      } catch {}
+      } catch { }
     }
     if (!restoredSessionId) {
       restoredSessionId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sess_${now}`;
@@ -4084,7 +4097,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
         localStorage.setItem('studyio_timer_mode', effectiveMode);
         localStorage.setItem('studyio_timer_session_id', restoredSessionId);
-      } catch {}
+      } catch { }
     }
 
     setElapsedSeconds(seconds);
@@ -4117,7 +4130,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       session_created_at: sessionStartTimeRef.current ? sessionStartTimeRef.current.toISOString() : new Date(anchor).toISOString(),
       mode: effectiveMode,
       client_session_id: restoredSessionId,
-    }).catch(() => {});
+    }).catch(() => { });
   }, [subjects, updateProfile, timerMode, syncActiveSessionToDb]);
 
   useEffect(() => {
@@ -4175,225 +4188,225 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isPersistingSessionRef.current = true;
     try {
 
-    const subjectList = Array.isArray(subjects) ? subjects : [];
-    let activeSubject =
-      subjectOverride ||
-      activeSubjectRef.current ||
-      selectedSubject ||
-      subjectList.find(s => s && s.id === selectedSubjectId && !s.is_archived) ||
-      null;
+      const subjectList = Array.isArray(subjects) ? subjects : [];
+      let activeSubject =
+        subjectOverride ||
+        activeSubjectRef.current ||
+        selectedSubject ||
+        subjectList.find(s => s && s.id === selectedSubjectId && !s.is_archived) ||
+        null;
 
-    if (!activeSubject && typeof window !== 'undefined') {
-      try {
-        const uid = userRef.current?.id || 'guest';
-        const storedSubId =
-          localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
-          localStorage.getItem('study_io_selected_subject_guest') ||
-          localStorage.getItem('studypulse_selected_subject_id');
-        const storedSubs =
-          localStorage.getItem(getSubjectStorageKey(uid)) ||
-          localStorage.getItem('study_io_subjects_guest') ||
-          localStorage.getItem('studypulse_subjects');
-        if (storedSubs) {
-          const parsed = JSON.parse(storedSubs);
-          if (Array.isArray(parsed)) {
-            activeSubject = parsed.find((s: any) => s && s.id === (selectedSubjectId || storedSubId));
-          }
-        }
-      } catch {}
-    }
-
-    if (!activeSubject || !activeSubject.id || (activeSubject.name || '').trim().toLowerCase() === 'unassigned') {
-      if (typeof window !== 'undefined') {
-        alert("Please choose a subject before recording focus time.");
-      }
-      console.warn("persistCompletedSession: No active subject selected. Recording aborted.");
-      return false;
-    }
-
-    const duration = secondsToSave;
-    let completedMs = Date.now();
-    if (typeof window !== 'undefined' && (timerMode === 'pomodoro' || timerMode === 'countdown')) {
-      try {
-        const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
-        if (!isNaN(storedCompletedAt) && storedCompletedAt > 0 && storedCompletedAt <= completedMs) {
-          completedMs = storedCompletedAt;
-        }
-      } catch {}
-    }
-    const now = new Date(completedMs);
-    const endedAt = now.toISOString();
-    const startedAt = (sessionStartTimeRef.current || new Date(now.getTime() - duration * 1000)).toISOString();
-    const subjectName = activeSubject.name;
-    const subjectColor = activeSubject.color || '#10b981';
-    const rawSubjectId = activeSubject.id;
-    const isUuid = (id?: string | null) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    let subjectId = isUuid(rawSubjectId) ? rawSubjectId : null;
-    const notesToSave = notesOverride !== undefined ? notesOverride : currentNotes;
-    const currentMode = timerMode || 'pomodoro';
-    const currentUser = userRef.current;
-
-    const supabase = getSupabase();
-    let activeUser = null;
-    if (supabase) {
-      try {
-        const { data: authData, error: authError } = await supabase.auth.getUser();
-        if (!authError && authData?.user) {
-          activeUser = authData.user;
-        }
-      } catch (err) {
-        console.warn('StudyContext: Error getting auth user:', err);
-      }
-    }
-
-    if (supabase && activeUser?.id && !subjectId && activeSubject.name) {
-      try {
-        const { data: matchedSub } = await supabase
-          .from('subjects')
-          .select('id')
-          .eq('user_id', activeUser.id)
-          .ilike('name', activeSubject.name.trim())
-          .maybeSingle();
-
-        if (matchedSub?.id) {
-          subjectId = matchedSub.id;
-        } else {
-          const { data: createdSub } = await supabase
-            .from('subjects')
-            .insert({
-              user_id: activeUser.id,
-              name: activeSubject.name.trim(),
-              color: activeSubject.color || '#10B981',
-              daily_goal_minutes: (activeSubject as any).daily_goal_minutes || 60,
-            })
-            .select('id')
-            .single();
-          if (createdSub?.id) {
-            subjectId = createdSub.id;
-          }
-        }
-      } catch (err) {
-        console.warn('StudyContext: Could not resolve or create subject in Supabase:', err);
-      }
-    }
-
-    const splits = splitSessionAtMidnights(
-      new Date(startedAt),
-      new Date(endedAt),
-      {
-        userId: activeUser?.id || currentUser.id,
-        subjectId: subjectId || activeSubject?.id || undefined,
-        subjectName: activeSubject.name,
-        notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : undefined,
-      }
-    );
-
-    const sessionPayloads = splits.map((split, idx) => ({
-      client_session_id: idx === 0 ? (activeClientSessionId || crypto.randomUUID()) : crypto.randomUUID(),
-      user_id: split.userId,
-      subject_id: split.subjectId || null,
-      duration_seconds: split.durationSeconds,
-      started_at: split.startTime,
-      ended_at: split.endTime,
-      notes: split.notes || null,
-      mode: currentMode || 'stopwatch',
-    }));
-
-    console.log("Saving focus session payloads (split by midnight):", sessionPayloads);
-    console.log('[Session Persist: study_sessions history table]', {
-      timestamp: new Date().toISOString(),
-      original_duration: duration,
-      started_at: startedAt,
-      ended_at: endedAt,
-      payloads: sessionPayloads,
-    });
-
-    let insertedRecordIds: string[] = [];
-    let isServerValidated = false;
-    let wasExplicitlyDeduplicated = false;
-
-    if (activeUser?.id) {
-      try {
-        for (const payload of sessionPayloads) {
-          const saveRes = await saveValidatedSession({
-            started_at: payload.started_at,
-            ended_at: payload.ended_at,
-            subject_id: payload.subject_id,
-            notes: payload.notes,
-            mode: payload.mode,
-            planned_duration_seconds:
-              currentMode === 'pomodoro' ? pomodoroWorkDuration : (currentMode === 'countdown' ? countdownTarget : null),
-            client_session_id: payload.client_session_id,
-          });
-          if (saveRes.isDuplicate || saveRes.discarded || saveRes.reason?.toLowerCase().includes('already recorded')) {
-            console.warn('[StudyContext]: Duplicate/overlapping session detected, skipping duplicate save/award.', saveRes);
-            wasExplicitlyDeduplicated = true;
-            continue;
-          }
-          if (saveRes.success && saveRes.session?.id) {
-            insertedRecordIds.push(saveRes.session.id);
-            isServerValidated = true;
-            if (typeof saveRes.calculatedSeconds === 'number') {
-              payload.duration_seconds = saveRes.calculatedSeconds;
+      if (!activeSubject && typeof window !== 'undefined') {
+        try {
+          const uid = userRef.current?.id || 'guest';
+          const storedSubId =
+            localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
+            localStorage.getItem('study_io_selected_subject_guest') ||
+            localStorage.getItem('studypulse_selected_subject_id');
+          const storedSubs =
+            localStorage.getItem(getSubjectStorageKey(uid)) ||
+            localStorage.getItem('study_io_subjects_guest') ||
+            localStorage.getItem('studypulse_subjects');
+          if (storedSubs) {
+            const parsed = JSON.parse(storedSubs);
+            if (Array.isArray(parsed)) {
+              activeSubject = parsed.find((s: any) => s && s.id === (selectedSubjectId || storedSubId));
             }
           }
-        }
+        } catch { }
+      }
 
-        if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
+      if (!activeSubject || !activeSubject.id || (activeSubject.name || '').trim().toLowerCase() === 'unassigned') {
+        if (typeof window !== 'undefined') {
+          alert("Please choose a subject before recording focus time.");
+        }
+        console.warn("persistCompletedSession: No active subject selected. Recording aborted.");
+        return false;
+      }
+
+      const duration = secondsToSave;
+      let completedMs = Date.now();
+      if (typeof window !== 'undefined' && (timerMode === 'pomodoro' || timerMode === 'countdown')) {
+        try {
+          const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
+          if (!isNaN(storedCompletedAt) && storedCompletedAt > 0 && storedCompletedAt <= completedMs) {
+            completedMs = storedCompletedAt;
+          }
+        } catch { }
+      }
+      const now = new Date(completedMs);
+      const endedAt = now.toISOString();
+      const startedAt = (sessionStartTimeRef.current || new Date(now.getTime() - duration * 1000)).toISOString();
+      const subjectName = activeSubject.name;
+      const subjectColor = activeSubject.color || '#10b981';
+      const rawSubjectId = activeSubject.id;
+      const isUuid = (id?: string | null) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      let subjectId = isUuid(rawSubjectId) ? rawSubjectId : null;
+      const notesToSave = notesOverride !== undefined ? notesOverride : currentNotes;
+      const currentMode = timerMode || 'pomodoro';
+      const currentUser = userRef.current;
+
+      const supabase = getSupabase();
+      let activeUser = null;
+      if (supabase) {
+        try {
+          const { data: authData, error: authError } = await supabase.auth.getUser();
+          if (!authError && authData?.user) {
+            activeUser = authData.user;
+          }
+        } catch (err) {
+          console.warn('StudyContext: Error getting auth user:', err);
+        }
+      }
+
+      if (supabase && activeUser?.id && !subjectId && activeSubject.name) {
+        try {
+          const { data: matchedSub } = await supabase
+            .from('subjects')
+            .select('id')
+            .eq('user_id', activeUser.id)
+            .ilike('name', activeSubject.name.trim())
+            .maybeSingle();
+
+          if (matchedSub?.id) {
+            subjectId = matchedSub.id;
+          } else {
+            const { data: createdSub } = await supabase
+              .from('subjects')
+              .insert({
+                user_id: activeUser.id,
+                name: activeSubject.name.trim(),
+                color: activeSubject.color || '#10B981',
+                daily_goal_minutes: (activeSubject as any).daily_goal_minutes || 60,
+              })
+              .select('id')
+              .single();
+            if (createdSub?.id) {
+              subjectId = createdSub.id;
+            }
+          }
+        } catch (err) {
+          console.warn('StudyContext: Could not resolve or create subject in Supabase:', err);
+        }
+      }
+
+      const splits = splitSessionAtMidnights(
+        new Date(startedAt),
+        new Date(endedAt),
+        {
+          userId: activeUser?.id || currentUser.id,
+          subjectId: subjectId || activeSubject?.id || undefined,
+          subjectName: activeSubject.name,
+          notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : undefined,
+        }
+      );
+
+      const sessionPayloads = splits.map((split, idx) => ({
+        client_session_id: idx === 0 ? (activeClientSessionId || crypto.randomUUID()) : crypto.randomUUID(),
+        user_id: split.userId,
+        subject_id: split.subjectId || null,
+        duration_seconds: split.durationSeconds,
+        started_at: split.startTime,
+        ended_at: split.endTime,
+        notes: split.notes || null,
+        mode: currentMode || 'stopwatch',
+      }));
+
+      console.log("Saving focus session payloads (split by midnight):", sessionPayloads);
+      console.log('[Session Persist: study_sessions history table]', {
+        timestamp: new Date().toISOString(),
+        original_duration: duration,
+        started_at: startedAt,
+        ended_at: endedAt,
+        payloads: sessionPayloads,
+      });
+
+      let insertedRecordIds: string[] = [];
+      let isServerValidated = false;
+      let wasExplicitlyDeduplicated = false;
+
+      if (activeUser?.id) {
+        try {
+          for (const payload of sessionPayloads) {
+            const saveRes = await saveValidatedSession({
+              started_at: payload.started_at,
+              ended_at: payload.ended_at,
+              subject_id: payload.subject_id,
+              notes: payload.notes,
+              mode: payload.mode,
+              planned_duration_seconds:
+                currentMode === 'pomodoro' ? pomodoroWorkDuration : (currentMode === 'countdown' ? countdownTarget : null),
+              client_session_id: payload.client_session_id,
+            });
+            if (saveRes.isDuplicate || saveRes.discarded || saveRes.reason?.toLowerCase().includes('already recorded')) {
+              console.warn('[StudyContext]: Duplicate/overlapping session detected, skipping duplicate save/award.', saveRes);
+              wasExplicitlyDeduplicated = true;
+              continue;
+            }
+            if (saveRes.success && saveRes.session?.id) {
+              insertedRecordIds.push(saveRes.session.id);
+              isServerValidated = true;
+              if (typeof saveRes.calculatedSeconds === 'number') {
+                payload.duration_seconds = saveRes.calculatedSeconds;
+              }
+            }
+          }
+
+          if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
+            recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
+            return false;
+          }
+
+          if (insertedRecordIds.length === 0 && sessionPayloads.length > 0) {
+            const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+            if (isOffline) {
+              console.log('[StudyContext] Offline detected; enqueuing session payloads to outbox.');
+              for (const payload of sessionPayloads) {
+                await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
+              }
+            }
+          }
+        } catch (err) {
+          console.error('StudyContext: Exception inserting validated session:', err);
+        }
+        if (insertedRecordIds.length === 0 && (wasExplicitlyDeduplicated || (typeof navigator !== 'undefined' && navigator.onLine))) {
           recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
           return false;
         }
-
-        if (insertedRecordIds.length === 0 && sessionPayloads.length > 0) {
-          const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-          if (isOffline) {
-            console.log('[StudyContext] Offline detected; enqueuing session payloads to outbox.');
-            for (const payload of sessionPayloads) {
-              await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
-            }
-          }
-        }
-      } catch (err) {
-        console.error('StudyContext: Exception inserting validated session:', err);
       }
-      if (insertedRecordIds.length === 0 && (wasExplicitlyDeduplicated || (typeof navigator !== 'undefined' && navigator.onLine))) {
+
+      const effectiveSeconds = sessionPayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
+      if (effectiveSeconds <= 0) {
         recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
         return false;
       }
-    }
 
-    const effectiveSeconds = sessionPayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
-    if (effectiveSeconds <= 0) {
       recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
-      return false;
-    }
 
-    recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
+      const newSessions: StudySession[] = sessionPayloads.map((payload, idx) => ({
+        id: insertedRecordIds[idx] || payload.client_session_id,
+        client_session_id: payload.client_session_id,
+        userId: payload.user_id || 'guest',
+        userName: currentUser.displayName,
+        userAvatar: currentUser.avatarUrl,
+        subjectId: payload.subject_id || activeSubject.id,
+        subjectName: activeSubject.name || 'Unknown',
+        subjectColor: activeSubject.color || '#10b981',
+        subject_name: activeSubject.name || 'Unknown',
+        startTime: payload.started_at,
+        endTime: payload.ended_at,
+        durationSeconds: payload.duration_seconds,
+        notes: payload.notes || undefined,
+        mode: currentMode as TimerMode,
+        createdAt: new Date().toISOString(),
+      }));
 
-    const newSessions: StudySession[] = sessionPayloads.map((payload, idx) => ({
-      id: insertedRecordIds[idx] || payload.client_session_id,
-      client_session_id: payload.client_session_id,
-      userId: payload.user_id || 'guest',
-      userName: currentUser.displayName,
-      userAvatar: currentUser.avatarUrl,
-      subjectId: payload.subject_id || activeSubject.id,
-      subjectName: activeSubject.name || 'Unknown',
-      subjectColor: activeSubject.color || '#10b981',
-      subject_name: activeSubject.name || 'Unknown',
-      startTime: payload.started_at,
-      endTime: payload.ended_at,
-      durationSeconds: payload.duration_seconds,
-      notes: payload.notes || undefined,
-      mode: currentMode as TimerMode,
-      createdAt: new Date().toISOString(),
-    }));
-
-    // Immediately append the new sessions to the current day's session array
-    newSessions.forEach(s => addSession(s));
+      // Immediately append the new sessions to the current day's session array
+      newSessions.forEach(s => addSession(s));
 
       const todayStart = getLocalStartOfDay(new Date());
       const todayEnd = getLocalEndOfDay(new Date());
-      
+
       const newSessionIds = new Set(newSessions.map(s => s.id));
       const allSessionsNow = [...newSessions, ...sessions.filter(s => !newSessionIds.has(s.id))];
       const todaySessions = allSessionsNow.filter(s => {
@@ -4416,7 +4429,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       let localStreakBonusDate: string | null = null;
       try {
         localStreakBonusDate = localStorage.getItem('studypulse_last_streak_bonus_date');
-      } catch {}
+      } catch { }
       const lastStreakBonusDate = currentUser?.last_streak_bonus_date || currentUser?.lastStreakBonusDate || localStreakBonusDate;
       const hasStreakOrGoal = (currentUser?.streakDays || 0) > 0 || totalToday >= dailyGoalSeconds;
       const liveStatsNow = resolveLiveSeasonStats(currentUser, allSessionsNow);
@@ -4491,7 +4504,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         profileUpdates.lastStreakBonusDate = todayString;
         try {
           localStorage.setItem('studypulse_last_streak_bonus_date', todayString);
-        } catch {}
+        } catch { }
       }
 
       updateProfile(profileUpdates);
@@ -4577,7 +4590,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     // 1. Reset remote active_sessions state via stop_session RPC
     const rpcFinalSeconds = await syncActiveSessionToDb('stopped');
-    
+
     // Always trust local seconds if we have them, as RPC might have stale started_at if pause_session failed
     const secondsToPersist = seconds;
 
@@ -4589,7 +4602,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     if (secondsToPersist <= 0) {
       startTimeRef.current = null;
-    clientSessionIdRef.current = null;
+      clientSessionIdRef.current = null;
       accumulatedSecondsRef.current = 0;
       setIsStudying(false);
       setIsPaused(false);
@@ -4598,7 +4611,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setActiveTaskId(null);
       setCurrentNotes('');
       sessionStartTimeRef.current = null;
-    clientSessionIdRef.current = null;
+      clientSessionIdRef.current = null;
       clearPersistedTimer();
       return;
     }
@@ -4873,7 +4886,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             if (sessionData?.session?.access_token) {
               takeOverHeaders['Authorization'] = `Bearer ${sessionData.session.access_token}`;
             }
-          } catch {}
+          } catch { }
           await fetch('/api/timer/action', {
             method: 'POST',
             headers: takeOverHeaders,
@@ -4883,7 +4896,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               expected_version: active.version,
               device_id: finalDeviceId,
             }),
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } catch (err) {
         console.warn('[takeOverSession] Error claiming session:', err);
@@ -4929,7 +4942,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const tempId = `sub-${Date.now()}`;
     const targetUserId = user?.id || newSub.userId || '';
     const targetDailyMins = newSub.daily_goal_minutes || newSub.targetMinutesPerDay || 60;
-    
+
     let finalId = tempId;
     let finalUserId = targetUserId;
 
@@ -4947,7 +4960,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           })
           .select()
           .single();
-          
+
         if (error) {
           console.error("Failed to insert subject into Supabase:", error);
           if (error.code === '23505') {
@@ -4973,7 +4986,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
       is_archived: false,
     };
-    
+
     setSubjectsState(prev => {
       const prevList = Array.isArray(prev) ? prev : [];
       const updated = [...prevList, sub];
@@ -4991,7 +5004,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       ...updates,
       ...(updates.name !== undefined ? { name: (updates.name || '').trim() } : {}),
     };
-    
+
     const supabase = getSupabase();
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     if (supabase && user?.id && isUuid) {
@@ -5010,7 +5023,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    
+
     const targetSubject = subjectList.find(s => s && s.id === id);
     const oldName = targetSubject?.name;
     const updated = subjectList.map(s => s && s.id === id ? { ...s, ...trimmedUpdates } : s);
@@ -5038,7 +5051,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         try {
           localStorage.setItem('studypulse_sessions', JSON.stringify(updatedSessions));
-        } catch {}
+        } catch { }
         return updatedSessions;
       });
     }
@@ -5087,7 +5100,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const updated = [...prev, item];
       try {
         localStorage.setItem('studypulse_todos', JSON.stringify(updated));
-      } catch {}
+      } catch { }
       return updated;
     });
 
@@ -5114,7 +5127,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 const updated = prev.map(t => (t.id === tempId ? { ...t, id: data.id } : t));
                 try {
                   localStorage.setItem('studypulse_todos', JSON.stringify(updated));
-                } catch {}
+                } catch { }
                 return updated;
               });
             }
@@ -5148,7 +5161,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       });
       try {
         localStorage.setItem('studypulse_todos', JSON.stringify(updated));
-      } catch {}
+      } catch { }
       return updated;
     });
 
@@ -5159,7 +5172,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         .update({ is_completed: nextCompleted })
         .eq('id', id)
         .then(
-          () => {},
+          () => { },
           (err: unknown) => console.warn('Supabase todo update error:', err)
         );
     }
@@ -5170,7 +5183,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const filtered = prev.filter(t => t.id !== id);
       try {
         localStorage.setItem('studypulse_todos', JSON.stringify(filtered));
-      } catch {}
+      } catch { }
       return filtered;
     });
 
@@ -5181,7 +5194,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         .delete()
         .eq('id', id)
         .then(
-          () => {},
+          () => { },
           (err: unknown) => console.warn('Supabase todo delete error:', err)
         );
     }
@@ -5192,7 +5205,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const updated = prev.map(t => (t.id === id ? { ...t, title } : t));
       try {
         localStorage.setItem('studypulse_todos', JSON.stringify(updated));
-      } catch {}
+      } catch { }
       return updated;
     });
 
@@ -5203,7 +5216,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         .update({ task: title })
         .eq('id', id)
         .then(
-          () => {},
+          () => { },
           (err: unknown) => console.warn('Supabase todo update error:', err)
         );
     }
@@ -5216,7 +5229,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const active = prev.filter(t => !t.completed);
       try {
         localStorage.setItem('studypulse_todos', JSON.stringify(active));
-      } catch {}
+      } catch { }
       return active;
     });
 
@@ -5224,7 +5237,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (supabase) {
       completedIds.forEach(id => {
         if (id.length === 36) {
-          supabase.from('todos').delete().eq('id', id).then(() => {}, () => {});
+          supabase.from('todos').delete().eq('id', id).then(() => { }, () => { });
         }
       });
     }
@@ -5281,8 +5294,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     registerAutoSync();
 
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      flushTimerOutbox().catch(() => {});
-      flushSyncOutbox().catch(() => {});
+      flushTimerOutbox().catch(() => { });
+      flushSyncOutbox().catch(() => { });
     }
 
     return () => {
@@ -5329,9 +5342,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         levelUpData,
         dismissLevelUpModal,
         dismissXpNotification,
-      isIdleCheckActive,
-      isBlockedByOtherTab,
-      confirmIdleCheck,
+        isIdleCheckActive,
+        isBlockedByOtherTab,
+        confirmIdleCheck,
         triggerXpEarned,
         triggerLevelUp,
         subjects,

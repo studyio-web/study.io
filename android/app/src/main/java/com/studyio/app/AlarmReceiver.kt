@@ -19,8 +19,18 @@ class AlarmReceiver : BroadcastReceiver() {
 
         if (!AlarmScheduler.isAlarmEnabled(context)) {
             Log.d(TAG, "AlarmReceiver: alarm disabled by user, skipping AlarmService start")
+            AlarmScheduler.clearPendingAlarm(context)
             return
         }
+
+        // Guard against duplicate/already-cancelled broadcasts when TimerForegroundService or user Stop already consumed the alarm
+        val pending = AlarmScheduler.getPendingAlarm(context)
+        if (pending == null || AlarmScheduler.wasRecentlyDismissed(context, 10_000L)) {
+            Log.d(TAG, "AlarmReceiver: pending alarm already consumed/cancelled/dismissed, skipping duplicate ring")
+            AlarmScheduler.clearPendingAlarm(context)
+            return
+        }
+        AlarmScheduler.clearPendingAlarm(context)
 
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = powerManager?.newWakeLock(

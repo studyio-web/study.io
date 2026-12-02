@@ -41,6 +41,13 @@ class AlarmService : Service() {
         const val ACTION_STOP_ALARM = "com.studyio.app.ACTION_STOP_ALARM"
 
         @Volatile
+        private var activeInstance: AlarmService? = null
+
+        @Volatile
+        var lastStoppedAtMs = 0L
+            private set
+
+        @Volatile
         var isRinging = false
             private set
 
@@ -66,13 +73,37 @@ class AlarmService : Service() {
 
         fun stopAlarmService(context: Context) {
             Log.d(TAG, "stopAlarmService requested")
+            isRinging = false
+            alarmStartedAtMs = 0L
+            lastStoppedAtMs = System.currentTimeMillis()
+            AlarmScheduler.cancelAlarm(context)
+            AlarmScheduler.markAlarmDismissed(context)
+
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(NOTIFICATION_ID_ALARM)
+            } catch (_: Exception) {}
+
+            val inst = activeInstance
+            if (inst != null) {
+                Handler(Looper.getMainLooper()).post {
+                    try {
+                        inst.stopRingingAndRelease()
+                        inst.stopSelf()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error stopping active AlarmService instance directly", e)
+                    }
+                }
+                return
+            }
+
             val intent = Intent(context, AlarmService::class.java).apply {
                 action = ACTION_STOP_ALARM
             }
             try {
                 context.startService(intent)
             } catch (e: Exception) {
-                Log.e(TAG, "Error requesting AlarmService stop", e)
+                Log.w(TAG, "AlarmService was not running or background-restricted on stop: ${e.message}")
             }
         }
     }
@@ -110,6 +141,7 @@ class AlarmService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         Log.d(TAG, "AlarmService onCreate")
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         createAlarmNotificationChannel()
@@ -131,6 +163,13 @@ class AlarmService : Service() {
 
         if (!AlarmScheduler.isAlarmEnabled(this)) {
             Log.d(TAG, "AlarmService onStartCommand: alarm disabled by user setting, stopping immediately")
+            stopRingingAndRelease()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (System.currentTimeMillis() - lastStoppedAtMs < 3500L || AlarmScheduler.wasRecentlyDismissed(this, 3500L)) {
+            Log.d(TAG, "AlarmService onStartCommand: ignoring duplicate start within dismiss grace window")
             stopRingingAndRelease()
             stopSelf()
             return START_NOT_STICKY
@@ -510,6 +549,9 @@ class AlarmService : Service() {
     override fun onDestroy() {
         Log.d(TAG, "AlarmService onDestroy")
         stopRingingAndRelease()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         super.onDestroy()
     }
 

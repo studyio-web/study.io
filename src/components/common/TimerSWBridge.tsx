@@ -125,7 +125,8 @@ export function TimerSWBridge() {
     TimerNotification.addListener('onAlarmAction', (data: { action: 'stop' | 'snooze' | 'save' }) => {
       console.log('[Native Timer Bridge] Received onAlarmAction:', data.action);
       if (data.action === 'stop') {
-        stopTimer();
+        TimerNotification.cancelAlarm().catch(() => {});
+        window.dispatchEvent(new CustomEvent('studyio:alarm-stop'));
       } else if (data.action === 'snooze') {
         window.dispatchEvent(new CustomEvent('studyio:alarm-snooze'));
       } else if (data.action === 'save') {

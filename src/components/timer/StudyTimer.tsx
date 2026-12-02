@@ -253,7 +253,17 @@ export function StudyTimer() {
   const isStudyingRef = useRef(isStudying);
   const restoreSessionRef = useRef<any>(null);
   const savedSessionKeysRef = useRef<Set<string>>(new Set());
+  const alarmDismissedRef = useRef(false);
   isStudyingRef.current = isStudying;
+
+  const isAlarmDismissedForSession = useCallback(() => {
+    if (alarmDismissedRef.current) return true;
+    try {
+      return localStorage.getItem('studyio_timer_alarm_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  }, []);
   const isRemoteSessionRef = useRef(isRemoteSession);
   isRemoteSessionRef.current = isRemoteSession;
   const isStrictModeRef = useRef(isStrictMode);
@@ -772,8 +782,14 @@ export function StudyTimer() {
       try {
         localStorage.removeItem('studyio_timer_countdown_completed');
         localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+        localStorage.removeItem('studyio_timer_alarm_dismissed');
+        localStorage.removeItem('studyio_timer_alarm_fired');
       } catch { }
       soundFx.stopTimerAlarm();
+      if (isNativeAndroid()) {
+        TimerNotification.cancelAlarm().catch(() => { });
+        TimerNotification.stopAlarm().catch(() => { });
+      }
       setIsAlarmRinging(false);
       setAlarmModalData(null);
       refetchSessions();
@@ -823,11 +839,14 @@ export function StudyTimer() {
   const handleStartSession = useCallback(() => {
     isSavingRef.current = false;
     hasCountdownCompletedFiredRef.current = false;
+    alarmDismissedRef.current = false;
     setIsCountdownCompleted(false);
     setIsCountdownHalfwayNotified(false);
     try {
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+      localStorage.removeItem('studyio_timer_alarm_dismissed');
+      localStorage.removeItem('studyio_timer_alarm_fired');
     } catch { }
     const activeSub =
       activeSubjectRef.current ||
@@ -934,7 +953,12 @@ export function StudyTimer() {
   const handleReset = useCallback(() => {
     isSavingRef.current = false;
     hasCountdownCompletedFiredRef.current = false;
+    alarmDismissedRef.current = false;
     soundFx.stopTimerAlarm();
+    if (isNativeAndroid()) {
+      TimerNotification.cancelAlarm().catch(() => { });
+      TimerNotification.stopAlarm().catch(() => { });
+    }
     setIsAlarmRinging(false);
     setAlarmModalData(null);
     hapticMedium();
@@ -943,6 +967,8 @@ export function StudyTimer() {
     try {
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+      localStorage.removeItem('studyio_timer_alarm_dismissed');
+      localStorage.removeItem('studyio_timer_alarm_fired');
     } catch { }
     resetTimer();
     clearPersistedTimer();
@@ -1692,11 +1718,16 @@ export function StudyTimer() {
             }
           }
         }
-        // Check if native Android AlarmService is already ringing
+        // Check if native Android AlarmService is already ringing (unless user already dismissed/disabled it)
         if (isNativeAndroid()) {
           TimerNotification.getAlarmState()
             .then((state) => {
               if (state && state.isRinging && !isCancelled) {
+                if (isAlarmDismissedForSession() || !loadTimerAlarmEnabled()) {
+                  TimerNotification.cancelAlarm().catch(() => { });
+                  TimerNotification.stopAlarm().catch(() => { });
+                  return;
+                }
                 setIsAlarmRinging(true);
                 setAlarmModalData({
                   mode: state.mode === 'pomodoro' ? 'pomodoro' : 'countdown',
@@ -1816,19 +1847,28 @@ export function StudyTimer() {
       setIsFocusModeOpen(false);
       exitFullscreenSafely();
 
-      // Trigger 5-minute alarm if enabled for countdown / ultra strict
-      if (isAlarmEnabled) {
-        soundFx.startTimerAlarm(300);
-        setIsAlarmRinging(true);
-        setAlarmModalData({
-          mode: 'countdown',
-          isUltraStrict,
-          subjectName: selectedSubject?.name,
-          focusedDurationSeconds: countdownTarget,
-        });
+      // Trigger 5-minute alarm if enabled for countdown / ultra strict and not already fired/dismissed
+      if (isAlarmEnabled && !isAlarmDismissedForSession()) {
+        let alreadyFired = false;
+        try {
+          alreadyFired = localStorage.getItem('studyio_timer_alarm_fired') === 'countdown';
+          if (!alreadyFired) {
+            localStorage.setItem('studyio_timer_alarm_fired', 'countdown');
+          }
+        } catch { }
+        if (!alreadyFired) {
+          soundFx.startTimerAlarm(300);
+          setIsAlarmRinging(true);
+          setAlarmModalData({
+            mode: 'countdown',
+            isUltraStrict,
+            subjectName: selectedSubject?.name,
+            focusedDurationSeconds: countdownTarget,
+          });
+        }
       }
     }
-  }, [timerMode, isStudying, elapsedSeconds, countdownTarget, isCountdownCompleted, pauseTimer, setIsFocusModeOpen, isAlarmEnabled, isUltraStrict, selectedSubject?.name]);
+  }, [timerMode, isStudying, elapsedSeconds, countdownTarget, isCountdownCompleted, pauseTimer, setIsFocusModeOpen, isAlarmEnabled, isUltraStrict, selectedSubject?.name, isAlarmDismissedForSession]);
 
   // Handle Pomodoro Work / Break Completion Alarm
   const prevPomodoroCompletedPhaseRef = useRef<PomodoroCompletedPhase>(null);
@@ -1838,7 +1878,16 @@ export function StudyTimer() {
       pomodoroCompletedPhase &&
       pomodoroCompletedPhase !== prevPomodoroCompletedPhaseRef.current
     ) {
-      if (isAlarmEnabled) {
+      const fireKey = `pomodoro_${pomodoroCompletedPhase}`;
+      let alreadyFired = false;
+      try {
+        alreadyFired = localStorage.getItem('studyio_timer_alarm_fired') === fireKey;
+      } catch { }
+
+      if (isAlarmEnabled && !isAlarmDismissedForSession() && !alreadyFired) {
+        try {
+          localStorage.setItem('studyio_timer_alarm_fired', fireKey);
+        } catch { }
         soundFx.startTimerAlarm(300);
         setIsAlarmRinging(true);
         setAlarmModalData({
@@ -1850,13 +1899,18 @@ export function StudyTimer() {
       }
     }
     prevPomodoroCompletedPhaseRef.current = pomodoroCompletedPhase;
-  }, [timerMode, pomodoroCompletedPhase, isAlarmEnabled, selectedSubject?.name, pomodoroWorkDuration, pomodoroBreakDuration]);
+  }, [timerMode, pomodoroCompletedPhase, isAlarmEnabled, selectedSubject?.name, pomodoroWorkDuration, pomodoroBreakDuration, isAlarmDismissedForSession]);
 
   // Alarm action handlers
   const handleDismissAlarm = useCallback(() => {
     isSavingRef.current = false;
+    alarmDismissedRef.current = true;
+    try {
+      localStorage.setItem('studyio_timer_alarm_dismissed', 'true');
+    } catch { }
     soundFx.stopTimerAlarm();
     if (isNativeAndroid()) {
+      TimerNotification.cancelAlarm().catch(() => { });
       TimerNotification.stopAlarm().catch(() => { });
     }
     setIsAlarmRinging(false);
@@ -1879,11 +1933,21 @@ export function StudyTimer() {
 
   const handleStartBreakFromAlarm = useCallback(() => {
     handleDismissAlarm();
+    try {
+      localStorage.removeItem('studyio_timer_alarm_dismissed');
+      localStorage.removeItem('studyio_timer_alarm_fired');
+    } catch { }
+    alarmDismissedRef.current = false;
     saveAndStartBreak();
   }, [handleDismissAlarm, saveAndStartBreak]);
 
   const handleStartFocusFromAlarm = useCallback(() => {
     handleDismissAlarm();
+    try {
+      localStorage.removeItem('studyio_timer_alarm_dismissed');
+      localStorage.removeItem('studyio_timer_alarm_fired');
+    } catch { }
+    alarmDismissedRef.current = false;
     setPomodoroCompletedPhase(null);
     handleStartSession();
   }, [handleDismissAlarm, setPomodoroCompletedPhase, handleStartSession]);
@@ -1913,6 +1977,9 @@ export function StudyTimer() {
 
   // Synchronize native Android alarm actions & intent deep link events with WebView
   useEffect(() => {
+    const handleStop = () => {
+      handleDismissAlarm();
+    };
     const handleSnooze = () => {
       handleSnoozeAlarm();
     };
@@ -1920,6 +1987,13 @@ export function StudyTimer() {
       handleSaveAndContinueFromAlarm();
     };
     const handleOpenAlarm = (e: any) => {
+      if (isAlarmDismissedForSession() || !loadTimerAlarmEnabled()) {
+        if (isNativeAndroid()) {
+          TimerNotification.cancelAlarm().catch(() => { });
+          TimerNotification.stopAlarm().catch(() => { });
+        }
+        return;
+      }
       const detail = e.detail;
       setIsAlarmRinging(true);
       setAlarmModalData({
@@ -1930,16 +2004,18 @@ export function StudyTimer() {
       });
     };
 
+    window.addEventListener('studyio:alarm-stop', handleStop);
     window.addEventListener('studyio:alarm-snooze', handleSnooze);
     window.addEventListener('studyio:alarm-save', handleSave);
     window.addEventListener('studyio:open-alarm', handleOpenAlarm);
 
     return () => {
+      window.removeEventListener('studyio:alarm-stop', handleStop);
       window.removeEventListener('studyio:alarm-snooze', handleSnooze);
       window.removeEventListener('studyio:alarm-save', handleSave);
       window.removeEventListener('studyio:open-alarm', handleOpenAlarm);
     };
-  }, [handleSnoozeAlarm, handleSaveAndContinueFromAlarm, selectedSubject?.name, countdownTarget]);
+  }, [handleDismissAlarm, handleSnoozeAlarm, handleSaveAndContinueFromAlarm, selectedSubject?.name, countdownTarget, isAlarmDismissedForSession]);
 
   // Unified Alarm toggle handler
   const handleToggleAlarm = useCallback(() => {
@@ -1948,11 +2024,22 @@ export function StudyTimer() {
     setIsAlarmEnabled(next);
     saveTimerAlarmEnabled(next);
     if (!next) {
+      alarmDismissedRef.current = true;
+      try {
+        localStorage.setItem('studyio_timer_alarm_dismissed', 'true');
+      } catch { }
       soundFx.stopTimerAlarm();
+      setIsAlarmRinging(false);
+      setAlarmModalData(null);
       if (isNativeAndroid()) {
         TimerNotification.cancelAlarm().catch(() => { });
         TimerNotification.stopAlarm().catch(() => { });
       }
+    } else {
+      alarmDismissedRef.current = false;
+      try {
+        localStorage.removeItem('studyio_timer_alarm_dismissed');
+      } catch { }
     }
   }, [isAlarmEnabled, triggerHaptic, soundFx]);
 
@@ -2512,6 +2599,14 @@ export function StudyTimer() {
                   if (isSaving || isSavingRef.current) return;
                   isSavingRef.current = true;
                   setIsSaving(true);
+                  alarmDismissedRef.current = false;
+                  soundFx.stopTimerAlarm();
+                  if (isNativeAndroid()) {
+                    TimerNotification.cancelAlarm().catch(() => { });
+                    TimerNotification.stopAlarm().catch(() => { });
+                  }
+                  setIsAlarmRinging(false);
+                  setAlarmModalData(null);
                   try {
                     await saveAndStartBreak();
                   } finally {
@@ -2539,6 +2634,14 @@ export function StudyTimer() {
                   if (isSaving || isSavingRef.current) return;
                   isSavingRef.current = true;
                   setIsSaving(true);
+                  alarmDismissedRef.current = false;
+                  soundFx.stopTimerAlarm();
+                  if (isNativeAndroid()) {
+                    TimerNotification.cancelAlarm().catch(() => { });
+                    TimerNotification.stopAlarm().catch(() => { });
+                  }
+                  setIsAlarmRinging(false);
+                  setAlarmModalData(null);
                   try {
                     await skipPomodoroBreak();
                   } finally {
@@ -2556,7 +2659,14 @@ export function StudyTimer() {
             isPaused ? (
               <div className="flex items-center gap-2.5 w-[min(280px,85vw)] sm:w-[260px] justify-center">
                 <button
-                  onClick={startPomodoroBreak}
+                  onClick={() => {
+                    alarmDismissedRef.current = false;
+                    try {
+                      localStorage.removeItem('studyio_timer_alarm_dismissed');
+                      localStorage.removeItem('studyio_timer_alarm_fired');
+                    } catch { }
+                    startPomodoroBreak();
+                  }}
                   disabled={isSaving || isRemoteTransitioning}
                   className="flex-1 h-[52px] rounded-full font-medium text-sm text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
                 >

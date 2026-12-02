@@ -26,6 +26,7 @@ class AudioEngine {
   private alarmSource: AudioBufferSourceNode | null = null;
   private alarmGain: GainNode | null = null;
   private isAlarmActive: boolean = false;
+  private alarmGeneration: number = 0;
   private isAmbientPaused: boolean = false;
   private pausedAmbientType: AmbientSoundType | null = null;
   private pausedAmbientVolume: number = 0.5;
@@ -1019,6 +1020,7 @@ class AudioEngine {
   public startTimerAlarm(maxDurationSeconds: number = 300) {
     if (typeof window === 'undefined') return;
     this.stopTimerAlarm(); // ensure no overlapping alarm
+    const currentGen = ++this.alarmGeneration;
 
     // Guard: On native Android, native AlarmService handles audio output on the USAGE_ALARM stream.
     // Web audio must not play concurrently to prevent duplicate playback.
@@ -1043,7 +1045,7 @@ class AudioEngine {
       if (ctx) {
         this.getAmbientBuffer(ctx, '/audio/alarm_sound.wav')
           .then((buffer) => {
-            if (!this.isAlarmActive) return;
+            if (!this.isAlarmActive || this.alarmGeneration !== currentGen) return;
 
             // Stop any temporary synth chime interval
             if (this.alarmInterval) {
@@ -1141,6 +1143,7 @@ class AudioEngine {
   }
 
   public stopTimerAlarm() {
+    this.alarmGeneration++;
     this.isAlarmActive = false;
     if (this.alarmInterval) {
       clearInterval(this.alarmInterval);

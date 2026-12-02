@@ -29,6 +29,7 @@ object AlarmScheduler {
     private const val KEY_SUBJECT = "alarm_subject"
     private const val KEY_DURATION = "alarm_duration"
     private const val KEY_ALARM_ENABLED = "alarm_enabled"
+    private const val KEY_DISMISSED_AT = "alarm_dismissed_at"
 
     fun isAlarmEnabled(context: Context): Boolean {
         // 1. Check alarm prefs
@@ -94,6 +95,7 @@ object AlarmScheduler {
 
         // Cancel any existing pending alarm first (guarantees strictly only one pending alarm)
         cancelAlarm(context, id)
+        clearAlarmDismissed(context)
 
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_TRIGGER_ALARM
@@ -160,6 +162,11 @@ object AlarmScheduler {
             Log.d(TAG, "Alarm disabled by user setting, skipping triggerAlarmNow")
             return
         }
+        if (wasRecentlyDismissed(context, 4000L)) {
+            Log.d(TAG, "Alarm was just dismissed explicitly, skipping duplicate triggerAlarmNow")
+            return
+        }
+        clearPendingAlarm(context)
         Log.d(TAG, "triggerAlarmNow requested: starting AlarmService immediately (mode=$mode, phase=$phase)")
         val intent = Intent(context, AlarmService::class.java).apply {
             action = AlarmService.ACTION_START_ALARM
@@ -232,6 +239,32 @@ object AlarmScheduler {
 
     fun clearPendingAlarm(context: Context) {
         val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().clear().apply()
+        prefs.edit().apply {
+            remove(KEY_ALARM_ID)
+            remove(KEY_TRIGGER_AT)
+            remove(KEY_LABEL)
+            remove(KEY_MODE)
+            remove(KEY_PHASE)
+            remove(KEY_SUBJECT)
+            remove(KEY_DURATION)
+            apply()
+        }
+    }
+
+    fun markAlarmDismissed(context: Context) {
+        val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putLong(KEY_DISMISSED_AT, System.currentTimeMillis()).apply()
+    }
+
+    fun clearAlarmDismissed(context: Context) {
+        val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(KEY_DISMISSED_AT).apply()
+    }
+
+    fun wasRecentlyDismissed(context: Context, windowMs: Long = 10_000L): Boolean {
+        val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val dismissedAt = prefs.getLong(KEY_DISMISSED_AT, 0L)
+        if (dismissedAt <= 0L) return false
+        return (System.currentTimeMillis() - dismissedAt) in 0 until windowMs
     }
 }
