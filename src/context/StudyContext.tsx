@@ -166,6 +166,7 @@ interface StudyContextType {
     mode?: TimerMode;
   }) => Promise<boolean>;
   resetTimer: () => void;
+  recordLocalStop: (sessionId?: string | null) => void;
   restoreTimerSession: (seconds: number, mode?: TimerMode, subjectIdOrName?: string, startAsRunning?: boolean, startAnchorMs?: number) => void;
   clearPersistedTimer: () => void;
   addSubject: (subject: Omit<Subject, 'id' | 'createdAt'>) => Promise<void>;
@@ -1373,8 +1374,24 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const clientSessionIdRef = useRef<string | null>(null);
   const timerEngineRef = useRef<TimerSessionEngine>(new TimerSessionEngine());
   const lastLocalActionRef = useRef<{ timestamp: number; status: string } | null>(null);
+  const lastLocalStopTimeRef = useRef<number>(0);
+  const recentlyStoppedSessionIdsRef = useRef<Set<string>>(new Set());
+  const notifiedRemoteStartIdsRef = useRef<Set<string>>(new Set());
+  const isPersistingSessionRef = useRef<boolean>(false);
   const activeChannelRef = useRef<any>(null);
   const realtimeEventCountRef = useRef<number>(0);
+
+  const recordLocalStop = useCallback((sessionId?: string | null) => {
+    lastLocalStopTimeRef.current = Date.now();
+    lastLocalActionRef.current = { timestamp: Date.now(), status: 'stopped' };
+    if (sessionId) {
+      recentlyStoppedSessionIdsRef.current.add(sessionId);
+      if (recentlyStoppedSessionIdsRef.current.size > 50) {
+        const first = recentlyStoppedSessionIdsRef.current.values().next().value;
+        if (first) recentlyStoppedSessionIdsRef.current.delete(first);
+      }
+    }
+  }, []);
 
   const isRunning = isStudying && !isPaused;
 
@@ -1558,8 +1575,32 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             accumulatedSecondsRef.current = target;
             setElapsedSeconds(target);
             startTimeRef.current = null;
+            isPausedRef.current = true;
             setIsPaused(true);
             setPomodoroCompletedPhase('work');
+            if (typeof window !== 'undefined') {
+              try {
+                localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
+                if (!localStorage.getItem('studyio_timer_completed_at')) {
+                  localStorage.setItem('studyio_timer_completed_at', String(Date.now()));
+                }
+                localStorage.setItem('studyio_timer_seconds', String(target));
+                localStorage.setItem('studyio_timer_is_active', 'false');
+                localStorage.setItem('timer-is-active', 'false');
+                localStorage.removeItem('studyio_timer_start_time');
+              } catch {}
+            }
+            syncActiveSessionToDbRef.current?.('paused', {
+              action: 'pause',
+              startedAt: null,
+              last_paused_at: new Date().toISOString(),
+              accumulatedSeconds: target,
+              elapsedBeforePause: target,
+              mode: 'pomodoro',
+              pomodoroPhase: 'work',
+              targetDuration: target,
+              client_session_id: clientSessionIdRef.current,
+            }).catch?.(() => {});
             hapticSuccess();
             toast.success('Pomodoro session completed! Great focus! 🍅', { duration: 5000 });
             notify('pomodoro_work_completed');
@@ -1571,17 +1612,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               clearInterval(timerIntervalRef.current);
               timerIntervalRef.current = null;
             }
+            const prevSess = clientSessionIdRef.current;
             startTimeRef.current = null;
             clientSessionIdRef.current = null;
             accumulatedSecondsRef.current = 0;
+            isStudyingRef.current = false;
+            isPausedRef.current = false;
             setElapsedSeconds(0);
             setPomodoroPhase('work');
             setIsStudying(false);
             setIsPaused(false);
+            recordLocalStop(prevSess);
+            if (typeof window !== 'undefined') {
+              try {
+                localStorage.removeItem('studyio_timer_pomodoro_completed');
+              } catch {}
+            }
             toast.success('Break time is over! Ready to focus? 🚀', { duration: 5000 });
             notify('pomodoro_break_over');
             confetti({ particleCount: 60, spread: 60, origin: { y: 0.6 } });
-            syncActiveSessionToDbRef.current?.('stopped');
+            syncActiveSessionToDbRef.current?.('stopped', { client_session_id: prevSess });
             return;
           }
         }
@@ -1655,6 +1705,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('studyio_timer_mode');
       localStorage.removeItem('studyio_timer_countdown_target');
       localStorage.removeItem('studyio_timer_pomodoro_phase');
+      localStorage.removeItem('studyio_timer_pomodoro_completed');
+      localStorage.removeItem('studyio_timer_completed_at');
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
       localStorage.removeItem('studyio_timer_session_id');
@@ -1756,6 +1808,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         // 2. Call stop_session RPC to reset active_sessions state server-side
         let rpcFinalSeconds: number | null = null;
+        let stopSynced = false;
+        const getAuthHeaders = async (): Promise<Record<string, string>> => {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            let token = accessTokenRef.current;
+            if (!token) {
+              const { data } = await supabase.auth.getSession();
+              token = data?.session?.access_token || null;
+            }
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+          } catch {}
+          return headers;
+        };
+
         try {
           if (sessIdToStop && isUuid(sessIdToStop)) {
             const { data, error: rpcError } = await supabase.rpc('stop_session', {
@@ -1764,28 +1830,49 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             });
             if (!rpcError && typeof data === 'object' && data !== null && 'duration_seconds' in data) {
               rpcFinalSeconds = (data as any).duration_seconds;
-            } else if (rpcError) {
-              console.warn('[Timer Write: stop_session RPC error fallback to API]:', rpcError);
-              await fetch('/api/timer/action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  action: 'stop',
-                  session_id: sessIdToStop,
-                  device_id: deviceId,
-                }),
-              }).catch(() => {});
+              stopSynced = true;
+            } else if (!rpcError) {
+              stopSynced = true;
+            } else {
+              // Try legacy 1-arg RPC signature (p_device_id) if schema cache lacks 2-arg signature
+              try {
+                const legacyStop = await supabase.rpc('stop_session', { p_device_id: deviceId });
+                if (!legacyStop.error) {
+                  stopSynced = true;
+                }
+              } catch {}
             }
           } else {
-            await fetch('/api/timer/action', {
+            try {
+              const legacyStop = await supabase.rpc('stop_session', { p_device_id: deviceId });
+              if (!legacyStop.error) {
+                stopSynced = true;
+              }
+            } catch {}
+          }
+
+          if (!stopSynced) {
+            const headers = await getAuthHeaders();
+            const apiRes = await fetch('/api/timer/action', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers,
               body: JSON.stringify({
                 action: 'stop',
                 session_id: sessIdToStop || crypto.randomUUID(),
                 device_id: deviceId,
               }),
-            }).catch(() => {});
+            }).catch(() => null);
+            if (apiRes && apiRes.ok) {
+              stopSynced = true;
+            }
+          }
+
+          if (!stopSynced) {
+            await supabase
+              .from('active_sessions')
+              .update({ status: 'idle', started_at: null, accumulated_seconds: 0, updated_at: new Date().toISOString() })
+              .eq('user_id', uid)
+              .then(() => {}, () => {});
           }
         } catch (e) {
           console.warn('[Timer Write: stop_session exception]:', e);
@@ -1885,9 +1972,18 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         if (rpcError) {
           console.warn('[Timer Write: pause_session fallback API route]', rpcError);
+          const pauseHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            let tok = accessTokenRef.current;
+            if (!tok) {
+              const { data } = await supabase.auth.getSession();
+              tok = data?.session?.access_token || null;
+            }
+            if (tok) pauseHeaders['Authorization'] = `Bearer ${tok}`;
+          } catch {}
           const apiRes = await fetch('/api/timer/action', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: pauseHeaders,
             body: JSON.stringify({
               action: 'pause',
               session_id: effectiveClientSessionId || crypto.randomUUID(),
@@ -2020,9 +2116,18 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         if (rpcError) {
           console.warn('[Timer Write: running session fallback API route]', rpcError);
+          const runHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            let tok = accessTokenRef.current;
+            if (!tok) {
+              const { data } = await supabase.auth.getSession();
+              tok = data?.session?.access_token || null;
+            }
+            if (tok) runHeaders['Authorization'] = `Bearer ${tok}`;
+          } catch {}
           const apiRes = await fetch('/api/timer/action', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: runHeaders,
             body: JSON.stringify({
               action: isResumeAction ? 'resume' : 'start',
               session_id: effectiveClientSessionId || crypto.randomUUID(),
@@ -2170,8 +2275,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           accumulatedSecondsRef.current = target;
           setElapsedSeconds(target);
           startTimeRef.current = null;
+          isPausedRef.current = true;
           setIsPaused(true);
           setPomodoroCompletedPhase('work');
+          try {
+            localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
+            if (!localStorage.getItem('studyio_timer_completed_at')) {
+              localStorage.setItem('studyio_timer_completed_at', String(Date.now()));
+            }
+            localStorage.setItem('studyio_timer_is_paused', 'true');
+            localStorage.setItem('studyio_timer_accumulated', String(target));
+          } catch {}
+          syncActiveSessionToDb('paused', {
+            startedAt: null,
+            accumulatedSeconds: target,
+            elapsedBeforePause: target,
+            mode: 'pomodoro',
+            pomodoroPhase: 'work',
+            targetDuration: target,
+          });
           hapticSuccess();
           soundFx.playMilestoneBell();
           toast.success('Pomodoro session completed! Great focus! 🍅', { duration: 5000 });
@@ -2183,18 +2305,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             clearInterval(timerIntervalRef.current);
             timerIntervalRef.current = null;
           }
+          const prevBreakId = clientSessionIdRef.current;
           startTimeRef.current = null;
           clientSessionIdRef.current = null;
+          sessionStartTimeRef.current = null;
           accumulatedSecondsRef.current = 0;
+          isStudyingRef.current = false;
+          isPausedRef.current = false;
           setElapsedSeconds(0);
           setPomodoroPhase('work');
+          setPomodoroCompletedPhase(null);
           setIsStudying(false);
           setIsPaused(false);
+          clearPersistedTimer();
+          recordLocalStop(prevBreakId);
           soundFx.playMilestoneBell();
           toast.success('Break time is over! Ready to focus? 🚀', { duration: 5000 });
           notify('pomodoro_break_over');
           confetti({ particleCount: 60, spread: 60, origin: { y: 0.6 } });
-          syncActiveSessionToDb('stopped');
+          syncActiveSessionToDb('stopped', { client_session_id: prevBreakId, action: 'break_completed' });
           return 0;
         }
       }
@@ -2508,6 +2637,23 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const sessMatch = rawDeviceId.match(/#sess:([a-f0-9-]+)/i);
     const syncedSessionId = remoteSession.client_session_id || remoteSession.session_id || (sessMatch ? sessMatch[1] : null);
 
+    // Guard against resurrecting a session that this device just stopped/saved
+    const nowMs = Date.now();
+    const isRecentlyStoppedLocally = Boolean(
+      (syncedSessionId && recentlyStoppedSessionIdsRef.current.has(syncedSessionId)) ||
+      (!isStudyingRef.current && nowMs - lastLocalStopTimeRef.current < 15000 && (!remoteSession.started_at || new Date(remoteSession.started_at).getTime() <= lastLocalStopTimeRef.current + 2000))
+    );
+    if (isRecentlyStoppedLocally && (sessionStatus === 'running' || sessionStatus === 'paused')) {
+      console.log('[StudyContext] Ignoring stale active_sessions row for recently stopped local session:', {
+        syncedSessionId,
+        serverDeviceId,
+        myDeviceId,
+      });
+      setIsRemoteSession(false);
+      isRemoteSessionRef.current = false;
+      return;
+    }
+
     if (syncedSessionId && !clientSessionIdRef.current) {
       clientSessionIdRef.current = syncedSessionId;
     }
@@ -2544,6 +2690,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const wasRemoteSessionBeforeSync = isRemoteSessionRef.current;
     if (isRemoteDevice) {
       setIsRemoteTransitioning(true);
       setTimeout(() => setIsRemoteTransitioning(false), 300);
@@ -2570,28 +2717,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       subject_name,
     } = remoteSession;
 
-    // Notify user when a focus timer is turned on on another device
-    const isNewRemoteStart = isRemoteDevice && status === 'running' && (!isStudyingRef.current || !isRemoteSessionRef.current);
-    if (isNewRemoteStart) {
-      toast('Timer is turned on in another device 🔄', {
-        id: 'remote-timer-status',
-        duration: 5000,
-        icon: '🔄',
-      });
-      notify('timer_remote_started', {
-        title: 'Timer turned on in another device 🔄',
-        body: 'Your focus session is running on another device and syncing live.',
-        channelId: 'timer_alerts',
-        tab: 'timer',
-      }).catch(() => {});
-    } else if (isRemoteDevice && status === 'paused' && isStudyingRef.current && !isPausedRef.current) {
-      toast('Focus timer was paused on another device ⏸️', {
-        id: 'remote-timer-status',
-        duration: 3500,
-        icon: '⏸️',
-      });
-    }
-
     const remoteIsUltra = Boolean(
       remoteSession.is_ultra_strict ??
       remoteSession.isUltraStrict ??
@@ -2611,6 +2736,47 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       remoteEffectiveMode = 'countdown';
     } else {
       remoteEffectiveMode = 'stopwatch';
+    }
+
+    const preBaseAccumulated = Number(accumulated_seconds ?? elapsed_before_pause ?? 0);
+    const preTargetDuration = Number(pomodoro_duration_seconds ?? target_duration ?? 0);
+    const preStartedMs = started_at ? new Date(started_at).getTime() : 0;
+    const preLiveElapsed = status === 'running' && preStartedMs > 0
+      ? preBaseAccumulated + Math.max(0, Math.floor((getServerNow() - preStartedMs) / 1000))
+      : preBaseAccumulated;
+    const isRemotePomodoroOrCountdownDone =
+      (remoteEffectiveMode === 'pomodoro' || remoteEffectiveMode === 'countdown') &&
+      preTargetDuration > 0 &&
+      preLiveElapsed >= preTargetDuration;
+
+    // Notify user once per genuine live remote session start (never for stale/completed sessions)
+    const remoteNotifyKey = `${serverDeviceId}:${syncedSessionId || started_at || ''}`;
+    const isNewRemoteStart = Boolean(
+      isRemoteDevice &&
+      status === 'running' &&
+      !isRemotePomodoroOrCountdownDone &&
+      !notifiedRemoteStartIdsRef.current.has(remoteNotifyKey) &&
+      (!isStudyingRef.current || !wasRemoteSessionBeforeSync)
+    );
+    if (isNewRemoteStart) {
+      notifiedRemoteStartIdsRef.current.add(remoteNotifyKey);
+      toast('Timer is turned on in another device 🔄', {
+        id: 'remote-timer-status',
+        duration: 5000,
+        icon: '🔄',
+      });
+      notify('timer_remote_started', {
+        title: 'Timer turned on in another device 🔄',
+        body: 'Your focus session is running on another device and syncing live.',
+        channelId: 'timer_alerts',
+        tab: 'timer',
+      }).catch(() => {});
+    } else if (isRemoteDevice && status === 'paused' && isStudyingRef.current && !isPausedRef.current) {
+      toast('Focus timer was paused on another device ⏸️', {
+        id: 'remote-timer-status',
+        duration: 3500,
+        icon: '⏸️',
+      });
     }
 
     setTimerMode(remoteEffectiveMode);
@@ -2664,7 +2830,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
 
       // Prevent ghost sessions from overriding locally recovered pause state from this same device
-      if (startTimeRef.current === null && accumulatedSecondsRef.current > 0 && remoteSession.device_id === getDeviceId()) {
+      if (startTimeRef.current === null && accumulatedSecondsRef.current > 0 && serverDeviceId === myDeviceId) {
         console.warn('[StudyContext] Ignoring remote running state from this device because local state is explicitly paused (ghost session).');
         return;
       }
@@ -2676,11 +2842,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
         startTimeRef.current = null;
         accumulatedSecondsRef.current = targetDuration;
+        sessionStartTimeRef.current = remoteSession.session_created_at
+          ? new Date(remoteSession.session_created_at)
+          : (remoteSession.created_at
+              ? new Date(remoteSession.created_at)
+              : new Date(started_at ? new Date(started_at).getTime() - (baseAccumulated * 1000) : (serverNow - (targetDuration * 1000))));
+        isStudyingRef.current = true;
+        isPausedRef.current = true;
         setElapsedSeconds(targetDuration);
         setIsStudying(true);
         setIsPaused(true);
-        isPausedRef.current = true;
-        setPomodoroCompletedPhase('work');
+        setPomodoroCompletedPhase(pomodoro_phase === 'break' || pomodoro_phase === 'shortBreak' || pomodoro_phase === 'longBreak' ? null : 'work');
+        if (!pomodoro_phase || pomodoro_phase === 'work' || pomodoro_phase === 'focus') {
+          try {
+            localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
+          } catch {}
+        }
       } else {
         accumulatedSecondsRef.current = baseAccumulated;
         startTimeRef.current = serverNow - (calculatedElapsed * 1000);
@@ -3112,11 +3289,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activeUserId);
         if (isUuid) {
-          const { data: dbSessions, error: sessError } = await supabase
+          let { data: dbSessions, error: sessError } = await supabase
             .from('study_sessions')
-            .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+            .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
             .eq('user_id', activeUserId)
             .order('started_at', { ascending: false });
+
+          if (sessError?.code === '42703') {
+            const fb = await supabase
+              .from('study_sessions')
+              .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+              .eq('user_id', activeUserId)
+              .order('started_at', { ascending: false });
+            dbSessions = fb.data as any;
+            sessError = fb.error;
+          }
 
           if (sessError) {
             console.error("Failed to fetch initial study sessions:", sessError);
@@ -3327,11 +3514,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const { data: dbSessions, error } = await supabase
+      let { data: dbSessions, error } = await supabase
         .from('study_sessions')
-        .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+        .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
         .eq('user_id', activeUserId)
         .order('started_at', { ascending: false });
+
+      if (error?.code === '42703') {
+        const fb = await supabase
+          .from('study_sessions')
+          .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+          .eq('user_id', activeUserId)
+          .order('started_at', { ascending: false });
+        dbSessions = fb.data as any;
+        error = fb.error;
+      }
 
       if (!error && dbSessions) {
         const mappedSessions = normalizeStudySessions(dbSessions, subjects, currentUser);
@@ -3964,6 +4161,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     subjectOverride?: Subject | null
   ) => {
     if (secondsToSave <= 0) return false;
+    if (isPersistingSessionRef.current) {
+      console.warn('[StudyContext] persistCompletedSession ignored because a save is already in progress.');
+      return false;
+    }
+
+    const activeClientSessionId = clientSessionIdRef.current;
+    if (activeClientSessionId && recentlyStoppedSessionIdsRef.current.has(activeClientSessionId)) {
+      console.warn('[StudyContext] Ignoring duplicate persist for recently saved session:', activeClientSessionId);
+      return false;
+    }
+
+    isPersistingSessionRef.current = true;
+    try {
 
     const subjectList = Array.isArray(subjects) ? subjects : [];
     let activeSubject =
@@ -4002,7 +4212,16 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     const duration = secondsToSave;
-    const now = new Date();
+    let completedMs = Date.now();
+    if (typeof window !== 'undefined' && (timerMode === 'pomodoro' || timerMode === 'countdown')) {
+      try {
+        const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
+        if (!isNaN(storedCompletedAt) && storedCompletedAt > 0 && storedCompletedAt <= completedMs) {
+          completedMs = storedCompletedAt;
+        }
+      } catch {}
+    }
+    const now = new Date(completedMs);
     const endedAt = now.toISOString();
     const startedAt = (sessionStartTimeRef.current || new Date(now.getTime() - duration * 1000)).toISOString();
     const subjectName = activeSubject.name;
@@ -4070,7 +4289,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     );
 
     const sessionPayloads = splits.map((split, idx) => ({
-      client_session_id: idx === 0 ? (clientSessionIdRef.current || crypto.randomUUID()) : crypto.randomUUID(),
+      client_session_id: idx === 0 ? (activeClientSessionId || crypto.randomUUID()) : crypto.randomUUID(),
       user_id: split.userId,
       subject_id: split.subjectId || null,
       duration_seconds: split.durationSeconds,
@@ -4091,6 +4310,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     let insertedRecordIds: string[] = [];
     let isServerValidated = false;
+    let wasExplicitlyDeduplicated = false;
 
     if (activeUser?.id) {
       try {
@@ -4101,19 +4321,27 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             subject_id: payload.subject_id,
             notes: payload.notes,
             mode: payload.mode,
+            planned_duration_seconds:
+              currentMode === 'pomodoro' ? pomodoroWorkDuration : (currentMode === 'countdown' ? countdownTarget : null),
             client_session_id: payload.client_session_id,
           });
+          if (saveRes.isDuplicate || saveRes.discarded || saveRes.reason?.toLowerCase().includes('already recorded')) {
+            console.warn('[StudyContext]: Duplicate/overlapping session detected, skipping duplicate save/award.', saveRes);
+            wasExplicitlyDeduplicated = true;
+            continue;
+          }
           if (saveRes.success && saveRes.session?.id) {
-            if (saveRes.isDuplicate || saveRes.reason?.toLowerCase().includes('already recorded')) {
-              console.warn('[StudyContext]: Duplicate session detected, skipping duplicate save/award.');
-              continue;
-            }
             insertedRecordIds.push(saveRes.session.id);
             isServerValidated = true;
             if (typeof saveRes.calculatedSeconds === 'number') {
               payload.duration_seconds = saveRes.calculatedSeconds;
             }
           }
+        }
+
+        if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
+          recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
+          return false;
         }
 
         if (insertedRecordIds.length === 0 && sessionPayloads.length > 0) {
@@ -4123,63 +4351,24 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             for (const payload of sessionPayloads) {
               await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
             }
-          } else {
-            console.warn('[StudyContext]: All payloads were duplicate sessions already saved on another device.');
-            return false;
-          }
-        }
-
-        // Direct client fallback if validated save did not produce records
-        if (!isServerValidated && supabase && activeUser?.id) {
-          for (const payload of sessionPayloads) {
-            try {
-              const { data: directData, error: directErr } = await supabase
-                .from('study_sessions')
-                .insert([{
-                  user_id: payload.user_id,
-                  subject_id: payload.subject_id,
-                  duration_seconds: payload.duration_seconds,
-                  started_at: payload.started_at,
-                  ended_at: payload.ended_at,
-                  notes: payload.notes,
-                  mode: payload.mode,
-                }])
-                .select()
-                .single();
-              if (!directErr && directData?.id) {
-                insertedRecordIds.push(directData.id);
-                isServerValidated = true;
-              }
-            } catch {}
           }
         }
       } catch (err) {
         console.error('StudyContext: Exception inserting validated session:', err);
-        if (supabase && activeUser?.id) {
-          for (const payload of sessionPayloads) {
-            try {
-              const { data: directData, error: directErr } = await supabase
-                .from('study_sessions')
-                .insert([{
-                  user_id: payload.user_id,
-                  subject_id: payload.subject_id,
-                  duration_seconds: payload.duration_seconds,
-                  started_at: payload.started_at,
-                  ended_at: payload.ended_at,
-                  notes: payload.notes,
-                  mode: payload.mode,
-                }])
-                .select()
-                .single();
-              if (!directErr && directData?.id) {
-                insertedRecordIds.push(directData.id);
-                isServerValidated = true;
-              }
-            } catch {}
-          }
-        }
+      }
+      if (insertedRecordIds.length === 0 && (wasExplicitlyDeduplicated || (typeof navigator !== 'undefined' && navigator.onLine))) {
+        recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
+        return false;
       }
     }
+
+    const effectiveSeconds = sessionPayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
+    if (effectiveSeconds <= 0) {
+      recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
+      return false;
+    }
+
+    recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
 
     const newSessions: StudySession[] = sessionPayloads.map((payload, idx) => ({
       id: insertedRecordIds[idx] || payload.client_session_id,
@@ -4233,7 +4422,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const liveStatsNow = resolveLiveSeasonStats(currentUser, allSessionsNow);
       const carryoverRp = liveStatsNow.startingRp;
       const currentMonthSeconds = getCurrentMonthFocusSeconds(allSessionsNow);
-      const currentMonthSecondsBefore = Math.max(0, currentMonthSeconds - secondsToSave);
+      const currentMonthSecondsBefore = Math.max(0, currentMonthSeconds - effectiveSeconds);
 
       const prevRP = calculateSeasonRp(carryoverRp, currentMonthSecondsBefore);
       const computedNewRP = calculateSeasonRp(carryoverRp, currentMonthSeconds);
@@ -4242,7 +4431,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const gainedRP = isEligibleForRP ? Math.max(0, computedNewRP - prevRP) : 0;
       const newRP = isEligibleForRP ? computedNewRP : prevRP;
 
-      const rpBreakdown = calculateSessionRP(secondsToSave, {
+      const rpBreakdown = calculateSessionRP(effectiveSeconds, {
         hasStreakOrGoal,
         hasCompletedTask: false,
         lastStreakBonusDate,
@@ -4255,8 +4444,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       // Award rate: 10 XP per full minute of recorded focus time: Math.floor(duration_seconds / 60) * 10
       // Duration gate: If session duration is under 60 seconds (< 1 min), earned focus XP is strictly 0.
       // Daily consistency streak bonus (+100 XP): First valid session (>= 60s) of the day
-      const isValidSession = secondsToSave >= 60;
-      const focusXP = isValidSession ? Math.floor(secondsToSave / 60) * 10 : 0;
+      const isValidSession = effectiveSeconds >= 60;
+      const focusXP = isValidSession ? Math.floor(effectiveSeconds / 60) * 10 : 0;
       const appliedStreakBonus = isValidSession && (lastStreakBonusDate !== todayString);
       const totalEarnedXP = focusXP + (appliedStreakBonus ? 100 : 0);
 
@@ -4273,7 +4462,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       // Trigger celebratory XP gain notification
       if (totalEarnedXP > 0) {
-        const mins = Math.floor(secondsToSave / 60);
+        const mins = Math.floor(effectiveSeconds / 60);
         const reason = appliedStreakBonus
           ? `${mins} min Focus (+100 Daily Streak)`
           : `${mins} min Focus Session`;
@@ -4331,6 +4520,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
 
       return true;
+    } finally {
+      isPersistingSessionRef.current = false;
+    }
   }, [
     selectedSubject,
     selectedSubjectId,
@@ -4343,6 +4535,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     sessions,
     updateProfile,
     refetchSessions,
+    recordLocalStop,
   ]);
 
   // Stop Timer and save session to Supabase immediately with localStorage fallback
@@ -4410,10 +4603,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const saved = await persistCompletedSession(secondsToPersist, notesOverride, activeSub);
-    if (!saved) return;
-
-    // Clear references and reset state to 0 on save
+    // Reset state cleanly whether saved or deduplicated (unless aborted before subject/idle check)
+    const prevSessionId = clientSessionIdRef.current;
     startTimeRef.current = null;
     clientSessionIdRef.current = null;
     accumulatedSecondsRef.current = 0;
@@ -4426,11 +4617,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isRemoteSessionRef.current = false;
     soundFx.pauseAmbient();
     setElapsedSeconds(0);
+    setPomodoroCompletedPhase(null);
+    setPomodoroPhase('work');
     setActiveTaskId(null);
     setCurrentNotes('');
     sessionStartTimeRef.current = null;
-    clientSessionIdRef.current = null;
     clearPersistedTimer();
+    recordLocalStop(prevSessionId);
   }, [
     checkDebounce,
     isStudying,
@@ -4440,6 +4633,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     persistCompletedSession,
     clearPersistedTimer,
     syncActiveSessionToDb,
+    recordLocalStop,
   ]);
 
   useEffect(() => {
@@ -4501,13 +4695,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Save completed Pomodoro Focus session to Supabase and switch to Break mode in PAUSED state
   const saveAndStartBreak = useCallback(async () => {
-    if (!checkDebounce()) return;
+    if (!checkDebounce() || isPersistingSessionRef.current) return;
 
+    const prevWorkSessionId = clientSessionIdRef.current;
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
     }
     const secondsToSave = pomodoroWorkDuration;
+    recordLocalStop(prevWorkSessionId);
+    // Optimistically clear completion phase so rapid repeated clicks cannot re-trigger
+    setPomodoroCompletedPhase(null);
     await persistCompletedSession(secondsToSave);
 
     // Switch timer to Break mode in a PAUSED state!
@@ -4517,13 +4715,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     startTimeRef.current = null;
     clientSessionIdRef.current = null;
     sessionStartTimeRef.current = null;
-    clientSessionIdRef.current = null;
+    isStudyingRef.current = true;
+    isPausedRef.current = true;
     setIsStudying(true);
     setIsPaused(true);
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    syncActiveSessionToDb('paused', {
+    await syncActiveSessionToDb('paused', {
       startedAt: null,
       accumulatedSeconds: 0,
       elapsedBeforePause: 0,
@@ -4531,17 +4730,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       pomodoroPhase: 'shortBreak',
       targetDuration: pomodoroBreakDuration,
     });
-  }, [checkDebounce, pomodoroWorkDuration, pomodoroBreakDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb]);
+  }, [checkDebounce, pomodoroWorkDuration, pomodoroBreakDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Skip Break: Save session and reset timer for another study round
   const skipPomodoroBreak = useCallback(async () => {
-    if (!checkDebounce()) return;
+    if (!checkDebounce() || isPersistingSessionRef.current) return;
 
+    const prevWorkSessionId = clientSessionIdRef.current;
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
     }
     const secondsToSave = pomodoroWorkDuration;
+    recordLocalStop(prevWorkSessionId);
+    // Clear UI timer immediately so Save button cannot be clicked twice
+    setPomodoroCompletedPhase(null);
+    isStudyingRef.current = false;
+    isPausedRef.current = false;
+    setIsStudying(false);
+    setIsPaused(false);
+    setElapsedSeconds(0);
     await persistCompletedSession(secondsToSave);
 
     // Reset timer for another study round
@@ -4551,14 +4759,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     startTimeRef.current = null;
     clientSessionIdRef.current = null;
     sessionStartTimeRef.current = null;
-    clientSessionIdRef.current = null;
+    isStudyingRef.current = false;
+    isPausedRef.current = false;
     setIsStudying(false);
     setIsPaused(false);
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    syncActiveSessionToDb('stopped');
-  }, [checkDebounce, pomodoroWorkDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb]);
+    await syncActiveSessionToDb('stopped', { client_session_id: prevWorkSessionId, action: 'session_saved' });
+  }, [checkDebounce, pomodoroWorkDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Explicitly start the break countdown from paused break state
   const startPomodoroBreak = useCallback(() => {
@@ -4624,9 +4833,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroPhase('work');
     setActiveTaskId(null);
     clearPersistedTimer();
+    recordLocalStop(previousSessionId);
     updateProfile({ status: 'resting', activeSessionStartTime: undefined });
     syncActiveSessionToDb('stopped', { client_session_id: previousSessionId, action: 'session_saved' });
-  }, [clearPersistedTimer, updateProfile, syncActiveSessionToDb, isStudying, elapsedSeconds]);
+  }, [clearPersistedTimer, updateProfile, syncActiveSessionToDb, isStudying, elapsedSeconds, recordLocalStop]);
 
   const dismissRankSettlement = useCallback(() => {
     setSettlementData(null);
@@ -4657,9 +4867,16 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           const effectiveClientSessionId = active.session_id || clientSessionIdRef.current;
           const finalDeviceId = `${myId}${effectiveMode === 'countdown' ? '#countdown' : ''}${effectiveIsUltra ? '#ultra' : ''}${effectiveClientSessionId ? `#sess:${effectiveClientSessionId}` : ''}`;
 
+          const takeOverHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          try {
+            const { data: sessionData } = await supabase.auth.getSession();
+            if (sessionData?.session?.access_token) {
+              takeOverHeaders['Authorization'] = `Bearer ${sessionData.session.access_token}`;
+            }
+          } catch {}
           await fetch('/api/timer/action', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: takeOverHeaders,
             body: JSON.stringify({
               action: active.status === 'paused' ? 'pause' : 'resume',
               session_id: active.session_id,
@@ -5162,6 +5379,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         stopTimer,
         completeTimer,
         resetTimer,
+        recordLocalStop,
         restoreTimerSession,
         clearPersistedTimer,
         addSubject,

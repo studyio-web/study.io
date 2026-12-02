@@ -1,5 +1,7 @@
 'use client';
 
+import { getSupabase } from './supabase';
+
 /**
  * study.io — Timer Client Outbox Module
  * 
@@ -143,9 +145,18 @@ export async function flushTimerOutbox(
 
   const dispatchEvent = sender || (async (event: TimerOutboxEvent) => {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const supabase = getSupabase();
+        const { data } = (await supabase?.auth.getSession()) || { data: null };
+        if (data?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${data.session.access_token}`;
+        }
+      } catch {}
+
       const res = await fetch('/api/timer/action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           action: event.type,
           session_id: event.session_id,

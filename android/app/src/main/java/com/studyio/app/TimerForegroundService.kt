@@ -1260,16 +1260,8 @@ class TimerForegroundService : Service() {
 
         postFinishAlertNotification(wasUltra)
 
-        if (mode == "pomodoro") {
-            // Toggle phase
-            phase = if (phase == "work") "break" else "work"
-            targetSeconds = if (phase == "break") 300 else 1500 // default 5m / 25m unless updated
-            baseElapsedSeconds = 0
-            startedAtMs = System.currentTimeMillis()
-            updateNotification()
-            scheduleFinishCheckIfNeeded()
-        } else if (mode == "countdown") {
-            Log.d(TAG, "Countdown completed: preserving completed state and updating notification")
+        if (mode == "pomodoro" || mode == "countdown") {
+            Log.d(TAG, "$mode ($phase) completed: preserving completed state and updating notification")
             baseElapsedSeconds = targetSeconds
             isPaused = true
             isRunning = false
@@ -1293,7 +1285,7 @@ class TimerForegroundService : Service() {
                     apply()
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to persist completed countdown state", e)
+                Log.w(TAG, "Failed to persist completed $mode state", e)
             }
 
             // Update running notification to a completed notification instead of removing it!

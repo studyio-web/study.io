@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { StudySession } from '../../types';
 import { formatHoursAndMins, getLocalDateString } from '../../lib/utils';
+import { calculateNonOverlappingSeconds } from '../../lib/nonOverlappingTime';
 import { Flame, Calendar, Sparkles } from 'lucide-react';
 
 interface StudyHeatmapProps {
@@ -18,14 +19,19 @@ export function StudyHeatmap({ sessions, streakDays }: StudyHeatmapProps) {
   const now = new Date();
   const days = [];
 
-  // Group session seconds by local calendar date YYYY-MM-DD
-  const secondsByDate: Record<string, number> = {};
+  // Group session intervals by local calendar date YYYY-MM-DD (deduping overlaps per day)
+  const sessionsByDate: Record<string, StudySession[]> = {};
   sessions.forEach(s => {
     if (s.startTime) {
       const localDate = new Date(s.startTime);
       const dateKey = getLocalDateString(localDate);
-      secondsByDate[dateKey] = (secondsByDate[dateKey] || 0) + s.durationSeconds;
+      if (!sessionsByDate[dateKey]) sessionsByDate[dateKey] = [];
+      sessionsByDate[dateKey].push(s);
     }
+  });
+  const secondsByDate: Record<string, number> = {};
+  Object.keys(sessionsByDate).forEach(dateKey => {
+    secondsByDate[dateKey] = calculateNonOverlappingSeconds(sessionsByDate[dateKey]);
   });
 
   for (let i = totalDays - 1; i >= 0; i--) {

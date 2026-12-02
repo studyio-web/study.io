@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import { validateAndSaveSession } from '@/lib/server/sessionValidation';
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     let user: any = null;
+    let dbClient = supabase;
 
     // 1. Authenticate via cookies or Authorization Bearer header
     const {
@@ -33,13 +35,19 @@ export async function POST(req: NextRequest) {
       const authHeader = req.headers.get('authorization');
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.substring(7).trim();
-        try {
-          const admin = getSupabaseAdmin();
-          const { data: tokenData } = await admin.auth.getUser(token);
+        if (token) {
+          const { data: tokenData } = await supabase.auth.getUser(token);
           if (tokenData?.user) {
             user = tokenData.user;
+            const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+            const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+            if (url && anonKey) {
+              dbClient = createSupabaseClient(url, anonKey, {
+                global: { headers: { Authorization: `Bearer ${token}` } },
+              });
+            }
           }
-        } catch {}
+        }
       }
     }
 
@@ -50,7 +58,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let dbClient = supabase;
     try {
       const admin = getSupabaseAdmin();
       if (admin) dbClient = admin;

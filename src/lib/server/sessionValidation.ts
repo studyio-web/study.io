@@ -239,52 +239,85 @@ export async function validateAndSaveSession(
 
     let { data: overlappingSessions, error: overlapErr } = await dbClient
       .from('study_sessions')
-      .select('id, session_id, started_at, ended_at, duration_seconds, credited_seconds, raw_seconds')
+      .select('id, session_id, client_session_id, started_at, ended_at, duration_seconds, credited_seconds, raw_seconds')
       .eq('user_id', user.id)
       .lt('started_at', endTime.toISOString())
       .gt('ended_at', startTime.toISOString());
 
-    if (overlapErr && (overlapErr.code === '42703' || overlapErr.message?.toLowerCase().includes('credited_seconds') || overlapErr.message?.toLowerCase().includes('raw_seconds'))) {
+    if (overlapErr && (overlapErr.code === '42703' || overlapErr.message?.toLowerCase().includes('column'))) {
       const fb = await dbClient
         .from('study_sessions')
-        .select('id, session_id, started_at, ended_at, duration_seconds')
+        .select('id, client_session_id, started_at, ended_at, duration_seconds')
         .eq('user_id', user.id)
         .lt('started_at', endTime.toISOString())
         .gt('ended_at', startTime.toISOString());
-      overlappingSessions = fb.data ? fb.data.map((r: any) => ({
-        ...r,
-        credited_seconds: r.duration_seconds,
-        raw_seconds: r.duration_seconds,
-      })) : null;
+      if (fb.error && (fb.error.code === '42703' || fb.error.message?.toLowerCase().includes('client_session_id'))) {
+        const fbMinimal = await dbClient
+          .from('study_sessions')
+          .select('id, started_at, ended_at, duration_seconds')
+          .eq('user_id', user.id)
+          .lt('started_at', endTime.toISOString())
+          .gt('ended_at', startTime.toISOString());
+        overlappingSessions = fbMinimal.data ? fbMinimal.data.map((r: any) => ({
+          ...r,
+          credited_seconds: r.duration_seconds,
+          raw_seconds: r.duration_seconds,
+        })) : null;
+      } else {
+        overlappingSessions = fb.data ? fb.data.map((r: any) => ({
+          ...r,
+          credited_seconds: r.duration_seconds,
+          raw_seconds: r.duration_seconds,
+        })) : null;
+      }
     }
 
-    // Also check live active sessions on other devices
+    // Also check live active sessions strictly from ANOTHER device/session (never self-overlap)
     let activeIntervals: Array<{ start: number; end: number }> = [];
     try {
-      const { data: activeOther } = await dbClient
+      let { data: activeOther, error: activeErr } = await dbClient
         .from('active_sessions')
-        .select('started_at, device_id')
+        .select('started_at, device_id, session_id')
         .eq('user_id', user.id)
         .eq('status', 'running')
         .not('started_at', 'is', null)
         .lt('started_at', endTime.toISOString())
         .maybeSingle();
 
+      if (activeErr && (activeErr.code === '42703' || activeErr.message?.toLowerCase().includes('session_id'))) {
+        const fbActive = await dbClient
+          .from('active_sessions')
+          .select('started_at, device_id')
+          .eq('user_id', user.id)
+          .eq('status', 'running')
+          .not('started_at', 'is', null)
+          .lt('started_at', endTime.toISOString())
+          .maybeSingle();
+        activeOther = fbActive.data as any;
+      }
+
       if (activeOther && activeOther.started_at) {
-        const actStart = new Date(activeOther.started_at).getTime();
-        const actEnd = serverNow.getTime();
-        if (actStart < endTime.getTime() && actEnd > startTime.getTime()) {
-          activeIntervals.push({
-            start: Math.max(startTime.getTime(), actStart),
-            end: Math.min(endTime.getTime(), actEnd),
-          });
+        const rawActDev = String(activeOther.device_id || '');
+        const sessMatch = rawActDev.match(/#sess:([a-f0-9-]+)/i);
+        const activeSessId = (activeOther as any).session_id || (sessMatch ? sessMatch[1] : null);
+        const isSameSession = Boolean(clientSessionId && activeSessId && activeSessId === clientSessionId);
+        // Only treat active_sessions as an overlapping remote session if it clearly has a different session_id
+        if (!isSameSession && activeSessId && clientSessionId && activeSessId !== clientSessionId) {
+          const actStart = new Date(activeOther.started_at).getTime();
+          const actEnd = serverNow.getTime();
+          if (actStart < endTime.getTime() && actEnd > startTime.getTime()) {
+            activeIntervals.push({
+              start: Math.max(startTime.getTime(), actStart),
+              end: Math.min(endTime.getTime(), actEnd),
+            });
+          }
         }
       }
     } catch {}
 
     const validOverlaps = (overlappingSessions || []).filter(
       (s: any) => Number(s.credited_seconds ?? s.duration_seconds ?? 0) > 0 &&
-        (!clientSessionId || s.session_id !== clientSessionId)
+        (!clientSessionId || (s.session_id !== clientSessionId && s.client_session_id !== clientSessionId))
     );
 
     if (overlapMode === 'keep_longest') {
@@ -349,6 +382,39 @@ export async function validateAndSaveSession(
       }
     }
 
+    // Reject tiny (<60s) residual slivers when >=90% of a session overlapped (prevents delayed repeat-click fragments)
+    if (overlapAdjusted && rawSeconds >= 300 && overlapSecondsRemoved >= rawSeconds * 0.9 && creditedSeconds < 60) {
+      creditedSeconds = 0;
+      overlapSecondsRemoved = rawSeconds;
+    }
+
+    // If entire session overlapped with already-recorded focus time, do not insert a duplicate 0s row
+    if (rawSeconds > 0 && creditedSeconds <= 0) {
+      try {
+        await dbClient
+          .from('active_sessions')
+          .update({
+            status: 'idle',
+            started_at: null,
+            accumulated_seconds: 0,
+          })
+          .eq('user_id', user.id);
+      } catch { }
+
+      return {
+        success: true,
+        discarded: true,
+        isDuplicate: overlapAdjusted,
+        session: null,
+        calculatedSeconds: 0,
+        credited_seconds: 0,
+        raw_seconds: rawSeconds,
+        overlap_seconds_removed: overlapSecondsRemoved,
+        overlap_adjusted: overlapAdjusted,
+        reason: 'Session already recorded or completely overlapped with an existing session.',
+      };
+    }
+
     // 9. Validate subject_id
     const subjectId =
       input.subject_id && UUID_REGEX.test(input.subject_id) ? input.subject_id : null;
@@ -371,17 +437,19 @@ export async function validateAndSaveSession(
       payload.client_session_id = clientSessionId;
     }
 
+    let currentPayload = { ...payload };
     let { data, error: insertError } = await dbClient
       .from('study_sessions')
-      .insert([payload])
+      .insert([currentPayload])
       .select();
 
     // If credited_seconds or other audit columns do not exist in older schema, retry without them
-    if (insertError && (insertError.code === '42703' || insertError.message?.toLowerCase().includes('credited_seconds'))) {
-      const { credited_seconds: _c, raw_seconds: _r, overlap_seconds_removed: _o, overlap_adjusted: _a, ...compatPayload } = payload;
+    if (insertError && (insertError.code === '42703' || insertError.message?.toLowerCase().includes('credited_seconds') || insertError.message?.toLowerCase().includes('raw_seconds') || insertError.message?.toLowerCase().includes('overlap_'))) {
+      const { credited_seconds: _c, raw_seconds: _r, overlap_seconds_removed: _o, overlap_adjusted: _a, ...compatPayload } = currentPayload;
+      currentPayload = compatPayload;
       const retryCompat = await dbClient
         .from('study_sessions')
-        .insert([compatPayload])
+        .insert([currentPayload])
         .select();
 
       data = retryCompat.data;
@@ -390,10 +458,11 @@ export async function validateAndSaveSession(
 
     // If client_session_id column does not exist in schema (code 42703), retry immediately without it
     if (insertError && (insertError.code === '42703' || insertError.message?.toLowerCase().includes('client_session_id'))) {
-      const { client_session_id: _omit, ...cleanPayload } = payload;
+      const { client_session_id: _omit, ...cleanPayload } = currentPayload;
+      currentPayload = cleanPayload;
       const retryRes = await dbClient
         .from('study_sessions')
-        .insert([cleanPayload])
+        .insert([currentPayload])
         .select();
 
       data = retryRes.data;

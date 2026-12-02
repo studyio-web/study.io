@@ -280,31 +280,155 @@ export async function saveValidatedSession(
         const { data: authData } = await supabase.auth.getUser();
         const activeUid = authData?.user?.id;
         if (activeUid) {
-          const rawDuration = Math.max(
-            0,
-            Math.floor(
-              (new Date(safeInput.ended_at || Date.now()).getTime() -
-                new Date(safeInput.started_at).getTime()) /
-                1000
-            )
-          );
-          const duration_seconds = Math.min(rawDuration, 43200);
+          const clientSessId = safeInput.client_session_id || null;
+
+          // 3A. Idempotency check in direct client fallback
+          if (clientSessId) {
+            try {
+              const { data: existingDup } = await supabase
+                .from('study_sessions')
+                .select('*')
+                .eq('user_id', activeUid)
+                .eq('client_session_id', clientSessId)
+                .maybeSingle();
+
+              if (existingDup) {
+                return {
+                  success: true,
+                  isDuplicate: true,
+                  session: existingDup,
+                  calculatedSeconds: Number(existingDup.duration_seconds || 0),
+                  reason: 'Session already recorded (client idempotency check).',
+                };
+              }
+            } catch {}
+          }
+
+          const startMs = new Date(safeInput.started_at).getTime();
+          const endMs = new Date(safeInput.ended_at || Date.now()).getTime();
+          let rawDuration = Math.max(0, Math.floor((endMs - startMs) / 1000));
+          if (
+            (safeInput.mode === 'countdown' || safeInput.mode === 'pomodoro') &&
+            typeof safeInput.planned_duration_seconds === 'number' &&
+            safeInput.planned_duration_seconds > 0 &&
+            rawDuration > safeInput.planned_duration_seconds + 60
+          ) {
+            rawDuration = safeInput.planned_duration_seconds;
+          }
+          rawDuration = Math.min(rawDuration, 43200);
+
+          const effectiveEndIso = new Date(endMs).toISOString();
+          const effectiveStartMs = endMs - rawDuration * 1000;
+          const effectiveStartIso = new Date(effectiveStartMs).toISOString();
+
+          // 3B. Overlap protection in direct client fallback so repeat clicks cannot multiply focus hours
+          let creditedDuration = rawDuration;
+          try {
+            const { data: overlapping } = await supabase
+              .from('study_sessions')
+              .select('*')
+              .eq('user_id', activeUid)
+              .lt('started_at', effectiveEndIso)
+              .gt('ended_at', effectiveStartIso);
+
+            if (Array.isArray(overlapping) && overlapping.length > 0) {
+              const intervals: Array<{ start: number; end: number }> = [];
+              for (const row of overlapping) {
+                if (Number(row.duration_seconds || 0) <= 0) continue;
+                if (clientSessId && row.client_session_id === clientSessId) {
+                  return {
+                    success: true,
+                    isDuplicate: true,
+                    session: row,
+                    calculatedSeconds: Number(row.duration_seconds || 0),
+                    reason: 'Session already recorded.',
+                  };
+                }
+                const sStart = new Date(row.started_at).getTime();
+                const sEnd = new Date(row.ended_at).getTime();
+                const clampedStart = Math.max(effectiveStartMs, sStart);
+                const clampedEnd = Math.min(endMs, sEnd);
+                if (clampedStart < clampedEnd) {
+                  intervals.push({ start: clampedStart, end: clampedEnd });
+                }
+              }
+
+              if (intervals.length > 0) {
+                intervals.sort((a, b) => a.start - b.start || b.end - a.end);
+                let unionMs = 0;
+                let curS = intervals[0].start;
+                let curE = intervals[0].end;
+                for (let i = 1; i < intervals.length; i++) {
+                  if (intervals[i].start <= curE) {
+                    curE = Math.max(curE, intervals[i].end);
+                  } else {
+                    unionMs += curE - curS;
+                    curS = intervals[i].start;
+                    curE = intervals[i].end;
+                  }
+                }
+                unionMs += curE - curS;
+                const overlapSec = Math.round(unionMs / 1000);
+                creditedDuration = Math.max(0, rawDuration - overlapSec);
+                if (rawDuration >= 300 && overlapSec >= rawDuration * 0.9 && creditedDuration < 60) {
+                  creditedDuration = 0;
+                }
+              }
+            }
+          } catch {}
+
+          if (rawDuration > 0 && creditedDuration <= 0) {
+            return {
+              success: true,
+              discarded: true,
+              isDuplicate: true,
+              session: null,
+              calculatedSeconds: 0,
+              overlap_adjusted: true,
+              overlap_seconds_removed: rawDuration,
+              reason: 'Session overlapped completely with an already recorded session.',
+            };
+          }
 
           const payload: any = {
             user_id: activeUid,
             subject_id: safeInput.subject_id || null,
-            duration_seconds,
-            started_at: new Date(safeInput.started_at).toISOString(),
-            ended_at: new Date(safeInput.ended_at || Date.now()).toISOString(),
+            duration_seconds: creditedDuration,
+            started_at: new Date(endMs - creditedDuration * 1000).toISOString(),
+            ended_at: effectiveEndIso,
             notes: safeInput.notes && safeInput.notes.trim().length > 0 ? safeInput.notes.trim() : null,
             mode: safeInput.mode || 'stopwatch',
           };
+          if (clientSessId) {
+            payload.client_session_id = clientSessId;
+          }
 
-          const { data: directData, error: directErr } = await supabase
+          let { data: directData, error: directErr } = await supabase
             .from('study_sessions')
             .insert([payload])
             .select()
             .single();
+
+          if (directErr && (directErr.code === '42703' || directErr.message?.toLowerCase().includes('client_session_id'))) {
+            const { client_session_id: _omit, ...compatPayload } = payload;
+            const retry = await supabase
+              .from('study_sessions')
+              .insert([compatPayload])
+              .select()
+              .single();
+            directData = retry.data;
+            directErr = retry.error;
+          }
+
+          if (directErr && directErr.code === '23505' && clientSessId) {
+            return {
+              success: true,
+              isDuplicate: true,
+              session: null,
+              calculatedSeconds: 0,
+              reason: 'Session already recorded (unique constraint).',
+            };
+          }
 
           if (!directErr && directData) {
             console.log('[Session Save] Successfully saved via direct Supabase client fallback:', directData);
@@ -314,7 +438,7 @@ export async function saveValidatedSession(
             return {
               success: true,
               session: directData,
-              calculatedSeconds: directData.duration_seconds || duration_seconds,
+              calculatedSeconds: directData.duration_seconds || creditedDuration,
             };
           } else if (directErr) {
             console.warn('[Session Save] Direct Supabase insert error:', directErr);

@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import { validateAndSaveSession } from '@/lib/server/sessionValidation';
@@ -17,6 +18,7 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
 
     let user: any = null;
+    let dbClient = supabase;
 
     // 1. Try cookie auth first
     const {
@@ -37,7 +39,23 @@ export async function POST(req: NextRequest) {
             user = tokenData.user;
           }
         } catch {
-          // Token verification fallback
+          // If service role key is unavailable, verify JWT with public Supabase client
+          try {
+            const { data: tokenData } = await supabase.auth.getUser(token);
+            if (tokenData?.user) {
+              user = tokenData.user;
+              const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+              const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+              if (url && key) {
+                dbClient = createSupabaseClient(url, key, {
+                  global: { headers: { Authorization: `Bearer ${token}` } },
+                  auth: { persistSession: false, autoRefreshToken: false },
+                });
+              }
+            }
+          } catch {
+            // Token verification fallback
+          }
         }
       }
     }
@@ -50,7 +68,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const result = await validateAndSaveSession(supabase, user, body);
+    const result = await validateAndSaveSession(dbClient, user, body);
 
     if (!result.success) {
       return NextResponse.json(result, { status: 400 });

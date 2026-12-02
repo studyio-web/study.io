@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import {
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     let user: any = null;
+    let userScopedClient = supabase;
 
     // 1. Authenticate via cookies or Authorization Bearer header
     const {
@@ -47,7 +49,22 @@ export async function POST(req: NextRequest) {
           if (tokenData?.user) {
             user = tokenData.user;
           }
-        } catch { }
+        } catch {
+          try {
+            const { data: tokenData } = await supabase.auth.getUser(token);
+            if (tokenData?.user) {
+              user = tokenData.user;
+              const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+              const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+              if (url && key) {
+                userScopedClient = createSupabaseClient(url, key, {
+                  global: { headers: { Authorization: `Bearer ${token}` } },
+                  auth: { persistSession: false, autoRefreshToken: false },
+                });
+              }
+            }
+          } catch { }
+        }
       }
     }
 
@@ -68,7 +85,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let dbClient = supabase;
+    let dbClient = userScopedClient;
     try {
       const admin = getSupabaseAdmin();
       if (admin) dbClient = admin;
@@ -197,24 +214,6 @@ export async function POST(req: NextRequest) {
             offline_synced: false,
             client_skew_ms: 0,
           }, { onConflict: 'session_id' });
-
-          // Send FCM stop push to other devices so their alarm and notification clear
-          try {
-            if (supabase && user.id) {
-              supabase.functions.invoke('send-notification', {
-                body: {
-                  receiver_id: user.id,
-                  type: 'timer_sync',
-                  sender_id: user.id,
-                  action: 'stop',
-                  session_id: existingActive.session_id,
-                  status: 'stopped',
-                  device_id,
-                  timestamp: serverNow.toISOString(),
-                },
-              }).catch(() => { });
-            }
-          } catch { }
         }
       }
 
@@ -266,11 +265,32 @@ export async function POST(req: NextRequest) {
         updated_at: serverNow.toISOString(),
       };
 
-      const { data, error } = await dbClient
+      let { data, error } = await dbClient
         .from('active_sessions')
         .upsert(activeRecord, { onConflict: 'user_id' })
         .select()
         .single();
+
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('column'))) {
+        const legacyRecord = {
+          user_id: user.id,
+          status: 'running',
+          mode: mode === 'pomodoro' ? 'pomodoro' : 'stopwatch',
+          subject_id: subjectId,
+          started_at: serverNow.toISOString(),
+          accumulated_seconds: 0,
+          pomodoro_duration_seconds: plannedSec,
+          device_id: device_id || null,
+          updated_at: serverNow.toISOString(),
+        };
+        const retry = await dbClient
+          .from('active_sessions')
+          .upsert(legacyRecord, { onConflict: 'user_id' })
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         console.error('[Timer Action] Error upserting start_session:', error);
@@ -335,12 +355,29 @@ export async function POST(req: NextRequest) {
         updated_at: serverNow.toISOString(),
       };
 
-      const { data, error } = await dbClient
+      let { data, error } = await dbClient
         .from('active_sessions')
         .update(updateData)
         .eq('user_id', user.id)
         .select()
         .single();
+
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('column'))) {
+        const legacyUpdate = {
+          status: 'running',
+          started_at: serverNow.toISOString(),
+          device_id: device_id || active.device_id,
+          updated_at: serverNow.toISOString(),
+        };
+        const retry = await dbClient
+          .from('active_sessions')
+          .update(legacyUpdate)
+          .eq('user_id', user.id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -403,34 +440,35 @@ export async function POST(req: NextRequest) {
         updated_at: serverNow.toISOString(),
       };
 
-      const { data, error } = await dbClient
+      let { data, error } = await dbClient
         .from('active_sessions')
         .update(updateData)
         .eq('user_id', user.id)
         .select()
         .single();
 
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('column'))) {
+        const legacyUpdate = {
+          status: 'running',
+          started_at: serverNow.toISOString(),
+          device_id: device_id || active.device_id,
+          updated_at: serverNow.toISOString(),
+        };
+        const retry = await dbClient
+          .from('active_sessions')
+          .update(legacyUpdate)
+          .eq('user_id', user.id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
       if (error) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 });
       }
       resultPayload = { success: true, session: data };
     } else if (action === 'stop') {
-      // 1. Idempotency Check on study_sessions
-      const { data: existingSession } = await dbClient
-        .from('study_sessions')
-        .select('*')
-        .eq('session_id', session_id)
-        .maybeSingle();
-
-      if (existingSession) {
-        return NextResponse.json({
-          success: true,
-          isDuplicate: true,
-          session: existingSession,
-          duration_seconds: existingSession.duration_seconds,
-        });
-      }
-
       const { data: active } = await dbClient
         .from('active_sessions')
         .select('*')
@@ -543,6 +581,7 @@ export async function POST(req: NextRequest) {
         const insertPayload: any = {
           user_id: user.id,
           session_id,
+          client_session_id: session_id,
           subject_id: active.subject_id || null,
           duration_seconds: finalSeconds,
           started_at: effectiveStart.toISOString(),
@@ -552,18 +591,48 @@ export async function POST(req: NextRequest) {
           client_skew_ms: clientSkew,
         };
 
-        const { data: inserted, error: insertErr } = await dbClient
+        let { data: inserted, error: insertErr } = await dbClient
           .from('study_sessions')
           .insert([insertPayload])
           .select()
           .single();
+
+        if (insertErr && (insertErr.code === '42703' || insertErr.message?.toLowerCase().includes('column'))) {
+          const compatPayload: any = {
+            user_id: user.id,
+            client_session_id: session_id,
+            subject_id: active.subject_id || null,
+            duration_seconds: finalSeconds,
+            started_at: effectiveStart.toISOString(),
+            ended_at: effectiveEnd.toISOString(),
+            mode: active.mode || 'stopwatch',
+          };
+          const retry1 = await dbClient
+            .from('study_sessions')
+            .insert([compatPayload])
+            .select()
+            .single();
+          inserted = retry1.data;
+          insertErr = retry1.error;
+
+          if (insertErr && insertErr.code === '42703') {
+            const { client_session_id: _omit, ...minPayload } = compatPayload;
+            const retry2 = await dbClient
+              .from('study_sessions')
+              .insert([minPayload])
+              .select()
+              .single();
+            inserted = retry2.data;
+            insertErr = retry2.error;
+          }
+        }
 
         if (insertErr && insertErr.code === '23505') {
           // Idempotent duplicate catch
           const { data: dup } = await dbClient
             .from('study_sessions')
             .select('*')
-            .eq('session_id', session_id)
+            .eq('client_session_id', session_id)
             .maybeSingle();
           savedRecord = dup || insertPayload;
         } else {
@@ -571,24 +640,38 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Reset active_sessions
-      await dbClient
+      // Reset active_sessions (compatible with both full and legacy schemas)
+      const fullReset = {
+        status: 'idle',
+        started_at: null,
+        accumulated_seconds: 0,
+        accumulated_ms: 0,
+        is_ultra: false,
+        ultra_ends_at: null,
+        planned_end_at: null,
+        confirmed_until: null,
+        last_paused_at: null,
+        version: (active.version || 1) + 1,
+        device_id: device_id || active.device_id,
+        updated_at: serverNow.toISOString(),
+      };
+      const { error: resetErr } = await dbClient
         .from('active_sessions')
-        .update({
-          status: 'idle',
-          started_at: null,
-          accumulated_seconds: 0,
-          accumulated_ms: 0,
-          is_ultra: false,
-          ultra_ends_at: null,
-          planned_end_at: null,
-          confirmed_until: null,
-          last_paused_at: null,
-          version: (active.version || 1) + 1,
-          device_id: device_id || active.device_id,
-          updated_at: serverNow.toISOString(),
-        })
+        .update(fullReset)
         .eq('user_id', user.id);
+
+      if (resetErr && resetErr.code === '42703') {
+        await dbClient
+          .from('active_sessions')
+          .update({
+            status: 'idle',
+            started_at: null,
+            accumulated_seconds: 0,
+            device_id: device_id || active.device_id,
+            updated_at: serverNow.toISOString(),
+          })
+          .eq('user_id', user.id);
+      }
 
       resultPayload = {
         success: true,
@@ -642,24 +725,6 @@ export async function POST(req: NextRequest) {
         session: data,
       };
     }
-
-    // Trigger cross-device FCM push notification if receiver device exists
-    try {
-      if (supabase && user.id) {
-        supabase.functions.invoke('send-notification', {
-          body: {
-            receiver_id: user.id,
-            type: 'timer_sync',
-            sender_id: user.id,
-            action,
-            session_id,
-            status: action === 'stop' ? 'stopped' : action === 'pause' ? 'paused' : 'running',
-            device_id,
-            timestamp: serverNow.toISOString(),
-          },
-        }).catch(() => { });
-      }
-    } catch { }
 
     return NextResponse.json(resultPayload);
   } catch (err: any) {

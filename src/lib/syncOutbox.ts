@@ -1,6 +1,7 @@
 'use client';
 
 import { db, OfflineOutboxEvent } from './db';
+import { getSupabase } from './supabase';
 import toast from 'react-hot-toast';
 
 export interface SyncOutboxEvent {
@@ -183,9 +184,20 @@ export async function flushSyncOutbox(): Promise<void> {
       event.last_attempt = now;
 
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const supabase = getSupabase();
+          if (supabase) {
+            const { data } = await supabase.auth.getSession();
+            if (data?.session?.access_token) {
+              headers['Authorization'] = `Bearer ${data.session.access_token}`;
+            }
+          }
+        } catch {}
+
         const res = await fetch('/api/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(event),
         });
 

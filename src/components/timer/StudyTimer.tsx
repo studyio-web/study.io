@@ -148,6 +148,7 @@ export function StudyTimer() {
     resumeTimer,
     stopTimer,
     resetTimer,
+    recordLocalStop,
     restoreTimerSession,
     clearPersistedTimer,
     sessions,
@@ -251,6 +252,7 @@ export function StudyTimer() {
 
   const isStudyingRef = useRef(isStudying);
   const restoreSessionRef = useRef<any>(null);
+  const savedSessionKeysRef = useRef<Set<string>>(new Set());
   isStudyingRef.current = isStudying;
   const isRemoteSessionRef = useRef(isRemoteSession);
   isRemoteSessionRef.current = isRemoteSession;
@@ -966,11 +968,15 @@ export function StudyTimer() {
     setIsSaving(true);
 
     try {
-      // Immediately silence & disarm any active timer alarm
+      // Immediately silence & disarm any active timer alarm + native foreground service
       hasCountdownCompletedFiredRef.current = false;
       soundFx.stopTimerAlarm();
       setIsAlarmRinging(false);
       setAlarmModalData(null);
+      if (isNativeAndroid()) {
+        TimerNotification.cancelAlarm().catch(() => { });
+        TimerNotification.stop().catch(() => { });
+      }
 
       triggerHaptic('medium');
 
@@ -981,6 +987,7 @@ export function StudyTimer() {
         localStorage.removeItem('studyio_timer_start_time');
         localStorage.removeItem('studyio_timer_countdown_completed');
         localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+        localStorage.removeItem('studyio_timer_pomodoro_completed');
       } catch { }
 
       // 1. Prevent race conditions: Capture exact real-time duration BEFORE mutating any state or resetting timer display
@@ -1019,7 +1026,16 @@ export function StudyTimer() {
       let subjectId = isUuid(selectedSub.id) ? selectedSub.id : null;
       const currentMode = timerMode || 'stopwatch';
       const notesToSave = currentNotes?.trim() || null;
-      const now = new Date();
+      let completedMs = Date.now();
+      if (typeof window !== 'undefined' && (currentMode === 'countdown' || currentMode === 'pomodoro')) {
+        try {
+          const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
+          if (!isNaN(storedCompletedAt) && storedCompletedAt > 0 && storedCompletedAt <= completedMs) {
+            completedMs = storedCompletedAt;
+          }
+        } catch { }
+      }
+      const now = new Date(completedMs);
       const endedAt = now.toISOString();
       const startedAt = new Date(now.getTime() - seconds * 1000).toISOString();
 
@@ -1107,6 +1123,7 @@ export function StudyTimer() {
 
       // Pre-flight check: if this session or an identical session in this exact time window was already saved locally
       const isAlreadyRecorded =
+        (currentClientSessionId && savedSessionKeysRef.current.has(currentClientSessionId)) ||
         (currentClientSessionId && sessions.some(s => s.client_session_id === currentClientSessionId)) ||
         sessions.some(s => {
           const sStart = new Date(s.startTime || (s as any).started_at || 0).getTime();
@@ -1120,24 +1137,45 @@ export function StudyTimer() {
           );
         });
 
-      if (isAlreadyRecorded) {
-        console.warn('[handleStopAndSave] Session already recorded in local sessions state:', currentClientSessionId);
-        toast('Session already saved ✅', { id: 'session-already-saved', duration: 4000 });
+      const resetAfterDuplicateOrSave = () => {
+        if (currentClientSessionId) {
+          savedSessionKeysRef.current.add(currentClientSessionId);
+          recordLocalStop(currentClientSessionId);
+        } else {
+          recordLocalStop(null);
+        }
         resetTimer();
         clearPersistedTimer();
         if (clientSessionIdRef) clientSessionIdRef.current = null;
         setIsCountdownCompleted(false);
         setIsCountdownHalfwayNotified(false);
+        setPomodoroCompletedPhase(null);
         try {
           localStorage.removeItem('studyio_timer_countdown_completed');
           localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+          localStorage.removeItem('studyio_timer_pomodoro_completed');
+          localStorage.removeItem('studyio_timer_completed_at');
         } catch { }
+        setShowRecoveryBanner(false);
         soundFx.stopTimerAlarm();
         setIsAlarmRinging(false);
         setAlarmModalData(null);
+        if (isNativeAndroid()) {
+          TimerNotification.stop().catch(() => { });
+        }
+      };
+
+      if (isAlreadyRecorded) {
+        console.warn('[handleStopAndSave] Session already recorded in local sessions state:', currentClientSessionId);
+        toast('Session already saved ✅', { id: 'session-already-saved', duration: 4000 });
+        resetAfterDuplicateOrSave();
         await refetchSessions();
         return;
       }
+
+      // Immediately suppress remote resurrection while this save request is in-flight
+      recordLocalStop(currentClientSessionId);
+      savedSessionKeysRef.current.add(currentClientSessionId);
 
       // 3. Save via server-side validation to enforce server-calculated duration and 12h/24h caps
       let insertedRecordId: string | null = null;
@@ -1164,23 +1202,19 @@ export function StudyTimer() {
           });
 
           if (saveResult.success) {
-            // Anti-Exploit: Check for idempotent duplicate save across multiple devices or retry
-            if (saveResult.isDuplicate || saveResult.reason?.toLowerCase().includes('already recorded')) {
-              console.warn('[handleStopAndSave] Duplicate session detected by server idempotency:', saveResult);
-              toast('Session was already saved on another device ✅', { id: 'session-already-saved', duration: 4000 });
-              resetTimer();
-              clearPersistedTimer();
-              if (clientSessionIdRef) clientSessionIdRef.current = null;
-              setIsCountdownCompleted(false);
-              setIsCountdownHalfwayNotified(false);
-              try {
-                localStorage.removeItem('studyio_timer_countdown_completed');
-                localStorage.removeItem('studyio_timer_countdown_halfway_notified');
-              } catch { }
-              setShowRecoveryBanner(false);
-              soundFx.stopTimerAlarm();
-              setIsAlarmRinging(false);
-              setAlarmModalData(null);
+            // Anti-Exploit: Check for idempotent duplicate save or completely overlapping session
+            if (
+              saveResult.isDuplicate ||
+              saveResult.discarded ||
+              saveResult.reason?.toLowerCase().includes('already recorded') ||
+              (typeof saveResult.calculatedSeconds === 'number' && saveResult.calculatedSeconds <= 0)
+            ) {
+              console.warn('[handleStopAndSave] Duplicate/overlapping session discarded by server:', saveResult);
+              toast(
+                saveResult.discarded ? 'Session overlaps an already saved session ✅' : 'Session was already saved ✅',
+                { id: 'session-already-saved', duration: 4000 }
+              );
+              resetAfterDuplicateOrSave();
               await refetchSessions();
               return;
             }
@@ -1198,75 +1232,10 @@ export function StudyTimer() {
             }
             console.log('Session validated and persisted via server:', saveResult);
           } else {
-            console.warn('Server session validation returned error, attempting direct client fallback:', saveResult.error);
-            if (supabase) {
-              const { data: directData, error: directError } = await supabase
-                .from('study_sessions')
-                .insert([{
-                  user_id: currentUserId,
-                  subject_id: subjectId,
-                  duration_seconds: finalDurationSeconds,
-                  started_at: finalStartedAt,
-                  ended_at: finalEndedAt,
-                  notes: notesToSave,
-                  mode: currentMode,
-                  client_session_id: currentClientSessionId || undefined,
-                }])
-                .select()
-                .single();
-
-              if (!directError && directData) {
-                isServerValidated = true;
-                insertedRecordId = directData.id;
-                console.log('Session saved via StudyTimer direct Supabase fallback:', directData);
-              } else if (directError) {
-                console.error('StudyTimer direct Supabase insert error:', directError);
-                if (directError.code === '23505' || directError.message?.toLowerCase().includes('duplicate key')) {
-                  toast('Session was already saved on another device ✅', { id: 'session-already-saved', duration: 4000 });
-                  resetTimer();
-                  clearPersistedTimer();
-                  if (clientSessionIdRef) clientSessionIdRef.current = null;
-                  setIsCountdownCompleted(false);
-                  setIsCountdownHalfwayNotified(false);
-                  try {
-                    localStorage.removeItem('studyio_timer_countdown_completed');
-                    localStorage.removeItem('studyio_timer_countdown_halfway_notified');
-                  } catch { }
-                  setShowRecoveryBanner(false);
-                  soundFx.stopTimerAlarm();
-                  setIsAlarmRinging(false);
-                  setAlarmModalData(null);
-                  await refetchSessions();
-                  return;
-                }
-              }
-            }
+            console.warn('Server/fallback session validation returned error; queueing for sync:', saveResult.error);
           }
         } catch (err) {
           console.error('Exception during Supabase study_sessions validated save:', err);
-          if (supabase && currentUserId) {
-            try {
-              const { data: directData, error: directError } = await supabase
-                .from('study_sessions')
-                .insert([{
-                  user_id: currentUserId,
-                  subject_id: subjectId,
-                  duration_seconds: finalDurationSeconds,
-                  started_at: finalStartedAt,
-                  ended_at: finalEndedAt,
-                  notes: notesToSave,
-                  mode: currentMode,
-                  client_session_id: currentClientSessionId || undefined,
-                }])
-                .select()
-                .single();
-
-              if (!directError && directData) {
-                isServerValidated = true;
-                insertedRecordId = directData.id;
-              }
-            } catch { }
-          }
         }
       }
 
@@ -1450,6 +1419,9 @@ export function StudyTimer() {
 
       updateProfile(profileUpdates);
 
+      // Reset and stop active timer UI/engine IMMEDIATELY before async refetch so Save/Stop button disappears right away
+      resetAfterDuplicateOrSave();
+
       // Trigger Free Fire Post-Match Settlement Modal immediately
       showRankSettlement({
         prevRP,
@@ -1463,23 +1435,6 @@ export function StudyTimer() {
         subjectName: selectedSub.name || 'General Study',
         subjectColor: selectedSub.color || '#10b981',
       });
-
-
-
-      // Reset and stop active timer engine (syncs stopped to all devices)
-      resetTimer();
-      clearPersistedTimer();
-      if (clientSessionIdRef) clientSessionIdRef.current = null;
-      setIsCountdownCompleted(false);
-      setIsCountdownHalfwayNotified(false);
-      soundFx.stopTimerAlarm();
-      setIsAlarmRinging(false);
-      setAlarmModalData(null);
-      try {
-        localStorage.removeItem('studyio_timer_countdown_completed');
-        localStorage.removeItem('studyio_timer_countdown_halfway_notified');
-      } catch { }
-      setShowRecoveryBanner(false);
 
       // Explicitly ensure active_sessions is cleared from Supabase
       if (activeUser?.id && supabase) {
@@ -1521,6 +1476,8 @@ export function StudyTimer() {
     soundFx,
     sessions,
     resetTimer,
+    recordLocalStop,
+    setPomodoroCompletedPhase,
     clearPersistedTimer,
     refetchSessions,
     activeTaskId,
@@ -1531,6 +1488,7 @@ export function StudyTimer() {
     refreshGoals,
     isCountdownCompleted,
     countdownTarget,
+    pomodoroWorkDuration,
   ]);
 
   // Check if daily focus goal is reached while timer is running
@@ -1581,6 +1539,7 @@ export function StudyTimer() {
     let isCancelled = false;
 
     const restoreSession = async () => {
+      if (isSavingRef.current) return;
       try {
         if (isNativeAndroid()) {
           const serviceState = await TimerNotification.getServiceTimerState().catch(() => null);
@@ -1600,7 +1559,7 @@ export function StudyTimer() {
             if (validatedMode === 'countdown' && serviceTarget > 0) {
               setCountdownTarget(serviceTarget);
             } else if (validatedMode === 'pomodoro' && servicePhase) {
-              setPomodoroPhase(servicePhase as any);
+              setPomodoroPhase(servicePhase === 'break' ? 'shortBreak' : (servicePhase as any));
             }
 
             const now = getServerNow();
@@ -1621,10 +1580,24 @@ export function StudyTimer() {
               }
             }
 
+            // Check if Pomodoro work phase completed while app was backgrounded/killed
+            const pomoWorkTarget = serviceTarget > 0 ? serviceTarget : pomodoroWorkDuration;
+            if (
+              validatedMode === 'pomodoro' &&
+              (!servicePhase || servicePhase === 'work' || servicePhase === 'focus') &&
+              ((pomoWorkTarget > 0 && currentElapsed >= pomoWorkTarget) || Boolean((serviceState as any).isCompleted))
+            ) {
+              const completedElapsed = pomoWorkTarget > 0 ? pomoWorkTarget : currentElapsed;
+              restoreTimerSession(completedElapsed, 'pomodoro', serviceSubject, false);
+              setPomodoroPhase('work');
+              setPomodoroCompletedPhase('work');
+              return;
+            }
+
             // Check if countdown target was completed while away
             if (
               (validatedMode === 'countdown' && serviceTarget > 0 && currentElapsed >= serviceTarget) ||
-              Boolean((serviceState as any).isCompleted)
+              (validatedMode !== 'pomodoro' && Boolean((serviceState as any).isCompleted))
             ) {
               const completedElapsed = serviceTarget > 0 ? serviceTarget : currentElapsed;
               restoreTimerSession(completedElapsed, validatedMode, serviceSubject, false);
@@ -1651,11 +1624,13 @@ export function StudyTimer() {
         const savedSeconds = savedSecondsStr !== null ? parseInt(savedSecondsStr, 10) : 0;
         const wasActive = localStorage.getItem('timer-is-active') === 'true' || localStorage.getItem('studyio_timer_is_active') === 'true';
         const savedStartTime = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
+        const savedPomodoroCompleted = localStorage.getItem('studyio_timer_pomodoro_completed');
 
-        if ((!isNaN(savedSeconds) && savedSeconds > 0) || (wasActive && savedStartTime > 0)) {
+        if ((!isNaN(savedSeconds) && savedSeconds > 0) || (wasActive && savedStartTime > 0) || savedPomodoroCompleted === 'work') {
           const savedSubject = localStorage.getItem('studyio_timer_subject') || undefined;
           const savedMode = localStorage.getItem('studyio_timer_mode') as TimerMode | null;
           const validatedMode = savedMode === 'pomodoro' || savedMode === 'stopwatch' || savedMode === 'countdown' ? savedMode : undefined;
+          let restoredPomoPhase = 'work';
 
           if (validatedMode === 'countdown') {
             const savedTargetStr = localStorage.getItem('studyio_timer_countdown_target');
@@ -1668,13 +1643,27 @@ export function StudyTimer() {
           } else if (validatedMode === 'pomodoro') {
             const savedPhase = localStorage.getItem('studyio_timer_pomodoro_phase') as any;
             if (savedPhase === 'work' || savedPhase === 'shortBreak' || savedPhase === 'longBreak') {
+              restoredPomoPhase = savedPhase;
               setPomodoroPhase(savedPhase);
             }
           }
 
-          if (wasActive && savedStartTime > 0) {
-            const liveElapsed = Math.max(!isNaN(savedSeconds) && savedSeconds > 0 ? savedSeconds : 0, Math.floor((Date.now() - savedStartTime) / 1000));
+          const liveElapsed = wasActive && savedStartTime > 0
+            ? Math.max(!isNaN(savedSeconds) && savedSeconds > 0 ? savedSeconds : 0, Math.floor((Date.now() - savedStartTime) / 1000))
+            : (!isNaN(savedSeconds) ? savedSeconds : 0);
 
+          if (
+            validatedMode === 'pomodoro' &&
+            restoredPomoPhase === 'work' &&
+            (savedPomodoroCompleted === 'work' || (pomodoroWorkDuration > 0 && liveElapsed >= pomodoroWorkDuration))
+          ) {
+            restoreTimerSession(pomodoroWorkDuration, 'pomodoro', savedSubject, false);
+            setPomodoroPhase('work');
+            setPomodoroCompletedPhase('work');
+            return;
+          }
+
+          if (wasActive && savedStartTime > 0) {
             let currentCountdownTarget = countdownTarget;
             if (validatedMode === 'countdown') {
               const savedTargetStr = localStorage.getItem('studyio_timer_countdown_target');
@@ -1812,6 +1801,9 @@ export function StudyTimer() {
       hapticSuccess();
       try {
         localStorage.setItem('studyio_timer_countdown_completed', 'true');
+        if (!localStorage.getItem('studyio_timer_completed_at')) {
+          localStorage.setItem('studyio_timer_completed_at', String(Date.now()));
+        }
       } catch { }
       pauseTimer();
       // Keep native completed notification and persisted state alive until session is saved or discarded
@@ -2517,10 +2509,13 @@ export function StudyTimer() {
             <div className="flex items-center gap-2.5 w-full max-w-[360px] justify-center">
               <button
                 onClick={async () => {
+                  if (isSaving || isSavingRef.current) return;
+                  isSavingRef.current = true;
                   setIsSaving(true);
                   try {
                     await saveAndStartBreak();
                   } finally {
+                    isSavingRef.current = false;
                     setIsSaving(false);
                   }
                 }}
@@ -2541,10 +2536,13 @@ export function StudyTimer() {
               </button>
               <button
                 onClick={async () => {
+                  if (isSaving || isSavingRef.current) return;
+                  isSavingRef.current = true;
                   setIsSaving(true);
                   try {
                     await skipPomodoroBreak();
                   } finally {
+                    isSavingRef.current = false;
                     setIsSaving(false);
                   }
                 }}
