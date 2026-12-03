@@ -1391,7 +1391,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const lastLocalActionRef = useRef<{ timestamp: number; status: string } | null>(null);
   const lastLocalStopTimeRef = useRef<number>(0);
   const recentlyStoppedSessionIdsRef = useRef<Set<string>>(new Set());
-  const notifiedRemoteStartIdsRef = useRef<Set<string>>(new Set());
   const isPersistingSessionRef = useRef<boolean>(false);
   const stopRpcSignatureRef = useRef<'unknown' | '2arg' | '1arg'>('unknown');
   const remoteUltraEndsAtMsRef = useRef<number>(0);
@@ -2799,7 +2798,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const wasRemoteSessionBeforeSync = isRemoteSessionRef.current;
     if (isRemoteDevice) {
       setIsRemoteTransitioning(true);
       setTimeout(() => setIsRemoteTransitioning(false), 300);
@@ -2849,39 +2847,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     const preBaseAccumulated = Number(accumulated_seconds ?? elapsed_before_pause ?? 0);
-    const preTargetDuration = Number(pomodoro_duration_seconds ?? target_duration ?? 0);
     const preStartedMs = started_at ? new Date(started_at).getTime() : 0;
     const preLiveElapsed = status === 'running' && preStartedMs > 0
       ? preBaseAccumulated + Math.max(0, Math.floor((getServerNow() - preStartedMs) / 1000))
       : preBaseAccumulated;
-    const isRemotePomodoroOrCountdownDone =
-      (remoteEffectiveMode === 'pomodoro' || remoteEffectiveMode === 'countdown') &&
-      preTargetDuration > 0 &&
-      preLiveElapsed >= preTargetDuration;
 
-    // Notify user once per genuine live remote session start (never for stale/completed sessions)
-    const remoteNotifyKey = `${serverDeviceId}:${syncedSessionId || started_at || ''}`;
-    const isNewRemoteStart = Boolean(
-      isRemoteDevice &&
-      status === 'running' &&
-      !isRemotePomodoroOrCountdownDone &&
-      !notifiedRemoteStartIdsRef.current.has(remoteNotifyKey) &&
-      (!isStudyingRef.current || !wasRemoteSessionBeforeSync)
-    );
-    if (isNewRemoteStart) {
-      notifiedRemoteStartIdsRef.current.add(remoteNotifyKey);
-      toast('Timer is turned on in another device 🔄', {
-        id: 'remote-timer-status',
-        duration: 5000,
-        icon: '🔄',
-      });
-      notify('timer_remote_started', {
-        title: 'Timer turned on in another device 🔄',
-        body: 'Your focus session is running on another device and syncing live.',
-        channelId: 'timer_alerts',
-        tab: 'timer',
-      }).catch(() => { });
-    } else if (isRemoteDevice && status === 'paused' && isStudyingRef.current && !isPausedRef.current) {
+    if (isRemoteDevice && status === 'paused' && isStudyingRef.current && !isPausedRef.current) {
       toast('Focus timer was paused on another device ⏸️', {
         id: 'remote-timer-status',
         duration: 3500,
@@ -4769,12 +4740,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       sessionStartTimeRef.current = null;
       clearPersistedTimer();
       recordLocalStop(prevSessionId);
-      void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => {});
+      void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => { });
       return;
     }
 
     // 1. Reset remote active_sessions in parallel (non-blocking) while persisting completed session
-    void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => {});
+    void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => { });
 
     // 2. Persist completed session immediately without waiting on syncActiveSessionToDb
     await persistCompletedSession(seconds, notesOverride, activeSub);
@@ -4908,7 +4879,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       mode: 'pomodoro',
       pomodoroPhase: 'shortBreak',
       targetDuration: pomodoroBreakDuration,
-    }).catch(() => {});
+    }).catch(() => { });
   }, [checkDebounce, pomodoroWorkDuration, pomodoroBreakDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Skip Break: Save session and reset timer for another study round
@@ -4945,7 +4916,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    void syncActiveSessionToDb('stopped', { client_session_id: prevWorkSessionId, action: 'session_saved' }).catch(() => {});
+    void syncActiveSessionToDb('stopped', { client_session_id: prevWorkSessionId, action: 'session_saved' }).catch(() => { });
   }, [checkDebounce, pomodoroWorkDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Explicitly start the break countdown from paused break state

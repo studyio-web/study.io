@@ -47,7 +47,6 @@ export function TimerSWBridge() {
     resumeTimer,
     stopTimer,
     confirmStillStudying,
-    isRemoteSession,
     isUltraStrict,
   } = useStudy();
 
@@ -178,7 +177,7 @@ export function TimerSWBridge() {
           startTime: Date.now(),
           elapsedSeconds: elapsedSeconds ?? 0,
           targetSeconds: target,
-          subject: subjectName ? (isRemoteSession ? `${subjectName} (Remote)` : subjectName) : (isRemoteSession ? 'Remote Focus' : ''),
+          subject: subjectName || '',
         }).catch((err) =>
           console.warn('[Native Timer Bridge] start failed:', err)
         );
@@ -282,7 +281,7 @@ export function TimerSWBridge() {
           mode: timerMode as 'stopwatch' | 'countdown' | 'pomodoro',
           phase: pomodoroPhase,
           targetSeconds: target,
-          subject: subjectName ? (isRemoteSession ? `${subjectName} (Remote)` : subjectName) : (isRemoteSession ? 'Remote Focus' : ''),
+          subject: subjectName || '',
         }).catch((err) =>
           console.warn('[Native Timer Bridge] update phase failed:', err)
         );
@@ -309,7 +308,7 @@ export function TimerSWBridge() {
         }
       }
     }
-  }, [isRunning, isStudying, isPaused, pomodoroPhase, timerMode, selectedSubject?.name, getTarget, elapsedSeconds, postToSW, startTimeRef, isUltraStrict, isRemoteSession]);
+  }, [isRunning, isStudying, isPaused, pomodoroPhase, timerMode, selectedSubject?.name, getTarget, elapsedSeconds, postToSW, startTimeRef, isUltraStrict]);
 
   const elapsedRef = useRef(elapsedSeconds);
   useEffect(() => {
