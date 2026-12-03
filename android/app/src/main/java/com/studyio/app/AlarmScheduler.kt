@@ -125,28 +125,37 @@ object AlarmScheduler {
             alarmManager.setAlarmClock(alarmClockInfo, operation)
             val diffSec = (triggerAtMs - System.currentTimeMillis()) / 1000
             Log.d(TAG, "Scheduled AlarmClock for '$id' at $triggerAtMs (fires in ${diffSec}s, mode=$mode, phase=$phase)")
-
-            // Persist to SharedPreferences for device reboot recovery
-            savePendingAlarm(
-                context,
-                PendingAlarmData(
-                    id = id,
-                    triggerAtMs = triggerAtMs,
-                    label = label,
-                    mode = mode,
-                    phase = phase,
-                    subject = subject,
-                    durationSeconds = durationSeconds
-                )
-            )
-            return true
         } catch (e: SecurityException) {
-            Log.e(TAG, "SecurityException scheduling exact alarm. Permission missing.", e)
-            return false
+            Log.w(TAG, "SecurityException on setAlarmClock (falling back to setExactAndAllowWhileIdle / setAndAllowWhileIdle)", e)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, operation)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, operation)
+                }
+            } catch (e2: Exception) {
+                Log.e(TAG, "Fallback alarm scheduling also failed", e2)
+                return false
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error scheduling alarm clock", e)
             return false
         }
+
+        // Persist to SharedPreferences for device reboot recovery & AlarmReceiver verification
+        savePendingAlarm(
+            context,
+            PendingAlarmData(
+                id = id,
+                triggerAtMs = triggerAtMs,
+                label = label,
+                mode = mode,
+                phase = phase,
+                subject = subject,
+                durationSeconds = durationSeconds
+            )
+        )
+        return true
     }
 
     fun triggerAlarmNow(
@@ -185,7 +194,41 @@ object AlarmScheduler {
                 context.startService(intent)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start AlarmService in triggerAlarmNow", e)
+            Log.e(TAG, "Failed to startForegroundService for AlarmService, posting emergency alarm notification & ringtone", e)
+            try {
+                // Fallback when Android 14+ blocks background FGS start: post high-priority alarm notification directly
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                val alarmSound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                    ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("openAlarm", true)
+                    putExtra("alarmMode", mode)
+                    putExtra("alarmPhase", phase)
+                    putExtra("alarmSubject", subject)
+                    putExtra("alarmDuration", durationSeconds)
+                }
+                val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+                val pi = PendingIntent.getActivity(context, 3009, openIntent, piFlags)
+                val notif = androidx.core.app.NotificationCompat.Builder(context, "timer_alerts")
+                    .setSmallIcon(R.drawable.ic_stat_timer)
+                    .setContentTitle(label)
+                    .setContentText(if (subject.isNotBlank()) "Focus block finished: $subject" else "Your focus session is complete.")
+                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX)
+                    .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
+                    .setSound(alarmSound)
+                    .setVibrate(longArrayOf(0, 800, 500, 800))
+                    .setFullScreenIntent(pi, true)
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build()
+                nm?.notify(AlarmService.NOTIFICATION_ID_ALARM, notif)
+                // Also play system alarm ringtone briefly so user hears it even if FGS start was denied
+                android.media.RingtoneManager.getRingtone(context, alarmSound)?.play()
+            } catch (e2: Exception) {
+                Log.e(TAG, "Emergency alarm fallback also failed", e2)
+            }
         }
     }
 

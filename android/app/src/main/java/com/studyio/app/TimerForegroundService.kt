@@ -210,6 +210,10 @@ class TimerForegroundService : Service() {
         fun pauseDirect(context: Context) {
             val inst = instance
             if (inst != null && inst.isRunning && !inst.isPaused) {
+                if (inst.isUltraStrict && inst.targetSeconds > 0 && inst.getCurrentElapsedSeconds() < inst.targetSeconds && !inst.hasCompletedCurrentTarget) {
+                    Log.w(TAG, "pauseDirect rejected: Ultra Strict Mode active until timer ends")
+                    return
+                }
                 inst.handlePause()
             } else {
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
@@ -246,6 +250,10 @@ class TimerForegroundService : Service() {
         fun stopDirect(context: Context) {
             val inst = instance
             if (inst != null) {
+                if (inst.isUltraStrict && inst.targetSeconds > 0 && inst.getCurrentElapsedSeconds() < inst.targetSeconds && !inst.hasCompletedCurrentTarget) {
+                    Log.w(TAG, "stopDirect rejected: Ultra Strict Mode active until timer ends")
+                    return
+                }
                 inst.handleStop()
             } else {
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
@@ -342,8 +350,15 @@ class TimerForegroundService : Service() {
     private val strictRunnable = object : Runnable {
         override fun run() {
             if ((isRunning || isPaused) && isStrictActive) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val isScreenOn = pm?.isInteractive ?: true
+                if (!isScreenOn) {
+                    // Save battery and avoid OEM background throttling when screen is locked/off
+                    strictHandler.postDelayed(this, 1000L)
+                    return
+                }
                 checkAndEnforceStrictMode()
-                val nextDelay = if (MainActivity.isAppInForeground) 400L else 150L
+                val nextDelay = if (MainActivity.isAppInForeground) 500L else 250L
                 strictHandler.postDelayed(this, nextDelay)
             } else {
                 isStrictMonitoringRunning = false
@@ -584,9 +599,17 @@ class TimerForegroundService : Service() {
     private fun savePersistedState() {
         try {
             val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+            val ultraEnd = if (isUltraStrict && isRunning && !isPaused && targetSeconds > 0 && startedAtMs > 0L) {
+                startedAtMs + ((targetSeconds - baseElapsedSeconds).coerceAtLeast(0) * 1000L)
+            } else {
+                0L
+            }
             prefs.edit().apply {
                 putBoolean("is_running", isRunning)
                 putBoolean("is_paused", isPaused)
+                putBoolean("is_completed", hasCompletedCurrentTarget)
+                putBoolean("is_ultra", isUltraStrict)
+                putLong("ultra_ends_at", ultraEnd)
                 putString("mode", mode)
                 putString("phase", phase)
                 putLong("start_time", startedAtMs)
@@ -636,11 +659,14 @@ class TimerForegroundService : Service() {
             val wasRunning = prefs.getBoolean("is_running", false)
             val wasCompleted = prefs.getBoolean("is_completed", false)
             if (wasRunning) {
+                reloadStrictConfig()
+                hasCompletedCurrentTarget = false
                 isRunning = true
                 isPaused = prefs.getBoolean("is_paused", false)
                 mode = prefs.getString("mode", "stopwatch") ?: "stopwatch"
                 phase = prefs.getString("phase", "work") ?: "work"
                 startedAtMs = prefs.getLong("start_time", System.currentTimeMillis())
+                startedElapsedRealtime = 0L // Fall back cleanly to wall-clock delta across service restart
                 baseElapsedSeconds = prefs.getInt("elapsed_seconds", 0)
                 targetSeconds = prefs.getInt("target_seconds", 0)
                 subject = prefs.getString("subject", "") ?: ""
@@ -697,12 +723,11 @@ class TimerForegroundService : Service() {
                     hasCompletedCurrentTarget = false
                 }
                 savePersistedState()
+                val notification = buildTimerNotification()
+                startInForeground(notification)
                 if (isRunning && !isPaused) {
                     acquireWakeLock()
-                    reanchorNotification()
                     scheduleFinishCheckIfNeeded()
-                } else {
-                    updateNotification()
                 }
             }
 
@@ -1154,13 +1179,21 @@ class TimerForegroundService : Service() {
             return
         }
 
-        // 1. In-app looper runnable
-        finishRunnable = Runnable {
-            if (isRunning && !isPaused) {
-                onTimerTargetReached()
+        // 1. In-app looper wall-clock check: polls every 15s for long timers (avoids uptimeMillis sleep drift in long postDelayed)
+        val initialTargetMs = System.currentTimeMillis() + delayMs
+        finishRunnable = object : Runnable {
+            override fun run() {
+                if (!isRunning || isPaused) return
+                val nowMs = System.currentTimeMillis()
+                if (nowMs >= initialTargetMs || getCurrentElapsedSeconds() >= targetSeconds) {
+                    onTimerTargetReached()
+                } else {
+                    val remMs = (initialTargetMs - nowMs).coerceAtLeast(250L)
+                    mainHandler.postDelayed(this, remMs.coerceAtMost(15_000L))
+                }
             }
         }
-        mainHandler.postDelayed(finishRunnable!!, delayMs)
+        mainHandler.postDelayed(finishRunnable!!, delayMs.coerceAtMost(15_000L))
 
         // 2. Hardware AlarmManager setAlarmClock via AlarmScheduler (guarantees wakeup in Doze, screen off, app closed)
         if (AlarmScheduler.isAlarmEnabled(this)) {

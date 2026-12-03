@@ -48,6 +48,7 @@ export function TimerSWBridge() {
     stopTimer,
     confirmStillStudying,
     isRemoteSession,
+    isUltraStrict,
   } = useStudy();
 
   // Handle SW → page messages (Pause / Resume buttons in notification) on Web
@@ -174,7 +175,7 @@ export function TimerSWBridge() {
         TimerNotification.start({
           mode: timerMode as 'stopwatch' | 'countdown' | 'pomodoro',
           phase: pomodoroPhase,
-          startTime: getServerNow(),
+          startTime: Date.now(),
           elapsedSeconds: elapsedSeconds ?? 0,
           targetSeconds: target,
           subject: subjectName ? (isRemoteSession ? `${subjectName} (Remote)` : subjectName) : (isRemoteSession ? 'Remote Focus' : ''),
@@ -182,11 +183,11 @@ export function TimerSWBridge() {
           console.warn('[Native Timer Bridge] start failed:', err)
         );
 
-        // Schedule exact AlarmManager alarm for countdown or pomodoro completion ONLY if alarm is enabled
+        // Schedule exact AlarmManager alarm for countdown or pomodoro completion ONLY if alarm is enabled (or always in Ultra Strict countdown)
         const isAlarmOn = loadTimerAlarmEnabled();
-        if (isAlarmOn && (timerMode === 'countdown' || timerMode === 'pomodoro')) {
+        if ((isAlarmOn || (isUltraStrict && timerMode === 'countdown')) && (timerMode === 'countdown' || timerMode === 'pomodoro')) {
           const remainingSeconds = Math.max(0, target - elapsedSeconds);
-          if (remainingSeconds > 0) {
+          if (target > 0 && remainingSeconds > 0) {
             const isBreak = pomodoroPhase === 'shortBreak' || pomodoroPhase === 'longBreak';
             const alarmPhase: 'work' | 'break' = isBreak ? 'break' : 'work';
             const triggerAtMs = Date.now() + (remainingSeconds * 1000);
@@ -245,27 +246,33 @@ export function TimerSWBridge() {
         }
       }
     } else if (!isRunning && wasRunning && isStudying && isPaused) {
-      // Paused
+      // Paused — never pause native service or cancel finish alarm during unfinished Ultra Strict countdown
+      const ultraLocked = isUltraStrict && (timerMode === 'countdown' || timerMode === 'pomodoro') && target > 0 && elapsedSeconds < target;
       if (isNative) {
-        TimerNotification.pause().catch((err) =>
-          console.warn('[Native Timer Bridge] pause failed:', err)
-        );
-        TimerNotification.cancelAlarm().catch((err) =>
-          console.warn('[Native Timer Bridge] cancelAlarm failed:', err)
-        );
-      } else {
+        if (!ultraLocked) {
+          TimerNotification.pause().catch((err) =>
+            console.warn('[Native Timer Bridge] pause failed:', err)
+          );
+          TimerNotification.cancelAlarm().catch((err) =>
+            console.warn('[Native Timer Bridge] cancelAlarm failed:', err)
+          );
+        }
+      } else if (!ultraLocked) {
         postToSW({ type: 'TIMER_PAUSE', elapsed: elapsedSeconds });
       }
     } else if (!isStudying && wasStudying) {
-      // Stopped
+      // Stopped — never stop native service or cancel finish alarm during unfinished Ultra Strict countdown
+      const ultraLocked = isUltraStrict && (timerMode === 'countdown' || timerMode === 'pomodoro') && target > 0 && elapsedSeconds < target;
       if (isNative) {
-        TimerNotification.stop().catch((err) =>
-          console.warn('[Native Timer Bridge] stop failed:', err)
-        );
-        TimerNotification.cancelAlarm().catch((err) =>
-          console.warn('[Native Timer Bridge] cancelAlarm failed:', err)
-        );
-      } else {
+        if (!ultraLocked) {
+          TimerNotification.stop().catch((err) =>
+            console.warn('[Native Timer Bridge] stop failed:', err)
+          );
+          TimerNotification.cancelAlarm().catch((err) =>
+            console.warn('[Native Timer Bridge] cancelAlarm failed:', err)
+          );
+        }
+      } else if (!ultraLocked) {
         postToSW({ type: 'TIMER_STOP' });
       }
     } else if (isRunning && wasRunning && wasPhase !== pomodoroPhase) {
@@ -302,7 +309,7 @@ export function TimerSWBridge() {
         }
       }
     }
-  }, [isRunning, isStudying, isPaused, pomodoroPhase, timerMode, selectedSubject?.name, getTarget, elapsedSeconds, postToSW, startTimeRef]);
+  }, [isRunning, isStudying, isPaused, pomodoroPhase, timerMode, selectedSubject?.name, getTarget, elapsedSeconds, postToSW, startTimeRef, isUltraStrict, isRemoteSession]);
 
   const elapsedRef = useRef(elapsedSeconds);
   useEffect(() => {

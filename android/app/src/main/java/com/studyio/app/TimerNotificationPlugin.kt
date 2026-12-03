@@ -160,7 +160,13 @@ class TimerNotificationPlugin : Plugin() {
                 subject?.let { putExtra(TimerForegroundService.EXTRA_SUBJECT, it) }
             }
 
-            context.startService(intent)
+            if (TimerForegroundService.isServiceRunning) {
+                context.startService(intent)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
             call.resolve()
         } catch (e: Exception) {
             Log.e(TAG, "Error updating TimerForegroundService", e)

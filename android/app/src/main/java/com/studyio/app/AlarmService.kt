@@ -218,13 +218,27 @@ class AlarmService : Service() {
                 } else {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 }
-                startForeground(NOTIFICATION_ID_ALARM, notification, fgsType)
+                try {
+                    startForeground(NOTIFICATION_ID_ALARM, notification, fgsType)
+                } catch (fgsEx: Exception) {
+                    // Android 14+ may deny MEDIA_PLAYBACK FGS when started from background; retry with SPECIAL_USE alone
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        Log.w(TAG, "Retrying AlarmService startForeground with SPECIAL_USE only", fgsEx)
+                        startForeground(NOTIFICATION_ID_ALARM, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                    } else {
+                        throw fgsEx
+                    }
+                }
             } else {
                 startForeground(NOTIFICATION_ID_ALARM, notification)
             }
             Log.d(TAG, "AlarmService startForeground posted successfully")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to startForeground for AlarmService", e)
+            Log.e(TAG, "Failed to startForeground for AlarmService, posting notification directly", e)
+            try {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.notify(NOTIFICATION_ID_ALARM, notification)
+            } catch (_: Exception) {}
         }
 
         // 3. Elevate alarm stream volume if 0 and request audio focus

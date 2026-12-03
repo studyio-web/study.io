@@ -1424,9 +1424,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       if (!data) return;
 
       if (data.type === "TIMER_STARTED") {
-        if (data.tabId !== tabIdRef.current) {
+        if (data.tabId !== tabIdRef.current && !isNativeAndroid()) {
           isLeaderTabRef.current = false;
-          if (isRunning) {
+          if (isRunning && !isUltraStrictRef.current) {
             setIsPaused(true);
             if (timerIntervalRef.current) {
               clearInterval(timerIntervalRef.current);
@@ -1435,7 +1435,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             startTimeRef.current = null;
             toast("Timer active in another tab.", { icon: "ℹ️" });
           }
-          setIsBlockedByOtherTab(true);
+          if (!isUltraStrictRef.current) {
+            setIsBlockedByOtherTab(true);
+          }
         }
       } else if (data.type === "TIMER_STOPPED") {
         if (data.tabId !== tabIdRef.current) {
@@ -2413,16 +2415,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             } = serviceState;
 
             const validatedMode = (sMode === 'pomodoro' || sMode === 'stopwatch' || sMode === 'countdown' ? sMode : 'stopwatch') as TimerMode;
+            const isTargetCompletedByTime = (validatedMode === 'countdown' || validatedMode === 'pomodoro') && sTarget > 0 && sElapsed >= sTarget;
+            const isValidCompleted = isTargetCompletedByTime || (sCompleted && (sTarget <= 0 || sElapsed >= sTarget));
+            const isUltraLocked = isUltraStrictRef.current && (validatedMode === 'countdown' || validatedMode === 'pomodoro') && sTarget > 0 && sElapsed < sTarget;
 
-            if (sCompleted || (validatedMode === 'countdown' && sTarget > 0 && sElapsed >= sTarget)) {
+            if (isValidCompleted) {
               restoreTimerSessionRef.current?.(sTarget > 0 ? sTarget : sElapsed, validatedMode, sSubject, false);
               return;
             }
 
-            if (sRunning) {
+            if (sRunning || isUltraLocked) {
               const now = Date.now();
-              const newAnchor = now - (sElapsed * 1000);
-              restoreTimerSessionRef.current?.(sElapsed, validatedMode, sSubject, true, newAnchor);
+              const resolvedElapsed = isStudyingRef.current && !isPausedRef.current && startTimeRef.current !== null
+                ? Math.max(sElapsed, Math.floor((now - startTimeRef.current) / 1000))
+                : sElapsed;
+              const newAnchor = now - (resolvedElapsed * 1000);
+              restoreTimerSessionRef.current?.(resolvedElapsed, validatedMode, sSubject, true, newAnchor);
               return;
             } else if (sPaused) {
               restoreTimerSessionRef.current?.(sElapsed, validatedMode, sSubject, false);
@@ -2437,10 +2445,27 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       // Web or fallback: immediately re-anchor and re-arm interval
       if (isStudyingRef.current && !isPausedRef.current && startTimeRef.current !== null) {
         const now = Date.now();
-        const actual = Math.floor((now - startTimeRef.current) / 1000);
+        const actual = Math.max(0, Math.floor((now - startTimeRef.current) / 1000));
         accumulatedSecondsRef.current = actual;
         setElapsedSeconds(actual);
         rearmTimerInterval();
+
+        if (isNativeAndroid() && !isRemoteSessionRef.current) {
+          const fallbackTarget = timerMode === 'countdown'
+            ? countdownTargetRef.current
+            : timerMode === 'pomodoro'
+              ? (pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration)
+              : 0;
+          const activeSub = activeSubjectRef.current;
+          TimerNotification.start({
+            mode: timerMode,
+            phase: pomodoroPhase,
+            startTime: Date.now(),
+            elapsedSeconds: actual,
+            targetSeconds: fallbackTarget,
+            subject: activeSub?.name || '',
+          }).catch(() => { });
+        }
 
         fetchAuthoritativeServerTime().then(serverNow => {
           syncTimerWithServerTime(serverNow);
@@ -2473,7 +2498,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         window.removeEventListener('resume' as any, handleForegroundResume);
       };
     }
-  }, [rearmTimerInterval, syncTimerWithServerTime]);
+  }, [rearmTimerInterval, syncTimerWithServerTime, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration]);
 
   // Multi-Device Realtime Sync: Server-Authoritative synchronized payload handler
   const handleRemoteSync = useCallback((remoteSession: any) => {
@@ -3938,9 +3963,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('timer-is-active', 'true');
+        localStorage.setItem('studyio_timer_is_active', 'true');
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.setItem('studyio_timer_start_time', String(nowAnchor));
+        localStorage.setItem('studyio_timer_session_id', engineStart.sessionId);
       } catch { }
     }
     soundFx.playStartChime();
@@ -4184,6 +4211,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       } catch { }
     }
 
+    // Sync refs synchronously BEFORE rearmTimerInterval so background resume immediately ticks
+    isStudyingRef.current = true;
+    isPausedRef.current = !startAsRunning;
+
     setElapsedSeconds(seconds);
     setIsStudying(true);
     setIsPaused(!startAsRunning);
@@ -4206,6 +4237,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
     updateProfile({ status: startAsRunning ? 'studying' : 'resting' });
 
+    const resolvedTargetDuration = effectiveMode === 'countdown'
+      ? countdownTargetRef.current
+      : effectiveMode === 'pomodoro'
+        ? (pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration)
+        : undefined;
+
     // Instantly sync restored session to Supabase so server is not empty
     syncActiveSessionToDb(startAsRunning ? 'running' : 'paused', {
       startedAt: startAsRunning ? new Date(now).toISOString() : null,
@@ -4213,9 +4250,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       elapsedBeforePause: seconds,
       session_created_at: sessionStartTimeRef.current ? sessionStartTimeRef.current.toISOString() : new Date(anchor).toISOString(),
       mode: effectiveMode,
+      pomodoroPhase,
+      targetDuration: resolvedTargetDuration,
+      isUltraStrict: effectiveMode === 'countdown' ? isUltraStrictRef.current : false,
       client_session_id: restoredSessionId,
     }).catch(() => { });
-  }, [subjects, updateProfile, timerMode, syncActiveSessionToDb]);
+  }, [subjects, updateProfile, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration, syncActiveSessionToDb, rearmTimerInterval]);
 
   useEffect(() => {
     restoreTimerSessionRef.current = restoreTimerSession;

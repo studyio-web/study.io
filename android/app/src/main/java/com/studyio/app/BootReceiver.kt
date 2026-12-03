@@ -27,9 +27,12 @@ class BootReceiver : BroadcastReceiver() {
             val timerPrefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
             val ultraEndsAt = timerPrefs.getLong("ultra_ends_at", 0L)
             val isRunning = timerPrefs.getBoolean("is_running", false)
-            val isPaused = timerPrefs.getBoolean("is_paused", false)
+            val startTimeMs = timerPrefs.getLong("start_time", 0L)
+            val targetSec = timerPrefs.getInt("target_seconds", 0)
+            val baseElapsed = timerPrefs.getInt("elapsed_seconds", 0)
+            val remainingAtStartMs = (targetSec - baseElapsed).coerceAtLeast(0) * 1000L
 
-            if (ultraEndsAt in 1..now || (isRunning && timerPrefs.getString("mode", "") == "countdown" && timerPrefs.getInt("target_seconds", 0) > 0 && timerPrefs.getLong("started_at", 0L) + timerPrefs.getInt("target_seconds", 0) * 1000L <= now)) {
+            if (ultraEndsAt in 1..now || (isRunning && timerPrefs.getString("mode", "") == "countdown" && targetSec > 0 && startTimeMs > 0L && startTimeMs + remainingAtStartMs <= now)) {
                 val strictPrefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
                 strictPrefs.edit().putBoolean("is_ultra", false).apply()
                 timerPrefs.edit()
