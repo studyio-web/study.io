@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { getActiveUltraLock } from '@/lib/timerUltraLock';
 import {
   STILL_STUDYING_AFTER_HOURS,
   CONFIRM_WINDOW_MINUTES,
@@ -140,25 +141,22 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       // A. Idempotency: Duplicate start calls with same session_id return existing session
-      if (existingActive && existingActive.session_id === session_id) {
+      const existingSessMatch = String(existingActive?.device_id || '').match(/#sess:([a-f0-9-]+)/i);
+      const existingSessId = existingActive?.session_id || (existingSessMatch ? existingSessMatch[1] : null);
+      if (existingActive && existingSessId && existingSessId === session_id && (existingActive.status === 'running' || existingActive.status === 'paused')) {
         return NextResponse.json({ success: true, is_duplicate: true, session: existingActive });
       }
 
-      // B. Ultra strict lock check on start: reject starting new session if existing session is locked
-      if (
-        existingActive &&
-        existingActive.is_ultra &&
-        existingActive.ultra_ends_at &&
-        serverNow.getTime() < new Date(existingActive.ultra_ends_at).getTime() &&
-        existingActive.session_id !== session_id
-      ) {
-        const remainingSec = Math.max(0, Math.ceil((new Date(existingActive.ultra_ends_at).getTime() - serverNow.getTime()) / 1000));
+      // B. Ultra strict lock check on start: reject starting new session if existing session is locked (both new and legacy schemas)
+      const startUltraLock = getActiveUltraLock(existingActive, serverNow.getTime());
+      if (startUltraLock.locked && existingSessId !== session_id) {
         return NextResponse.json(
           {
             error: 'ULTRA_LOCKED',
             message: 'Cannot start a new session while an active Ultra Strict session is locked.',
-            remaining_seconds: remainingSec,
-            ultra_ends_at: existingActive.ultra_ends_at,
+            remaining_seconds: startUltraLock.remainingSec,
+            ultra_ends_at: startUltraLock.ultraEndsAt,
+            session: existingActive,
           },
           { status: 423 }
         );
@@ -322,20 +320,18 @@ export async function POST(req: NextRequest) {
       }
 
       // ULTRA STRICT ENFORCEMENT
-      if (active.is_ultra && active.ultra_ends_at) {
-        const ultraEndMs = new Date(active.ultra_ends_at).getTime();
-        if (serverNow.getTime() < ultraEndMs) {
-          const remainingSec = Math.max(0, Math.ceil((ultraEndMs - serverNow.getTime()) / 1000));
-          return NextResponse.json(
-            {
-              error: 'ULTRA_LOCKED',
-              message: 'Ultra Strict mode is sealed and cannot be paused.',
-              remaining_seconds: remainingSec,
-              ultra_ends_at: active.ultra_ends_at,
-            },
-            { status: 423 }
-          );
-        }
+      const pauseUltraLock = getActiveUltraLock(active, serverNow.getTime());
+      if (pauseUltraLock.locked) {
+        return NextResponse.json(
+          {
+            error: 'ULTRA_LOCKED',
+            message: 'Ultra Strict mode is sealed and cannot be paused.',
+            remaining_seconds: pauseUltraLock.remainingSec,
+            ultra_ends_at: pauseUltraLock.ultraEndsAt,
+            session: active,
+          },
+          { status: 423 }
+        );
       }
 
       let addedMs = 0;
@@ -364,8 +360,9 @@ export async function POST(req: NextRequest) {
 
       if (error && (error.code === '42703' || error.message?.toLowerCase().includes('column'))) {
         const legacyUpdate = {
-          status: 'running',
-          started_at: serverNow.toISOString(),
+          status: 'paused',
+          started_at: null,
+          accumulated_seconds: Math.floor(totalAccumMs / 1000),
           device_id: device_id || active.device_id,
           updated_at: serverNow.toISOString(),
         };
@@ -492,20 +489,18 @@ export async function POST(req: NextRequest) {
       }
 
       // ULTRA STRICT ENFORCEMENT
-      if (active.is_ultra && active.ultra_ends_at) {
-        const ultraEndMs = new Date(active.ultra_ends_at).getTime();
-        if (serverNow.getTime() < ultraEndMs) {
-          const remainingSec = Math.max(0, Math.ceil((ultraEndMs - serverNow.getTime()) / 1000));
-          return NextResponse.json(
-            {
-              error: 'ULTRA_LOCKED',
-              message: 'Ultra Strict mode is sealed until the countdown finishes.',
-              remaining_seconds: remainingSec,
-              ultra_ends_at: active.ultra_ends_at,
-            },
-            { status: 423 }
-          );
-        }
+      const stopUltraLock = getActiveUltraLock(active, serverNow.getTime());
+      if (stopUltraLock.locked) {
+        return NextResponse.json(
+          {
+            error: 'ULTRA_LOCKED',
+            message: 'Ultra Strict mode is sealed until the countdown finishes.',
+            remaining_seconds: stopUltraLock.remainingSec,
+            ultra_ends_at: stopUltraLock.ultraEndsAt,
+            session: active,
+          },
+          { status: 423 }
+        );
       }
 
       // Offline stops calculation:

@@ -1381,6 +1381,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const notifiedRemoteStartIdsRef = useRef<Set<string>>(new Set());
   const isPersistingSessionRef = useRef<boolean>(false);
   const stopRpcSignatureRef = useRef<'unknown' | '2arg' | '1arg'>('unknown');
+  const remoteUltraEndsAtMsRef = useRef<number>(0);
+  const remoteSessionStartedAtMsRef = useRef<number>(0);
+  const lastRemoteActiveAtRef = useRef<number>(0);
   const activeChannelRef = useRef<any>(null);
   const realtimeEventCountRef = useRef<number>(0);
 
@@ -2111,7 +2114,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               p_is_ultra: effectiveIsUltra,
               p_device_id: finalDeviceId,
             });
-            if (res.error) {
+            if (res.data?.error === 'ULTRA_LOCKED') {
+              rpcError = res.data;
+            } else if (res.error) {
               rpcError = res.error;
             } else if (res.data?.version) {
               sessionVersionRef.current = res.data.version;
@@ -2148,9 +2153,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               device_id: finalDeviceId,
             }),
           }).catch(() => null);
-          if (apiRes && apiRes.ok) {
+          if (apiRes) {
             const data = await apiRes.json().catch(() => null);
-            if (data?.session?.version) {
+            if (apiRes.status === 423 || data?.error === 'ULTRA_LOCKED') {
+              console.warn('[Timer Write: ULTRA_LOCKED from server; adopting active Ultra Strict session]', data);
+              toast('Ultra Strict session is already locked on another device 🔒', { id: 'ultra-lock-sync', icon: '🔒' });
+              if (data?.session && handleRemoteSyncRef.current) {
+                handleRemoteSyncRef.current(data.session);
+              }
+              return;
+            }
+            if (apiRes.ok && data?.session?.version) {
               sessionVersionRef.current = data.session.version;
             }
           }
@@ -2479,13 +2492,29 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           elapsedBeforePause: accumulatedSecondsRef.current,
           mode: timerMode,
           pomodoroPhase,
+          isUltraStrict: timerMode === 'countdown' ? isUltraStrictRef.current : false,
+          targetDuration: timerMode === 'countdown' ? countdownTargetRef.current : undefined,
           client_session_id: clientSessionIdRef.current,
         }).catch(() => { });
         return;
       }
 
-      // If this device was mirroring a remote session that is now gone, stop the mirror
+      // If this device was mirroring a remote session:
+      // 1) Never drop a live Ultra Strict remote session before its lock expires on transient null DB polls
+      // 2) Never drop a recently received WebSocket remote session during DB write propagation (<5s)
       if (isRemoteSessionRef.current) {
+        const nowServer = getServerNow();
+        if (isUltraStrictRef.current && remoteUltraEndsAtMsRef.current > 0 && nowServer < remoteUltraEndsAtMsRef.current - 5000) {
+          console.log('[Sync] Ignoring null active_sessions poll while remote Ultra Strict lock is still active.');
+          return;
+        }
+        if (Date.now() - lastRemoteActiveAtRef.current < 5000) {
+          console.log('[Sync] Ignoring transient null active_sessions poll right after remote active broadcast.');
+          return;
+        }
+        remoteUltraEndsAtMsRef.current = 0;
+        remoteSessionStartedAtMsRef.current = 0;
+        lastRemoteActiveAtRef.current = 0;
         setIsRemoteSession(false);
         isRemoteSessionRef.current = false;
         timerEngineRef.current.stopTimer();
@@ -2522,9 +2551,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // 3. If running locally on this device, do NOT let an old stopped session stop our current session
+      // 3. Protect BOTH active local sessions AND recently-started / Ultra-locked remote sessions from stale stopped polls
+      const remoteUpdatedAt = remoteSession.updated_at ? new Date(remoteSession.updated_at).getTime() : 0;
       if (isStudyingRef.current && !isRemoteSessionRef.current) {
-        const remoteUpdatedAt = remoteSession.updated_at ? new Date(remoteSession.updated_at).getTime() : 0;
         const localStart = sessionStartTimeRef.current ? sessionStartTimeRef.current.getTime() : (startTimeRef.current || 0);
 
         // If our local session started after or at the same time as the remote stop, local session is newer
@@ -2538,7 +2567,27 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           console.log('[Sync] Ignoring stale same-device stopped row while local session is running');
           return;
         }
+      } else if (isRemoteSessionRef.current) {
+        // If DB still holds an older stopped/idle row from before Phone's WebSocket start landed, ignore it
+        if (remoteUpdatedAt > 0 && remoteSessionStartedAtMsRef.current > 0 && remoteUpdatedAt < remoteSessionStartedAtMsRef.current - 1000) {
+          console.log('[Sync] Ignoring older DB stopped/idle row from before remote session started');
+          return;
+        }
+        // If remote session is Ultra Strict and timer hasn't completed, do not drop mirror on unverified stopped/idle polls
+        if (
+          isUltraStrictRef.current &&
+          remoteUltraEndsAtMsRef.current > 0 &&
+          getServerNow() < remoteUltraEndsAtMsRef.current - 5000 &&
+          remoteSession?.action !== 'session_saved'
+        ) {
+          console.log('[Sync] Ignoring unverified stopped/idle sync while remote Ultra Strict lock is still active');
+          return;
+        }
       }
+
+      remoteUltraEndsAtMsRef.current = 0;
+      remoteSessionStartedAtMsRef.current = 0;
+      lastRemoteActiveAtRef.current = 0;
 
       const wasActive = isStudyingRef.current || isRemoteSessionRef.current;
       // If neither local nor remote was active and there is no active session row,
@@ -2735,6 +2784,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     } = remoteSession;
 
     const remoteIsUltra = Boolean(
+      remoteSession.is_ultra ??
       remoteSession.is_ultra_strict ??
       remoteSession.isUltraStrict ??
       rawDeviceId.includes('#ultra')
@@ -2800,10 +2850,33 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsUltraStrict(remoteIsUltra);
     isUltraStrictRef.current = remoteIsUltra;
 
-    if (remoteEffectiveMode === 'countdown') {
+    if (remoteEffectiveMode === 'countdown' || remoteIsUltra) {
       const cdTarget = Number(target_duration ?? pomodoro_duration_seconds ?? 0);
       if (cdTarget > 0) {
+        countdownTargetRef.current = cdTarget;
         setCountdownTarget(cdTarget);
+      }
+    }
+
+    if (isRemoteDevice && (status === 'running' || status === 'paused')) {
+      lastRemoteActiveAtRef.current = Date.now();
+      const startTimestamp = remoteSession.session_created_at
+        ? new Date(remoteSession.session_created_at).getTime()
+        : (remoteSession.started_at ? new Date(remoteSession.started_at).getTime() : Date.now());
+      if (!isNaN(startTimestamp) && startTimestamp > 0) {
+        remoteSessionStartedAtMsRef.current = startTimestamp;
+      }
+      if (remoteIsUltra) {
+        const explicitUltraEnd = remoteSession.ultra_ends_at || remoteSession.planned_end_at;
+        if (explicitUltraEnd) {
+          const endMs = new Date(explicitUltraEnd).getTime();
+          if (!isNaN(endMs) && endMs > 0) remoteUltraEndsAtMsRef.current = endMs;
+        } else if (Number(target_duration ?? pomodoro_duration_seconds ?? 0) > 0) {
+          const remSec = Math.max(0, Number(target_duration ?? pomodoro_duration_seconds ?? 0) - preLiveElapsed);
+          remoteUltraEndsAtMsRef.current = getServerNow() + remSec * 1000;
+        }
+      } else {
+        remoteUltraEndsAtMsRef.current = 0;
       }
     }
 
@@ -3006,11 +3079,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const eventDeviceId = cleanDeviceId(payload?.device_id);
         const myDeviceId = cleanDeviceId(getDeviceId());
         if (eventDeviceId && myDeviceId && eventDeviceId === myDeviceId) return;
+        // Never allow idle mode-switch broadcasts to unlock or alter an active running/remote session
+        if (isStudyingRef.current || isRemoteSessionRef.current) return;
         if (payload) {
           if (payload.mode) setTimerMode(payload.mode);
-          if (payload.is_ultra_strict !== undefined) {
-            setIsUltraStrict(payload.is_ultra_strict);
-            isUltraStrictRef.current = payload.is_ultra_strict;
+          const ultraFlag = payload.is_ultra ?? payload.is_ultra_strict;
+          if (ultraFlag !== undefined) {
+            setIsUltraStrict(ultraFlag);
+            isUltraStrictRef.current = ultraFlag;
           }
           if (payload.target_duration !== undefined) {
             setCountdownTarget(payload.target_duration);
@@ -3819,6 +3895,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   // Start Timer - sets anchor timestamp, starts real-time delta tracking, and syncs to Supabase
   const startTimer = useCallback((subjectId?: string, taskId?: string) => {
     if (!checkDebounce()) return false;
+    if (isStudyingRef.current || isRemoteSessionRef.current) {
+      console.warn('[StudyContext] startTimer blocked: an active or remote session is already in progress.');
+      return false;
+    }
 
     const activeSubId = subjectId || selectedSubjectId;
     const subjectList = Array.isArray(subjects) ? subjects : [];

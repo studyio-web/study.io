@@ -837,6 +837,9 @@ export function StudyTimer() {
 
   // Streamlined control handlers cleanly controlling synchronized StudyContext timer engine
   const handleStartSession = useCallback(() => {
+    if (isStudying || isRemoteSession) {
+      return;
+    }
     isSavingRef.current = false;
     hasCountdownCompletedFiredRef.current = false;
     alarmDismissedRef.current = false;
@@ -901,7 +904,7 @@ export function StudyTimer() {
       }
     }
     startTimer(activeSub.id);
-  }, [activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
+  }, [isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
 
   const handleConfirmStrictCountdown = useCallback(async () => {
     if (isUltraStrict && typeof navigator !== 'undefined' && !navigator.onLine) {
