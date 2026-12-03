@@ -20,18 +20,11 @@ export async function POST(req: NextRequest) {
     let user: any = null;
     let dbClient = supabase;
 
-    // 1. Try cookie auth first
-    const {
-      data: { user: cookieUser },
-    } = await supabase.auth.getUser();
-
-    if (cookieUser) {
-      user = cookieUser;
-    } else {
-      // 2. Fallback to Bearer token in Authorization header
-      const authHeader = req.headers.get('authorization');
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7).trim();
+    // 1. Prefer Bearer token in Authorization header when present (avoids extra cookie auth round-trip)
+    const authHeader = req.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7).trim();
+      if (token) {
         try {
           const admin = getSupabaseAdmin();
           const { data: tokenData } = await admin.auth.getUser(token);
@@ -57,6 +50,16 @@ export async function POST(req: NextRequest) {
             // Token verification fallback
           }
         }
+      }
+    }
+
+    // 2. Fall back to cookie auth if no Bearer token user resolved
+    if (!user) {
+      const {
+        data: { user: cookieUser },
+      } = await supabase.auth.getUser();
+      if (cookieUser) {
+        user = cookieUser;
       }
     }
 

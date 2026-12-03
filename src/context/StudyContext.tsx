@@ -1380,6 +1380,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const recentlyStoppedSessionIdsRef = useRef<Set<string>>(new Set());
   const notifiedRemoteStartIdsRef = useRef<Set<string>>(new Set());
   const isPersistingSessionRef = useRef<boolean>(false);
+  const stopRpcSignatureRef = useRef<'unknown' | '2arg' | '1arg'>('unknown');
   const activeChannelRef = useRef<any>(null);
   const realtimeEventCountRef = useRef<number>(0);
 
@@ -1828,17 +1829,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         };
 
         try {
-          if (sessIdToStop && isUuid(sessIdToStop)) {
+          if (sessIdToStop && isUuid(sessIdToStop) && stopRpcSignatureRef.current !== '1arg') {
             const { data, error: rpcError } = await supabase.rpc('stop_session', {
               p_session_id: sessIdToStop,
               p_device_id: deviceId,
             });
             if (!rpcError && typeof data === 'object' && data !== null && 'duration_seconds' in data) {
+              stopRpcSignatureRef.current = '2arg';
               rpcFinalSeconds = (data as any).duration_seconds;
               stopSynced = true;
             } else if (!rpcError) {
+              stopRpcSignatureRef.current = '2arg';
               stopSynced = true;
             } else {
+              stopRpcSignatureRef.current = '1arg';
               // Try legacy 1-arg RPC signature (p_device_id) if schema cache lacks 2-arg signature
               try {
                 const legacyStop = await supabase.rpc('stop_session', { p_device_id: deviceId });
@@ -4247,12 +4251,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const currentUser = userRef.current;
 
       const supabase = getSupabase();
-      let activeUser = null;
-      if (supabase) {
+      let activeUser: any = isUuid(currentUser?.id) ? { id: currentUser.id } : null;
+      if (!activeUser && supabase) {
         try {
-          const { data: authData, error: authError } = await supabase.auth.getUser();
-          if (!authError && authData?.user) {
-            activeUser = authData.user;
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (sessionData?.session?.user) {
+            activeUser = sessionData.session.user;
+          } else {
+            const { data: authData, error: authError } = await supabase.auth.getUser();
+            if (!authError && authData?.user) {
+              activeUser = authData.user;
+            }
           }
         } catch (err) {
           console.warn('StudyContext: Error getting auth user:', err);
@@ -4521,11 +4530,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       });
 
       if (activeUser?.id) {
-        try {
-          await refetchSessions();
-        } catch (refetchErr) {
+        void refetchSessions().catch((refetchErr) => {
           console.warn('StudyContext: Background refetch failed:', refetchErr);
-        }
+        });
       }
 
       if (typeof window !== 'undefined') {
@@ -4588,36 +4595,36 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // 1. Reset remote active_sessions state via stop_session RPC
-    const rpcFinalSeconds = await syncActiveSessionToDb('stopped');
+    const prevSessionId = clientSessionIdRef.current;
 
-    // Always trust local seconds if we have them, as RPC might have stale started_at if pause_session failed
-    const secondsToPersist = seconds;
-
-    console.log('[Timer Stop: server-authoritative duration]', {
-      clientSeconds: seconds,
-      rpcFinalSeconds,
-      secondsToPersist,
-    });
-
-    if (secondsToPersist <= 0) {
+    if (seconds <= 0) {
       startTimeRef.current = null;
       clientSessionIdRef.current = null;
       accumulatedSecondsRef.current = 0;
+      sessionVersionRef.current = 0;
+      isStudyingRef.current = false;
+      isPausedRef.current = false;
       setIsStudying(false);
       setIsPaused(false);
       soundFx.pauseAmbient();
       setElapsedSeconds(0);
+      setPomodoroCompletedPhase(null);
       setActiveTaskId(null);
       setCurrentNotes('');
       sessionStartTimeRef.current = null;
-      clientSessionIdRef.current = null;
       clearPersistedTimer();
+      recordLocalStop(prevSessionId);
+      void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => {});
       return;
     }
 
-    // Reset state cleanly whether saved or deduplicated (unless aborted before subject/idle check)
-    const prevSessionId = clientSessionIdRef.current;
+    // 1. Reset remote active_sessions in parallel (non-blocking) while persisting completed session
+    void syncActiveSessionToDb('stopped', { client_session_id: prevSessionId, action: 'session_saved' }).catch(() => {});
+
+    // 2. Persist completed session immediately without waiting on syncActiveSessionToDb
+    await persistCompletedSession(seconds, notesOverride, activeSub);
+
+    // 3. Reset UI and engine state cleanly whether saved or deduplicated
     startTimeRef.current = null;
     clientSessionIdRef.current = null;
     accumulatedSecondsRef.current = 0;
@@ -4735,14 +4742,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    await syncActiveSessionToDb('paused', {
+    void syncActiveSessionToDb('paused', {
       startedAt: null,
       accumulatedSeconds: 0,
       elapsedBeforePause: 0,
       mode: 'pomodoro',
       pomodoroPhase: 'shortBreak',
       targetDuration: pomodoroBreakDuration,
-    });
+    }).catch(() => {});
   }, [checkDebounce, pomodoroWorkDuration, pomodoroBreakDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Skip Break: Save session and reset timer for another study round
@@ -4779,7 +4786,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    await syncActiveSessionToDb('stopped', { client_session_id: prevWorkSessionId, action: 'session_saved' });
+    void syncActiveSessionToDb('stopped', { client_session_id: prevWorkSessionId, action: 'session_saved' }).catch(() => {});
   }, [checkDebounce, pomodoroWorkDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Explicitly start the break countdown from paused break state

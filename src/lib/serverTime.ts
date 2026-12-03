@@ -218,21 +218,7 @@ export async function saveValidatedSession(
         : undefined),
   };
 
-  // 1. Try Server Action
-  try {
-    const result = await recordStudySession(safeInput);
-    if (result && result.success) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('studypulse:session-saved'));
-      }
-      return result;
-    }
-    console.warn('[Session Save] Server action returned unsuccessful status, proceeding to API route:', result?.error);
-  } catch (err) {
-    console.warn('[Session Save] Server action call threw exception, attempting API fallback:', err);
-  }
-
-  // 2. Fallback: REST API route /api/sessions/save
+  // 1. In browser contexts, call POST /api/sessions/save FIRST (supports both cookies and Bearer JWT in 1 fast call)
   if (typeof window !== 'undefined') {
     try {
       const supabase = getSupabase();
@@ -251,11 +237,14 @@ export async function saveValidatedSession(
         headers['Authorization'] = `Bearer ${bearerToken}`;
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
       const res = await fetch('/api/sessions/save', {
         method: 'POST',
         headers,
         body: JSON.stringify(safeInput),
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timeoutId));
 
       if (res.ok) {
         const json = await res.json();
@@ -265,14 +254,30 @@ export async function saveValidatedSession(
           }
           return json;
         }
-        console.warn('[Session Save] API route returned error response, proceeding to direct client fallback:', json?.error);
-      } else {
+        console.warn('[Session Save] API route returned error response, attempting Server Action / direct fallback:', json?.error);
+      } else if (res.status !== 401) {
         console.warn('[Session Save] API route response status not OK:', res.status);
       }
     } catch (apiErr: any) {
-      console.warn('[Session Save] API fallback failed with exception, attempting direct Supabase fallback:', apiErr);
+      console.warn('[Session Save] API save failed with exception, attempting Server Action / direct fallback:', apiErr);
     }
+  }
 
+  // 2. Try Server Action (primary when called server-side, fallback in browser)
+  try {
+    const result = await recordStudySession(safeInput);
+    if (result && result.success) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('studypulse:session-saved'));
+      }
+      return result;
+    }
+    console.warn('[Session Save] Server action returned unsuccessful status, proceeding to direct fallback:', result?.error);
+  } catch (err) {
+    console.warn('[Session Save] Server action call threw exception, attempting direct Supabase fallback:', err);
+  }
+
+  if (typeof window !== 'undefined') {
     // 3. Fallback: Direct client Supabase insert (Guaranteed fail-safe when online)
     try {
       const supabase = getSupabase();

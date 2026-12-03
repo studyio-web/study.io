@@ -1075,16 +1075,21 @@ export function StudyTimer() {
 
       const supabase = getSupabase();
 
-      // 2. Ensure active user is present via supabase.auth.getUser() or useAuth context
-      let activeUser: any = user || null;
-      if (supabase) {
+      // 2. Resolve active user fast from local context/session before falling back to network getUser()
+      let activeUser: any = isUuid(user?.id) ? { id: user!.id } : null;
+      if (!activeUser && supabase) {
         try {
-          const authRes = await supabase.auth.getUser();
-          if (!authRes.error && authRes.data?.user) {
-            activeUser = authRes.data.user;
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (sessionData?.session?.user) {
+            activeUser = sessionData.session.user;
+          } else {
+            const authRes = await supabase.auth.getUser();
+            if (!authRes.error && authRes.data?.user) {
+              activeUser = authRes.data.user;
+            }
           }
         } catch (err) {
-          console.warn('Error fetching active user via supabase.auth.getUser():', err);
+          console.warn('Error fetching active user:', err);
         }
       }
       const currentUserId = activeUser?.id || user?.id;
@@ -1195,7 +1200,7 @@ export function StudyTimer() {
         console.warn('[handleStopAndSave] Session already recorded in local sessions state:', currentClientSessionId);
         toast('Session already saved ✅', { id: 'session-already-saved', duration: 4000 });
         resetAfterDuplicateOrSave();
-        await refetchSessions();
+        void refetchSessions().catch(() => { });
         return;
       }
 
@@ -1241,7 +1246,7 @@ export function StudyTimer() {
                 { id: 'session-already-saved', duration: 4000 }
               );
               resetAfterDuplicateOrSave();
-              await refetchSessions();
+              void refetchSessions().catch(() => { });
               return;
             }
 
@@ -1462,26 +1467,29 @@ export function StudyTimer() {
         subjectColor: selectedSub.color || '#10b981',
       });
 
-      // Explicitly ensure active_sessions is cleared from Supabase
+      // Background sync cleanup and analytics refetch (never hold UI Saving spinner on background fetches)
       if (activeUser?.id && supabase) {
-        try {
-          await supabase.from('active_sessions').delete().eq('user_id', activeUser.id);
-        } catch (delErr) {
-          console.warn('StudyTimer: Failed to clear active_session on save:', delErr);
-        }
+        void (async () => {
+          try {
+            await supabase.from('active_sessions').delete().eq('user_id', activeUser.id);
+          } catch (delErr) {
+            console.warn('StudyTimer: Failed to clear active_session on save:', delErr);
+          }
+        })();
       }
 
-      // Invalidate and refetch analytics queries
       if (activeUser?.id) {
-        try {
-          await refetchSessions();
-          if (isPremium) {
-            checkGoalReached(finalDurationSeconds);
-            await refreshGoals();
+        void (async () => {
+          try {
+            await refetchSessions();
+            if (isPremium) {
+              checkGoalReached(finalDurationSeconds);
+              await refreshGoals();
+            }
+          } catch (refetchErr) {
+            console.warn('StudyTimer: Background refetch failed:', refetchErr);
           }
-        } catch (refetchErr) {
-          console.warn('StudyTimer: Background refetch failed:', refetchErr);
-        }
+        })();
       }
     } finally {
       isSavingRef.current = false;
