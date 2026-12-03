@@ -172,7 +172,14 @@ interface StudyContextType {
   }) => Promise<boolean>;
   resetTimer: () => void;
   recordLocalStop: (sessionId?: string | null) => void;
-  restoreTimerSession: (seconds: number, mode?: TimerMode, subjectIdOrName?: string, startAsRunning?: boolean, startAnchorMs?: number) => void;
+  restoreTimerSession: (
+    seconds: number,
+    mode?: TimerMode,
+    subjectIdOrName?: string,
+    startAsRunning?: boolean,
+    startAnchorMs?: number,
+    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean }
+  ) => void;
   clearPersistedTimer: () => void;
   addSubject: (subject: Omit<Subject, 'id' | 'createdAt'>) => Promise<void>;
   updateSubject: (id: string, updates: Partial<Subject>) => Promise<void>;
@@ -621,7 +628,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (!isStrictModeSupported()) {
           localStorage.removeItem('studyio_ultra_strict_enabled');
           localStorage.removeItem('studyio_strict_mode_enabled');
-          return false;
+          const wasActive = localStorage.getItem('studyio_timer_is_active') === 'true' || localStorage.getItem('timer-is-active') === 'true';
+          const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
+          const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
+          const hasSavedTimer = (wasActive && savedStart > 0) || (!isNaN(savedSec) && savedSec > 0);
+          return (
+            hasSavedTimer &&
+            localStorage.getItem('studyio_timer_is_remote') === 'true' &&
+            localStorage.getItem('studyio_remote_ultra_active') === 'true'
+          );
         }
         return resolveLocalUltraStrictPreference(
           isStrictModeSupported(),
@@ -1298,8 +1313,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   });
   const [realtimeEventsCount, setRealtimeEventsCount] = useState<number>(0);
   const [isRemoteTransitioning, setIsRemoteTransitioning] = useState<boolean>(false);
-  const [isRemoteSession, setIsRemoteSession] = useState<boolean>(false);
-  const isRemoteSessionRef = useRef<boolean>(false);
+  const [isRemoteSession, setIsRemoteSession] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const wasActive = localStorage.getItem('studyio_timer_is_active') === 'true' || localStorage.getItem('timer-is-active') === 'true';
+        const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
+        const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
+        const hasSavedTimer = (wasActive && savedStart > 0) || (!isNaN(savedSec) && savedSec > 0);
+        return hasSavedTimer && localStorage.getItem('studyio_timer_is_remote') === 'true';
+      } catch { }
+    }
+    return false;
+  });
+  const isRemoteSessionRef = useRef<boolean>(isRemoteSession);
+  isRemoteSessionRef.current = isRemoteSession;
   const [lastRemoteSyncTime, setLastRemoteSyncTime] = useState<number | null>(null);
   const lastClickTimeRef = useRef<number>(0);
 
@@ -1733,6 +1760,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
       localStorage.removeItem('studyio_timer_session_id');
+      localStorage.removeItem('studyio_timer_is_remote');
+      localStorage.removeItem('studyio_remote_ultra_active');
 
       // KILL THE ZOMBIE: Aggressively clear any fallback/legacy keys that might resurrect the timer
       localStorage.removeItem('timer-start-time');
@@ -2122,7 +2151,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           try {
             const res = await supabase.rpc('start_session', {
               p_session_id: effectiveClientSessionId,
-              p_mode: dbMode,
+              p_mode: effectiveMode,
               p_subject_id: isUuid(activeSubId) ? activeSubId : null,
               p_planned_duration_seconds: targetDuration,
               p_is_ultra: effectiveIsUltra,
@@ -2160,7 +2189,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               action: isResumeAction ? 'resume' : 'start',
               session_id: effectiveClientSessionId || crypto.randomUUID(),
               expected_version: expectedVersion,
-              mode: dbMode,
+              mode: effectiveMode,
               subject_id: isUuid(activeSubId) ? activeSubId : null,
               planned_duration_seconds: targetDuration,
               is_ultra: effectiveIsUltra,
@@ -2866,11 +2895,33 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isUltraStrictRef.current = remoteIsUltra;
 
     if (remoteEffectiveMode === 'countdown' || remoteIsUltra) {
-      const cdTarget = Number(target_duration ?? pomodoro_duration_seconds ?? 0);
+      let cdTarget = Number(target_duration ?? pomodoro_duration_seconds ?? 0);
+      if (cdTarget <= 0 && (remoteSession.ultra_ends_at || remoteSession.planned_end_at) && (remoteSession.session_created_at || remoteSession.started_at)) {
+        const endMs = new Date(remoteSession.ultra_ends_at || remoteSession.planned_end_at).getTime();
+        const startMs = new Date(remoteSession.session_created_at || remoteSession.started_at).getTime();
+        if (!isNaN(endMs) && !isNaN(startMs) && endMs > startMs) {
+          cdTarget = Math.round((endMs - startMs) / 1000) + Number(accumulated_seconds ?? elapsed_before_pause ?? 0);
+        }
+      }
       if (cdTarget > 0) {
         countdownTargetRef.current = cdTarget;
         setCountdownTarget(cdTarget);
       }
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        if (isRemoteDevice && (status === 'running' || status === 'paused')) {
+          localStorage.setItem('studyio_timer_is_remote', 'true');
+          localStorage.setItem('studyio_remote_ultra_active', remoteIsUltra ? 'true' : 'false');
+          if (syncedSessionId) {
+            localStorage.setItem('studyio_timer_session_id', syncedSessionId);
+          }
+        } else {
+          localStorage.removeItem('studyio_timer_is_remote');
+          localStorage.removeItem('studyio_remote_ultra_active');
+        }
+      } catch { }
     }
 
     if (isRemoteDevice && (status === 'running' || status === 'paused')) {
@@ -3970,6 +4021,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.setItem('studyio_timer_start_time', String(nowAnchor));
         localStorage.setItem('studyio_timer_session_id', engineStart.sessionId);
+        localStorage.removeItem('studyio_timer_is_remote');
+        localStorage.removeItem('studyio_remote_ultra_active');
       } catch { }
     }
     soundFx.playStartChime();
@@ -4153,7 +4206,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     mode?: TimerMode,
     subjectIdOrName?: string,
     startAsRunning: boolean = false,
-    startAnchorMs?: number
+    startAnchorMs?: number,
+    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean }
   ) => {
     if (seconds < 0) return;
     if (timerIntervalRef.current) {
@@ -4194,8 +4248,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       version: 1,
     });
 
-    // Set 10-second recovery grace period so initial polls do not race or kill the restored session
-    recoveryGraceUntilRef.current = Date.now() + 10000;
+    // Set 10-second recovery grace period for local sessions so initial polls do not race or kill the restored session.
+    // Remote sessions keep grace period unset so authoritative server poll updates immediately.
+    if (!options?.isRemote) {
+      recoveryGraceUntilRef.current = Date.now() + 10000;
+    }
 
     // Persist restored state immediately to storage
     if (typeof window !== 'undefined') {
@@ -4214,6 +4271,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     // Sync refs synchronously BEFORE rearmTimerInterval so background resume immediately ticks
+    if (options?.isRemote) {
+      isRemoteSessionRef.current = true;
+      setIsRemoteSession(true);
+    }
+    if (options?.isUltraStrict !== undefined) {
+      isUltraStrictRef.current = options.isUltraStrict;
+      setIsUltraStrictState(options.isUltraStrict);
+    }
     isStudyingRef.current = true;
     isPausedRef.current = !startAsRunning;
 
@@ -4245,7 +4310,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         ? (pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration)
         : undefined;
 
-    // Instantly sync restored session to Supabase so server is not empty
+    if (options?.skipDbSync || options?.isRemote) {
+      return;
+    }
+
+    // Instantly sync restored local session to Supabase so server is not empty
     syncActiveSessionToDb(startAsRunning ? 'running' : 'paused', {
       startedAt: startAsRunning ? new Date(now).toISOString() : null,
       accumulatedSeconds: seconds,

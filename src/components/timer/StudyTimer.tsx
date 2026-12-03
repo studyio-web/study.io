@@ -1557,6 +1557,12 @@ export function StudyTimer() {
       localStorage.setItem('studyio_timer_mode', timerMode || 'stopwatch');
       localStorage.setItem('timer-is-active', isPaused ? 'false' : 'true');
       localStorage.setItem('studyio_timer_is_active', isPaused ? 'false' : 'true');
+      localStorage.setItem('studyio_timer_is_remote', isRemoteSession ? 'true' : 'false');
+      if (isRemoteSession) {
+        localStorage.setItem('studyio_remote_ultra_active', isUltraStrict ? 'true' : 'false');
+      } else {
+        localStorage.removeItem('studyio_remote_ultra_active');
+      }
       if (!isPaused) {
         if (!localStorage.getItem('studyio_timer_start_time')) {
           const anchor = Date.now() - (elapsedSeconds * 1000);
@@ -1573,7 +1579,7 @@ export function StudyTimer() {
     } catch (e) {
       console.warn('Failed to persist timer state to localStorage:', e);
     }
-  }, [isSaving, isStudying, elapsedSeconds, isPaused, selectedSubject, selectedSubjectId, timerMode, countdownTarget, pomodoroPhase]);
+  }, [isSaving, isStudying, elapsedSeconds, isPaused, selectedSubject, selectedSubjectId, timerMode, countdownTarget, pomodoroPhase, isRemoteSession, isUltraStrict]);
 
   // 2. On Component Mount / Page Load: Check native service or localStorage and recover session
   useEffect(() => {
@@ -1666,6 +1672,11 @@ export function StudyTimer() {
         const wasActive = localStorage.getItem('timer-is-active') === 'true' || localStorage.getItem('studyio_timer_is_active') === 'true';
         const savedStartTime = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
         const savedPomodoroCompleted = localStorage.getItem('studyio_timer_pomodoro_completed');
+        const isSavedRemote = localStorage.getItem('studyio_timer_is_remote') === 'true';
+        const isSavedRemoteUltra = isSavedRemote && localStorage.getItem('studyio_remote_ultra_active') === 'true';
+        const remoteRestoreOpts = isSavedRemote
+          ? { isRemote: true, isUltraStrict: isSavedRemoteUltra, skipDbSync: true }
+          : undefined;
 
         if ((!isNaN(savedSeconds) && savedSeconds > 0) || (wasActive && savedStartTime > 0) || savedPomodoroCompleted === 'work') {
           const savedSubject = localStorage.getItem('studyio_timer_subject') || undefined;
@@ -1720,14 +1731,14 @@ export function StudyTimer() {
               currentCountdownTarget > 0 &&
               liveElapsed >= currentCountdownTarget
             ) {
-              restoreTimerSession(currentCountdownTarget, validatedMode, savedSubject, false);
+              restoreTimerSession(currentCountdownTarget, validatedMode, savedSubject, false, undefined, remoteRestoreOpts);
               setIsCountdownCompleted(true);
               return;
             }
 
-            restoreTimerSession(liveElapsed, validatedMode, savedSubject, true, savedStartTime);
+            restoreTimerSession(liveElapsed, validatedMode, savedSubject, true, savedStartTime, remoteRestoreOpts);
           } else if (!isNaN(savedSeconds) && savedSeconds > 0) {
-            restoreTimerSession(savedSeconds, validatedMode, savedSubject, false);
+            restoreTimerSession(savedSeconds, validatedMode, savedSubject, false, undefined, remoteRestoreOpts);
             if (localStorage.getItem('studyio_timer_countdown_completed') !== 'true') {
               setShowRecoveryBanner(true);
             }
