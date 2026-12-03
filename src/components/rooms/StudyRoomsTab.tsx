@@ -46,6 +46,27 @@ interface StudyRoomsTabProps {
   onActiveRoomChange?: (inRoom: boolean) => void;
 }
 
+const MY_ROOMS_CACHE_PREFIX = 'studyio_my_rooms_cache_';
+
+function loadCachedMyRooms(userId?: string | null): any[] {
+  if (typeof window === 'undefined' || !userId) return [];
+  try {
+    const raw = localStorage.getItem(`${MY_ROOMS_CACHE_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedMyRooms(userId: string | undefined | null, rooms: any[]): void {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    localStorage.setItem(`${MY_ROOMS_CACHE_PREFIX}${userId}`, JSON.stringify(rooms));
+  } catch { }
+}
+
 export default function StudyRoomsTab({
   onBackToDashboard,
   isActiveTab,
@@ -58,10 +79,31 @@ export default function StudyRoomsTab({
     setMounted(true);
   }, []);
 
-  const [myGroups, setMyGroups] = useState<any[]>([]);
+  const [myGroups, setMyGroups] = useState<any[]>(() => loadCachedMyRooms(user?.id));
   const [explorerRooms, setExplorerRooms] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMyRooms, setIsLoadingMyRooms] = useState(false);
+  const [isLoadingExplorer, setIsLoadingExplorer] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+
+  const inFlightMyGroupsRef = useRef<Promise<void> | null>(null);
+  const inFlightExplorerRef = useRef<Promise<void> | null>(null);
+  const lastMyGroupsFetchAtRef = useRef<number>(0);
+  const lastExplorerFetchAtRef = useRef<number>(0);
+  const isExploreViewRef = useRef(false);
+  const isActiveTabRef = useRef(Boolean(isActiveTab));
+  isActiveTabRef.current = Boolean(isActiveTab);
+
+  // Immediately hydrate cached joined rooms whenever user changes
+  useEffect(() => {
+    if (!user?.id) {
+      setMyGroups([]);
+      return;
+    }
+    const cached = loadCachedMyRooms(user.id);
+    if (cached.length > 0) {
+      setMyGroups(cached);
+    }
+  }, [user?.id]);
 
   const [mutedRoomIds, setMutedRoomIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
@@ -105,6 +147,7 @@ export default function StudyRoomsTab({
 
   // View mode: false = My Rooms (Joined & Hosted only), true = Explore Rooms Window
   const [isExploreView, setIsExploreView] = useState(false);
+  isExploreViewRef.current = isExploreView;
 
   // Search & Filter state for Explorer
   const [searchQuery, setSearchQuery] = useState('');
@@ -389,117 +432,151 @@ CREATE POLICY "Hosts can update their own study rooms"
     }
   }, []);
 
-  const fetchMyGroups = useCallback(async () => {
+  const fetchMyGroups = useCallback(async (force = false) => {
     if (!user?.id) return;
-    setIsLoading(true);
-    const supabase = getSupabase();
-    if (!supabase) {
-      setIsLoading(false);
+    if (inFlightMyGroupsRef.current) {
+      return inFlightMyGroupsRef.current;
+    }
+    const now = Date.now();
+    if (!force && lastMyGroupsFetchAtRef.current > 0 && now - lastMyGroupsFetchAtRef.current < 4000) {
       return;
     }
 
-    try {
-      // Fetch rooms where user is member
-      const { data: memberData, error: memberError } = await supabase
-        .from('room_members')
-        .select('room_id')
-        .eq('user_id', user.id);
-
-      let roomIds: string[] = [];
-      if (!memberError && memberData) {
-        roomIds = memberData.map((m: any) => m.room_id);
+    const run = (async () => {
+      setIsLoadingMyRooms(true);
+      const supabase = getSupabase();
+      if (!supabase) {
+        setIsLoadingMyRooms(false);
+        return;
       }
 
-      // Fetch rooms hosted by user
-      const { data: hostedRooms, error: hostedError } = await supabase
-        .from('study_rooms')
-        .select('*, room_members(count)')
-        .eq('host_id', user.id);
+      try {
+        // Run membership lookup and hosted rooms lookup in parallel
+        const [memberRes, hostedRes] = await Promise.all([
+          supabase
+            .from('room_members')
+            .select('room_id')
+            .eq('user_id', user.id),
+          supabase
+            .from('study_rooms')
+            .select('*, room_members(count)')
+            .eq('host_id', user.id),
+        ]);
 
-      if (hostedError) {
-        console.warn('Error fetching hosted rooms:', hostedError);
+        if (hostedRes.error) {
+          console.warn('Error fetching hosted rooms:', hostedRes.error);
+        }
+
+        const hostedRooms = hostedRes.data || [];
+        const hostedIds = new Set(hostedRooms.map((r: any) => r.id));
+        const memberRoomIds = !memberRes.error && memberRes.data
+          ? memberRes.data.map((m: any) => m.room_id).filter((id: string) => id && !hostedIds.has(id))
+          : [];
+
+        let joinedRooms: any[] = [];
+        if (memberRoomIds.length > 0) {
+          const { data, error: joinedError } = await supabase
+            .from('study_rooms')
+            .select('*, room_members(count)')
+            .in('id', memberRoomIds);
+          if (joinedError) {
+            console.warn('Error fetching joined rooms:', joinedError);
+          } else {
+            joinedRooms = data || [];
+          }
+        }
+
+        const combined = [...hostedRooms, ...joinedRooms];
+        const uniqueRooms = Array.from(new Map(combined.map((item: any) => [item.id, item])).values());
+        lastMyGroupsFetchAtRef.current = Date.now();
+        setMyGroups(uniqueRooms);
+        saveCachedMyRooms(user.id, uniqueRooms);
+        // Prefetch member profiles non-blockingly after UI renders
+        prefetchRoomsMembers(uniqueRooms);
+      } catch (err) {
+        console.error('fetchMyGroups error:', err);
+      } finally {
+        setIsLoadingMyRooms(false);
+        inFlightMyGroupsRef.current = null;
       }
+    })();
 
-      // Fetch rooms joined by user
-      const { data: joinedRooms, error: joinedError } = roomIds.length > 0
-        ? await supabase
-          .from('study_rooms')
-          .select('*, room_members(count)')
-          .in('id', roomIds)
-        : { data: [], error: null };
-
-      if (joinedError) {
-        console.warn('Error fetching joined rooms:', joinedError);
-      }
-
-      const combined = [...(hostedRooms || []), ...(joinedRooms || [])];
-
-      // Deduplicate by room id
-      const uniqueRooms = Array.from(new Map(combined.map((item: any) => [item.id, item])).values());
-      setMyGroups(uniqueRooms);
-      // Immediately prefetch members for all user's rooms in the background to eliminate 1s lag on click
-      prefetchRoomsMembers(uniqueRooms);
-    } catch (err) {
-      console.error('fetchMyGroups error:', err);
-    } finally {
-      setIsLoading(false);
-    }
+    inFlightMyGroupsRef.current = run;
+    return run;
   }, [user?.id]);
 
-  const fetchExplorerRooms = useCallback(async () => {
-    setIsLoading(true);
-    const supabase = getSupabase();
-    if (!supabase) {
-      setIsLoading(false);
+  const fetchExplorerRooms = useCallback(async (force = false) => {
+    if (inFlightExplorerRef.current) {
+      return inFlightExplorerRef.current;
+    }
+    const now = Date.now();
+    if (!force && lastExplorerFetchAtRef.current > 0 && now - lastExplorerFetchAtRef.current < 4000) {
       return;
     }
 
-    try {
-      // Fetch ALL rooms (both public and private) so other accounts and devices can discover and join
-      const { data, error } = await supabase
-        .from('study_rooms')
-        .select('*, room_members(count)')
-        .order('created_at', { ascending: false })
-        .limit(60);
-
-      if (!error && data) {
-        setExplorerRooms(data);
-        // Pre-cache members for the first 15 explorer rooms
-        prefetchRoomsMembers(data.slice(0, 15));
-      } else if (error) {
-        console.warn('Error fetching explorer rooms:', error);
+    const run = (async () => {
+      setIsLoadingExplorer(true);
+      const supabase = getSupabase();
+      if (!supabase) {
+        setIsLoadingExplorer(false);
+        return;
       }
-    } catch (err) {
-      console.error('fetchExplorerRooms error:', err);
-    } finally {
-      setIsLoading(false);
-    }
+
+      try {
+        // Fetch ALL rooms (both public and private) so other accounts and devices can discover and join
+        const { data, error } = await supabase
+          .from('study_rooms')
+          .select('*, room_members(count)')
+          .order('created_at', { ascending: false })
+          .limit(60);
+
+        if (!error && data) {
+          lastExplorerFetchAtRef.current = Date.now();
+          setExplorerRooms(data);
+          // Pre-cache members for the first 10 explorer rooms
+          prefetchRoomsMembers(data.slice(0, 10));
+        } else if (error) {
+          console.warn('Error fetching explorer rooms:', error);
+        }
+      } catch (err) {
+        console.error('fetchExplorerRooms error:', err);
+      } finally {
+        setIsLoadingExplorer(false);
+        inFlightExplorerRef.current = null;
+      }
+    })();
+
+    inFlightExplorerRef.current = run;
+    return run;
   }, []);
 
-  const refreshAll = useCallback(async () => {
-    await Promise.all([fetchMyGroups(), fetchExplorerRooms()]);
+  const refreshAll = useCallback(async (force = false) => {
+    const tasks: Promise<any>[] = [fetchMyGroups(force)];
+    if (isExploreViewRef.current) {
+      tasks.push(fetchExplorerRooms(force));
+    }
+    await Promise.all(tasks);
   }, [fetchMyGroups, fetchExplorerRooms]);
 
-  // Initial data fetching
+  // Initial fetch on user change, and fast background sync when switching to Rooms tab
   useEffect(() => {
-    refreshAll();
-  }, [user?.id, refreshAll]);
-
-  // Auto-refresh when tab becomes active in SPA
-  useEffect(() => {
-    if (isActiveTab) {
-      refreshAll();
+    if (!user?.id) return;
+    fetchMyGroups(false);
+    if (isActiveTab && isExploreViewRef.current) {
+      fetchExplorerRooms(false);
     }
-  }, [isActiveTab, refreshAll]);
+  }, [user?.id, isActiveTab, fetchMyGroups, fetchExplorerRooms]);
 
-  // Auto-refresh when window or browser tab gains focus (cross-device/tab synchronization)
+  // Auto-refresh when window or browser tab gains focus while Rooms tab is active
   useEffect(() => {
     const handleFocus = () => {
-      refreshAll();
+      if (isActiveTabRef.current) {
+        refreshAll(false);
+      }
     };
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        refreshAll();
+      if (document.visibilityState === 'visible' && isActiveTabRef.current) {
+        refreshAll(false);
       }
     };
 
@@ -512,35 +589,43 @@ CREATE POLICY "Hosts can update their own study rooms"
     };
   }, [refreshAll]);
 
-  // Supabase Real-Time Subscriptions & Broadcast listener
+  // Supabase Real-Time Subscriptions & Broadcast listener (debounced, scoped to visible Rooms tab)
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) return;
 
     const channel = supabase.channel('study_rooms_lobby_hub');
     realtimeChannelRef.current = channel;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleLobbyRefresh = () => {
+      if (!isActiveTabRef.current) {
+        lastMyGroupsFetchAtRef.current = 0;
+        lastExplorerFetchAtRef.current = 0;
+        return;
+      }
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        refreshAll(true);
+      }, 600);
+    };
 
     channel
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'study_rooms' },
-        () => {
-          refreshAll();
-        }
+        scheduleLobbyRefresh
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'room_members' },
-        () => {
-          refreshAll();
-        }
+        scheduleLobbyRefresh
       )
-      .on('broadcast', { event: 'room_changed' }, () => {
-        refreshAll();
-      })
+      .on('broadcast', { event: 'room_changed' }, scheduleLobbyRefresh)
       .subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
       realtimeChannelRef.current = null;
     };
@@ -562,7 +647,11 @@ CREATE POLICY "Hosts can update their own study rooms"
           console.error('Failed to delete room:', error);
           alert('Failed to delete room: ' + error.message);
         } else {
-          setMyGroups((prev) => prev.filter((r) => r.id !== roomToDelete.id));
+          setMyGroups((prev) => {
+            const next = prev.filter((r) => r.id !== roomToDelete.id);
+            saveCachedMyRooms(user.id, next);
+            return next;
+          });
           setExplorerRooms((prev) => prev.filter((r) => r.id !== roomToDelete.id));
           setRoomToDelete(null);
           broadcastRoomChange();
@@ -576,14 +665,18 @@ CREATE POLICY "Hosts can update their own study rooms"
           console.error('Failed to leave room:', error);
           alert('Failed to leave room: ' + error.message);
         } else {
-          setMyGroups((prev) => prev.filter((r) => r.id !== roomToDelete.id));
+          setMyGroups((prev) => {
+            const next = prev.filter((r) => r.id !== roomToDelete.id);
+            saveCachedMyRooms(user.id, next);
+            return next;
+          });
           setRoomToDelete(null);
           broadcastRoomChange();
         }
       }
     } finally {
       setIsDeleting(false);
-      refreshAll();
+      refreshAll(true);
     }
   };
 
@@ -654,8 +747,8 @@ CREATE POLICY "Hosts can update their own study rooms"
         ]);
 
         broadcastRoomChange();
-        await fetchMyGroups();
-        await fetchExplorerRooms();
+        await fetchMyGroups(true);
+        void fetchExplorerRooms(true);
         setIsCreateModalOpen(false);
         setIsPrivateCreate(false);
         setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
@@ -781,8 +874,10 @@ CREATE POLICY "Hosts can update their own study rooms"
 
       // 3. Propagation and refresh
       broadcastRoomChange();
-      await fetchMyGroups();
-      await fetchExplorerRooms();
+      await fetchMyGroups(true);
+      if (isExploreViewRef.current) {
+        void fetchExplorerRooms(true);
+      }
       toast.success('Room settings updated! 🎉');
       setEditingRoom(null);
     } catch (err: any) {
@@ -932,7 +1027,7 @@ CREATE POLICY "Hosts can update their own study rooms"
         setSelectedRoomToJoin(null);
         setJoinPassword('');
         broadcastRoomChange();
-        await fetchMyGroups();
+        await fetchMyGroups(true);
         setActiveRoomId(roomId);
       }
     } catch (err: any) {
@@ -1034,7 +1129,7 @@ CREATE POLICY "Hosts can update their own study rooms"
         onBack={() => {
           setActiveRoomId(null);
           setActiveRoomInitialTab('home');
-          refreshAll();
+          refreshAll(false);
         }}
       />
     );
@@ -1086,13 +1181,13 @@ CREATE POLICY "Hosts can update their own study rooms"
                 {/* Refresh icon button */}
                 <button
                   type="button"
-                  onClick={() => refreshAll()}
-                  disabled={isLoading}
+                  onClick={() => refreshAll(true)}
+                  disabled={isLoadingExplorer}
                   className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
                   title="Refresh room telemetry"
                   aria-label="Refresh room telemetry"
                 >
-                  <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-[var(--accent)]' : ''}`} />
+                  <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[var(--accent)]' : ''}`} />
                 </button>
 
                 {/* CREATE ROOM OPTION */}
@@ -1113,8 +1208,8 @@ CREATE POLICY "Hosts can update their own study rooms"
               </div>
             </div>
 
-            {/* Loading Spinner */}
-            {isLoading && (
+            {/* Loading Spinner (only when no cached/loaded rooms exist yet) */}
+            {isLoadingExplorer && explorerRooms.length === 0 && (
               <div className="flex items-center justify-center py-4 text-neutral-400 gap-2 text-xs font-hud-mono uppercase tracking-wider">
                 <RotateCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                 <span>SYNCING TELEMETRY...</span>
@@ -1122,7 +1217,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             )}
 
             {/* Search & Filter Bar */}
-            {!isLoading && (
+            {(explorerRooms.length > 0 || !isLoadingExplorer) && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm focus-within:border-[var(--accent)]/50 focus-within:ring-1 focus-within:ring-[var(--accent)]/20 transition-all relative z-10">
                   <div className="flex-1 flex items-center gap-3 px-1">
@@ -1476,20 +1571,20 @@ CREATE POLICY "Hosts can update their own study rooms"
                 {/* Refresh icon button */}
                 <button
                   type="button"
-                  onClick={() => refreshAll()}
-                  disabled={isLoading}
+                  onClick={() => refreshAll(true)}
+                  disabled={isLoadingMyRooms}
                   className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
                   title="Refresh room telemetry"
                   aria-label="Refresh room telemetry"
                 >
-                  <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-[var(--accent)]' : ''}`} />
+                  <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[var(--accent)]' : ''}`} />
                 </button>
 
                 {/* Explore Rooms Button */}
                 <button
                   type="button"
                   onClick={() => {
-                    fetchExplorerRooms();
+                    fetchExplorerRooms(explorerRooms.length === 0);
                     setIsExploreView(true);
                   }}
                   className="px-3.5 py-2 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm"
@@ -1502,8 +1597,8 @@ CREATE POLICY "Hosts can update their own study rooms"
               </div>
             </div>
 
-            {/* Loading Spinner */}
-            {isLoading && (
+            {/* Loading Spinner (only when no cached/loaded rooms exist yet) */}
+            {isLoadingMyRooms && myGroups.length === 0 && (
               <div className="flex items-center justify-center py-4 text-neutral-400 gap-2 text-xs font-hud-mono uppercase tracking-wider">
                 <RotateCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                 <span>SYNCING TELEMETRY...</span>
@@ -1511,7 +1606,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             )}
 
             {/* Table of Joined Rooms (myGroups) */}
-            {!isLoading && (
+            {(myGroups.length > 0 || !isLoadingMyRooms) && (
               <div className="space-y-4">
                 {myGroups.length === 0 ? (
                   isOffline ? (
@@ -1557,7 +1652,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                         <button
                           type="button"
                           onClick={() => {
-                            fetchExplorerRooms();
+                            fetchExplorerRooms(explorerRooms.length === 0);
                             setIsExploreView(true);
                           }}
                           className="px-4 py-2 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
