@@ -983,13 +983,13 @@ export function StudyTimer() {
   }, [resetTimer, clearPersistedTimer]);
 
   const handleRequestReset = useCallback(() => {
-    if (isStudying || elapsedSeconds > 0) {
+    if (isStudying || elapsedSeconds > 0 || isCountdownCompleted) {
       triggerHaptic('warning');
       setIsResetConfirmOpen(true);
     } else {
       handleReset();
     }
-  }, [isStudying, elapsedSeconds, handleReset]);
+  }, [isStudying, elapsedSeconds, isCountdownCompleted, handleReset]);
 
   const handleStopAndSave = useCallback(async (durationOverride?: number | React.MouseEvent) => {
     toast.dismiss();
@@ -2607,8 +2607,8 @@ export function StudyTimer() {
                 <button
                   type="button"
                   onClick={handleRequestReset}
-                  disabled={isSaving || isRemoteTransitioning}
-                  className="w-12 h-[52px] rounded-full border border-fg/20 bg-fg/[0.04] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)] active:scale-[0.98] transition-transform duration-120 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                  disabled={isSaving}
+                  className="w-12 h-[52px] rounded-full border border-fg/20 bg-fg/[0.04] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)] active:scale-[0.98] transition-transform duration-120 flex items-center justify-center relative z-20 cursor-pointer pointer-events-auto shrink-0 disabled:opacity-50"
                   title="Reset without saving"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -3173,7 +3173,7 @@ export function StudyTimer() {
           handleReset();
         }}
         onCancel={() => setIsResetConfirmOpen(false)}
-        elapsedSeconds={elapsedSeconds}
+        elapsedSeconds={elapsedSeconds > 0 ? elapsedSeconds : (isCountdownCompleted ? countdownTarget : 0)}
       />
     </div>
   );

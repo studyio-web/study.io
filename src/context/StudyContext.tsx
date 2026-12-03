@@ -4063,7 +4063,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const pauseTimer = useCallback(() => {
     if (!checkDebounce()) return;
 
-    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && elapsedSeconds < countdownTargetRef.current)) {
+    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
       return;
     }
@@ -4757,7 +4757,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   ) => {
     if (!checkDebounce()) return;
 
-    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && elapsedSeconds < countdownTargetRef.current)) {
+    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
       return;
     }
@@ -5037,7 +5037,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   // Reset Timer - cleanly resets elapsed time, references, and isRunning state, syncing to active_sessions
   // Critical Anti-Tamper: State cleanup must NEVER be debounced
   const resetTimer = useCallback(() => {
-    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && elapsedSeconds < countdownTargetRef.current)) {
+    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
       return;
     }
