@@ -2638,6 +2638,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           console.log('[Sync] Ignoring stale same-device stopped row while local session is running');
           return;
         }
+
+        // Preserve paused shortBreak state right after saveAndStartBreak completes the work session
+        if (timerModeRef.current === 'pomodoro' && pomodoroPhaseRef.current === 'shortBreak' && isPausedRef.current && accumulatedSecondsRef.current === 0) {
+          return;
+        }
       } else if (isRemoteSessionRef.current) {
         // If DB still holds an older stopped/idle row from before Phone's WebSocket start landed, ignore it
         if (remoteUpdatedAt > 0 && remoteSessionStartedAtMsRef.current > 0 && remoteUpdatedAt < remoteSessionStartedAtMsRef.current - 1000) {
@@ -4922,10 +4927,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       timerIntervalRef.current = null;
     }
     const secondsToSave = pomodoroWorkDuration;
-    recordLocalStop(prevWorkSessionId);
     // Optimistically clear completion phase so rapid repeated clicks cannot re-trigger
+    pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
     await persistCompletedSession(secondsToSave);
+    recordLocalStop(prevWorkSessionId);
 
     // Switch timer to Break mode in a PAUSED state!
     setPomodoroPhase('shortBreak');
@@ -4941,15 +4947,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setPomodoroCompletedPhase(null);
     clearPersistedTimer();
     updateProfile({ status: 'resting' });
-    void syncActiveSessionToDb('paused', {
-      startedAt: null,
-      accumulatedSeconds: 0,
-      elapsedBeforePause: 0,
-      mode: 'pomodoro',
-      pomodoroPhase: 'shortBreak',
-      targetDuration: pomodoroBreakDuration,
+    void syncActiveSessionToDb('stopped', {
+      client_session_id: prevWorkSessionId,
+      action: 'session_saved',
     }).catch(() => { });
-  }, [checkDebounce, pomodoroWorkDuration, pomodoroBreakDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
+  }, [checkDebounce, pomodoroWorkDuration, persistCompletedSession, clearPersistedTimer, updateProfile, syncActiveSessionToDb, recordLocalStop]);
 
   // Skip Break: Save session and reset timer for another study round
   const skipPomodoroBreak = useCallback(async () => {
@@ -4961,8 +4963,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       timerIntervalRef.current = null;
     }
     const secondsToSave = pomodoroWorkDuration;
-    recordLocalStop(prevWorkSessionId);
     // Clear UI timer immediately so Save button cannot be clicked twice
+    pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
     isStudyingRef.current = false;
     isPausedRef.current = false;
@@ -4970,6 +4972,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsPaused(false);
     setElapsedSeconds(0);
     await persistCompletedSession(secondsToSave);
+    recordLocalStop(prevWorkSessionId);
 
     // Reset timer for another study round
     setPomodoroPhase('work');

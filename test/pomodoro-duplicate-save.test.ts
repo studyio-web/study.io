@@ -1,6 +1,8 @@
 import './setup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { validateAndSaveSession } from '../src/lib/server/sessionValidation';
 
 /**
@@ -278,5 +280,33 @@ describe('Pomodoro duplicate save & legacy Supabase schema resilience', () => {
     assert.equal(res.discarded, true);
     assert.equal(res.calculatedSeconds, 0);
     assert.equal(db.rows.length, 0);
+  });
+
+  it('calls persistCompletedSession before recordLocalStop in saveAndStartBreak and skipPomodoroBreak', () => {
+    const src = fs.readFileSync(path.resolve(process.cwd(), 'src/context/StudyContext.tsx'), 'utf8');
+    const saveBreakSection = src.slice(
+      src.indexOf('const saveAndStartBreak = useCallback'),
+      src.indexOf('const skipPomodoroBreak = useCallback')
+    );
+    const skipBreakSection = src.slice(
+      src.indexOf('const skipPomodoroBreak = useCallback'),
+      src.indexOf('const startPomodoroBreak = useCallback')
+    );
+
+    assert.ok(saveBreakSection.includes('await persistCompletedSession(secondsToSave)'));
+    assert.ok(saveBreakSection.includes('recordLocalStop(prevWorkSessionId)'));
+    assert.ok(
+      saveBreakSection.indexOf('await persistCompletedSession(secondsToSave)') <
+        saveBreakSection.indexOf('recordLocalStop(prevWorkSessionId)'),
+      'saveAndStartBreak must persist session & open RankSettlementModal before recording local stop'
+    );
+
+    assert.ok(skipBreakSection.includes('await persistCompletedSession(secondsToSave)'));
+    assert.ok(skipBreakSection.includes('recordLocalStop(prevWorkSessionId)'));
+    assert.ok(
+      skipBreakSection.indexOf('await persistCompletedSession(secondsToSave)') <
+        skipBreakSection.indexOf('recordLocalStop(prevWorkSessionId)'),
+      'skipPomodoroBreak must persist session & open RankSettlementModal before recording local stop'
+    );
   });
 });
