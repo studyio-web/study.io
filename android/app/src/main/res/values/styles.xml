@@ -18,6 +18,9 @@
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="actionModeBackground">@color/colorSurfaceActionMode</item>
         <item name="android:windowBackground">#050507</item>
         <item name="android:windowTranslucentStatus">false</item>
         <item name="android:windowTranslucentNavigation">false</item>
@@ -34,8 +37,10 @@
         <item name="windowSplashScreenIconBackgroundColor">#050507</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
 
-        <!-- Pre-Android 12 Legacy Background -->
-        <item name="android:background">@drawable/splash_background</item>
+        <!-- Pre-Android 12 Legacy Background (must be windowBackground, never android:background, or it leaks into ActionMode/text selection UI) -->
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowTranslucentStatus">false</item>
         <item name="android:windowTranslucentNavigation">false</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
