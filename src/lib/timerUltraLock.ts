@@ -54,3 +54,25 @@ export function getActiveUltraLock(active: any, nowMs: number = Date.now()): Ult
 
   return { locked: false, remainingSec: 0, ultraEndsAt: null, isUltra: true };
 }
+
+/**
+ * Resolves persisted Ultra Strict preference for the current device.
+ * Non-Android devices (PC/Web) can never enable or persist Ultra Strict locally.
+ */
+export function resolveLocalUltraStrictPreference(
+  isStrictSupportedDevice: boolean,
+  storedUltraFlag: string | null | undefined
+): boolean {
+  return Boolean(isStrictSupportedDevice && storedUltraFlag === 'true');
+}
+
+/**
+ * Resolves whether a newly started local session on this device may enable Ultra Strict.
+ */
+export function resolveUltraStrictForSessionStart(
+  isStrictSupportedDevice: boolean,
+  mode: string,
+  currentUltraFlag: boolean
+): boolean {
+  return Boolean(isStrictSupportedDevice && mode === 'countdown' && currentUltraFlag);
+}

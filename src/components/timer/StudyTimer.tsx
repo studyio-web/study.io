@@ -292,6 +292,8 @@ export function StudyTimer() {
         setTimerMode('countdown');
       }
       setAllowedApps(loadAllowedApps());
+    } else {
+      setIsStrictMode(false);
     }
   }, []);
 
@@ -375,6 +377,7 @@ export function StudyTimer() {
   ]);
 
   const handleToggleStrictMode = async () => {
+    if (!isStrictModeSupported()) return;
     const now = Date.now();
     if (now - lastStrictToggleTimeRef.current < 400 || isTogglingStrictRef.current) {
       return;
@@ -436,6 +439,7 @@ export function StudyTimer() {
   };
 
   const handleToggleUltraStrict = async () => {
+    if (!isStrictModeSupported()) return;
     const now = Date.now();
     if (now - lastUltraToggleTimeRef.current < 400 || isTogglingUltraRef.current) {
       return;
@@ -490,12 +494,12 @@ export function StudyTimer() {
     }
   };
 
-  // Enforce Countdown mode whenever Ultra Strict is enabled and timer is idle
+  // Enforce Countdown mode on Android whenever Ultra Strict is enabled and timer is idle
   useEffect(() => {
-    if (isUltraStrict && timerMode !== 'countdown' && !isStudying) {
+    if (isAndroid && isUltraStrict && timerMode !== 'countdown' && !isStudying) {
       setTimerMode('countdown');
     }
-  }, [isUltraStrict, timerMode, isStudying, setTimerMode]);
+  }, [isAndroid, isUltraStrict, timerMode, isStudying, setTimerMode]);
 
   const handleRequestPermission = async () => {
     try {

@@ -1,7 +1,11 @@
 import './setup';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getActiveUltraLock } from '../src/lib/timerUltraLock';
+import {
+  getActiveUltraLock,
+  resolveLocalUltraStrictPreference,
+  resolveUltraStrictForSessionStart,
+} from '../src/lib/timerUltraLock';
 
 describe('Ultra Strict Mode cross-device sync & server lock enforcement', () => {
   it('enforces lock on modern active_sessions rows with is_ultra and ultra_ends_at', () => {
@@ -62,5 +66,16 @@ describe('Ultra Strict Mode cross-device sync & server lock enforcement', () => 
       now
     );
     assert.equal(stopped.locked, false);
+  });
+
+  it('never enables Ultra Strict on PC/Web from stale localStorage or when starting a new session after mobile Ultra Strict completes', () => {
+    assert.equal(resolveLocalUltraStrictPreference(false, 'true'), false);
+    assert.equal(resolveUltraStrictForSessionStart(false, 'countdown', true), false);
+    assert.equal(resolveUltraStrictForSessionStart(false, 'stopwatch', true), false);
+
+    assert.equal(resolveLocalUltraStrictPreference(true, 'true'), true);
+    assert.equal(resolveLocalUltraStrictPreference(true, 'false'), false);
+    assert.equal(resolveUltraStrictForSessionStart(true, 'countdown', true), true);
+    assert.equal(resolveUltraStrictForSessionStart(true, 'stopwatch', true), false);
   });
 });

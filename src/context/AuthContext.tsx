@@ -6,6 +6,7 @@ import { UserProfile, StudyMode } from '../types';
 import { INITIAL_USER, cleanupLegacyDemoData, calculateStreak, getCachedStreak, setCachedStreak, clearCachedStreak } from '../lib/mockData';
 import { clearRankCache } from './RankContext';
 import { getSupabase } from '../lib/supabase';
+import { isStrictModeSupported } from '../lib/strictModePlugin';
 import { getRankFromRp, getSoftResetRp, HARD_RESET_CAP_RP, calculateSeasonRp, getCurrentMonthFocusSeconds, getRankTier, resolveLiveSeasonStats } from '../lib/ranks';
 import { initPushNotifications, clearPushTokenOnLogout } from '../lib/pushNotifications';
 import { getCurrentSeasonId, resolveUserSeasonReset, getRankBadgePath } from '../lib/rankedSystem';
@@ -1297,7 +1298,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     // Prevent logging out if Ultra Strict Mode is enabled or timer is actively running
     if (typeof window !== 'undefined') {
-      const isUltra = localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
+      const isUltra = isStrictModeSupported() && localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
       const isTimerActive =
         localStorage.getItem('timer-is-active') === 'true' ||
         localStorage.getItem('studyio_timer_seconds') !== null;
@@ -1344,7 +1345,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetAllData = useCallback(async () => {
     // Block reset if Ultra Strict Mode is enabled or timer is actively running
     if (typeof window !== 'undefined') {
-      const isUltra = localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
+      const isUltra = isStrictModeSupported() && localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
       const isTimerActive =
         localStorage.getItem('timer-is-active') === 'true' ||
         localStorage.getItem('studyio_timer_seconds') !== null;
@@ -1388,7 +1389,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const deleteAccount = useCallback(async () => {
     // Block account deletion if Ultra Strict Mode is enabled or timer is actively running
     if (typeof window !== 'undefined') {
-      const isUltra = localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
+      const isUltra = isStrictModeSupported() && localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
       const isTimerActive =
         localStorage.getItem('timer-is-active') === 'true' ||
         localStorage.getItem('studyio_timer_seconds') !== null;

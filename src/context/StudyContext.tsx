@@ -59,6 +59,11 @@ import { enqueueSyncEvent, subscribeSyncOutbox, flushSyncOutbox, registerAutoSyn
 import { calculateNonOverlappingSeconds } from '../lib/nonOverlappingTime';
 import { notify, initNotificationChannels, requestNotificationPermission as requestNotifyPermission } from '../lib/notifications';
 import { isNativeAndroid, TimerNotification } from '../lib/timerNotificationPlugin';
+import { isStrictModeSupported } from '../lib/strictModePlugin';
+import {
+  resolveLocalUltraStrictPreference,
+  resolveUltraStrictForSessionStart,
+} from '../lib/timerUltraLock';
 
 export const showPushNotification = async (title: string, options?: NotificationOptions) => {
   return notify('custom', {
@@ -613,7 +618,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const [isUltraStrict, setIsUltraStrictState] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       try {
-        return localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
+        if (!isStrictModeSupported()) {
+          localStorage.removeItem('studyio_ultra_strict_enabled');
+          localStorage.removeItem('studyio_strict_mode_enabled');
+          return false;
+        }
+        return resolveLocalUltraStrictPreference(
+          isStrictModeSupported(),
+          localStorage.getItem('studyio_ultra_strict_enabled')
+        );
       } catch {
         return false;
       }
@@ -627,7 +640,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsUltraStrictState(prev => {
       const next = typeof val === 'function' ? val(prev) : val;
       isUltraStrictRef.current = next;
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && isStrictModeSupported() && !isRemoteSessionRef.current) {
         try {
           localStorage.setItem('studyio_ultra_strict_enabled', next ? 'true' : 'false');
         } catch { }
@@ -1899,7 +1912,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const effectiveIsUltra = Boolean(
           extra?.isUltraStrict !== undefined
             ? extra.isUltraStrict
-            : (effectiveMode === 'countdown' && isUltraStrictRef.current)
+            : (isStrictModeSupported() && effectiveMode === 'countdown' && isUltraStrictRef.current)
         );
         const effectiveClientSessionId = extra?.client_session_id !== undefined ? extra.client_session_id : (clientSessionIdRef.current || null);
         const finalDeviceId = `${deviceId}${effectiveMode === 'countdown' ? '#countdown' : ''}${effectiveIsUltra ? '#ultra' : ''}${effectiveClientSessionId ? `#sess:${effectiveClientSessionId}` : ''}`;
@@ -2020,7 +2033,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const effectiveIsUltra = Boolean(
           extra?.isUltraStrict !== undefined
             ? extra.isUltraStrict
-            : (effectiveMode === 'countdown' && isUltraStrictRef.current)
+            : (isStrictModeSupported() && effectiveMode === 'countdown' && isUltraStrictRef.current)
         );
         const effectiveClientSessionId = extra?.client_session_id !== undefined ? extra.client_session_id : (clientSessionIdRef.current || null);
         const finalDeviceId = `${deviceId}${effectiveMode === 'countdown' ? '#countdown' : ''}${effectiveIsUltra ? '#ultra' : ''}${effectiveClientSessionId ? `#sess:${effectiveClientSessionId}` : ''}`;
@@ -2554,6 +2567,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         setElapsedSeconds(0);
         setIsStudying(false);
         setIsPaused(false);
+        const localUltraPref = isStrictModeSupported() && typeof window !== 'undefined'
+          ? localStorage.getItem('studyio_ultra_strict_enabled') === 'true'
+          : false;
+        setIsUltraStrictState(localUltraPref);
+        isUltraStrictRef.current = localUltraPref;
         clearPersistedTimer();
       }
       return;
@@ -2635,10 +2653,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setIsPaused(false);
       setIsRemoteSession(false);
       isRemoteSessionRef.current = false;
-      const localUltraPref = typeof window !== 'undefined'
+      const localUltraPref = isStrictModeSupported() && typeof window !== 'undefined'
         ? localStorage.getItem('studyio_ultra_strict_enabled') === 'true'
         : false;
-      setIsUltraStrict(localUltraPref);
+      setIsUltraStrictState(localUltraPref);
       isUltraStrictRef.current = localUltraPref;
       setPomodoroCompletedPhase(null);
       clearPersistedTimer();
@@ -2872,7 +2890,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     setTimerMode(remoteEffectiveMode);
-    setIsUltraStrict(remoteIsUltra);
+    // Update React/ref Ultra Strict state for live session mirroring without overwriting local device preference
+    setIsUltraStrictState(remoteIsUltra);
     isUltraStrictRef.current = remoteIsUltra;
 
     if (remoteEffectiveMode === 'countdown' || remoteIsUltra) {
@@ -3109,9 +3128,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (payload) {
           if (payload.mode) setTimerMode(payload.mode);
           const ultraFlag = payload.is_ultra ?? payload.is_ultra_strict;
-          if (ultraFlag !== undefined) {
+          if (isStrictModeSupported() && ultraFlag !== undefined) {
             setIsUltraStrict(ultraFlag);
             isUltraStrictRef.current = ultraFlag;
+          } else if (!isStrictModeSupported()) {
+            setIsUltraStrictState(false);
+            isUltraStrictRef.current = false;
           }
           if (payload.target_duration !== undefined) {
             setCountdownTarget(payload.target_duration);
@@ -3960,6 +3982,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsPaused(false);
     setIsRemoteSession(false);
     isRemoteSessionRef.current = false;
+    const isLocalUltraActive = resolveUltraStrictForSessionStart(
+      isStrictModeSupported(),
+      timerMode,
+      isUltraStrictRef.current
+    );
+    if (!isStrictModeSupported()) {
+      setIsUltraStrictState(false);
+      isUltraStrictRef.current = false;
+    }
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('timer-is-active', 'true');
@@ -3998,7 +4029,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       mode: timerMode,
       targetDuration: timerMode === 'countdown' ? countdownTargetRef.current : (timerMode === 'pomodoro' ? (pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration) : null),
       pomodoroPhase,
-      isUltraStrict: timerMode === 'countdown' ? isUltraStrictRef.current : false,
+      isUltraStrict: isLocalUltraActive,
       client_session_id: engineStart.sessionId,
     });
     return true;
@@ -4252,7 +4283,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       mode: effectiveMode,
       pomodoroPhase,
       targetDuration: resolvedTargetDuration,
-      isUltraStrict: effectiveMode === 'countdown' ? isUltraStrictRef.current : false,
+      isUltraStrict: (isStrictModeSupported() || isRemoteSessionRef.current) && effectiveMode === 'countdown' ? isUltraStrictRef.current : false,
       client_session_id: restoredSessionId,
     }).catch(() => { });
   }, [subjects, updateProfile, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration, syncActiveSessionToDb, rearmTimerInterval]);
@@ -4726,6 +4757,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       isPausedRef.current = false;
       setIsStudying(false);
       setIsPaused(false);
+      if (!isStrictModeSupported()) {
+        setIsUltraStrictState(false);
+        isUltraStrictRef.current = false;
+      }
       soundFx.pauseAmbient();
       setElapsedSeconds(0);
       setPomodoroCompletedPhase(null);
@@ -4755,6 +4790,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsPaused(false);
     setIsRemoteSession(false);
     isRemoteSessionRef.current = false;
+    if (!isStrictModeSupported()) {
+      setIsUltraStrictState(false);
+      isUltraStrictRef.current = false;
+    }
     soundFx.pauseAmbient();
     setElapsedSeconds(0);
     setPomodoroCompletedPhase(null);
@@ -4924,6 +4963,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsPaused(false);
     setIsRemoteSession(false);
     isRemoteSessionRef.current = false;
+    const isLocalUltraActive = resolveUltraStrictForSessionStart(
+      isStrictModeSupported(),
+      timerMode,
+      isUltraStrictRef.current
+    );
+    if (!isStrictModeSupported()) {
+      setIsUltraStrictState(false);
+      isUltraStrictRef.current = false;
+    }
     setPomodoroCompletedPhase(null);
     soundFx.playStartChime();
     updateProfile({ status: 'resting' });
@@ -4967,6 +5015,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isPausedRef.current = false;
     setIsStudying(false);
     setIsPaused(false);
+    if (!isStrictModeSupported()) {
+      setIsUltraStrictState(false);
+      isUltraStrictRef.current = false;
+    }
     soundFx.stopAmbient();
     setElapsedSeconds(0);
     setPomodoroCompletedPhase(null);
