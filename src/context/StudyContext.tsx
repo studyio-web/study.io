@@ -39,6 +39,7 @@ import {
   resolveSettlementRpRange,
 } from '../lib/ranks';
 import { getCachedUserState, getTodoStorageKey, isRealUserAccount, saveCachedUserState } from '../lib/userCache';
+import { queryUserStudySessionsDetailed } from '../lib/studySessionQuery';
 import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
 import { TimerSessionEngine } from '../lib/timerEngine';
 import {
@@ -3407,12 +3408,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       try {
         const uid = user.id;
         let latestSubjects = Array.isArray(subjects) ? subjects : [];
-        // Fetch Subjects
-        const { data: dbSubjects, error: subError } = await supabase
-          .from('subjects')
-          .select('*')
-          .eq('user_id', uid)
-          .order('created_at', { ascending: true });
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid);
+
+        // Fetch Subjects, Study Sessions, and Todos in parallel (saves 2 sequential DB hops on startup)
+        const [subjectsRes, sessionsRes, todosRes] = await Promise.all([
+          supabase
+            .from('subjects')
+            .select('*')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: true }),
+          isUuid
+            ? queryUserStudySessionsDetailed(supabase, uid)
+            : Promise.resolve({ data: null, error: null }),
+          supabase
+            .from('todos')
+            .select('*, subjects(name, color)')
+            .eq('user_id', uid)
+            .order('created_at', { ascending: true }),
+        ]);
+
+        const { data: dbSubjects, error: subError } = subjectsRes;
 
         // Retrieve existing local cached subjects
         let localCached: Subject[] = [];
@@ -3441,8 +3456,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           const merged = deduplicateSubjects([...mappedSubjects, ...localCached]);
           saveSubjects(merged);
           latestSubjects = merged;
-
-          const activeSubs = merged.filter(s => !s.is_archived);
 
           // Fix: Sync any local cached subjects that are missing in Supabase
           const missingSubjects = localCached.filter(l => !mappedSubjects.some(m => m.id === l.id || m.name === l.name));
@@ -3510,37 +3523,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Fetch Study Sessions with authenticated user
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        const activeUserId = authUser?.id || user.id;
-
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activeUserId);
+        // Process parallel Study Sessions fetch
         if (isUuid) {
-          let { data: dbSessions, error: sessError } = await supabase
-            .from('study_sessions')
-            .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id, subjects(name, color)')
-            .eq('user_id', activeUserId)
-            .order('started_at', { ascending: false });
-
-          if (sessError?.code === '42703') {
-            const fb = await supabase
-              .from('study_sessions')
-              .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, subjects(name, color)')
-              .eq('user_id', activeUserId)
-              .order('started_at', { ascending: false });
-            if (fb.error) {
-              const fb2 = await supabase
-                .from('study_sessions')
-                .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
-                .eq('user_id', activeUserId)
-                .order('started_at', { ascending: false });
-              dbSessions = fb2.data as any;
-              sessError = fb2.error;
-            } else {
-              dbSessions = fb.data as any;
-              sessError = fb.error;
-            }
-          }
+          const activeUserId = uid;
+          const dbSessions = sessionsRes.data;
+          const sessError = sessionsRes.error;
 
           if (sessError) {
             console.error("Failed to fetch initial study sessions:", sessError);
@@ -3622,12 +3609,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Fetch Todos
-        const { data: dbTodos } = await supabase
-          .from('todos')
-          .select('*, subjects(name, color)')
-          .eq('user_id', user.id)
-          .order('created_at', { ascending: true });
+        // Process parallel Todos result
+        const dbTodos = todosRes.data;
 
         if (dbTodos) {
           const mappedTodos: TodoItem[] = dbTodos.map(t => ({
@@ -3730,8 +3713,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setIsLoadingSessions(true);
       await syncPendingSessions();
 
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      const activeUserId = authUser?.id || targetUserId;
+      const activeUserId = targetUserId;
       if (!activeUserId) return;
 
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activeUserId);
@@ -3753,31 +3735,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      let { data: dbSessions, error } = await supabase
-        .from('study_sessions')
-        .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id, subjects(name, color)')
-        .eq('user_id', activeUserId)
-        .order('started_at', { ascending: false });
-
-      if (error?.code === '42703') {
-        const fb = await supabase
-          .from('study_sessions')
-          .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, subjects(name, color)')
-          .eq('user_id', activeUserId)
-          .order('started_at', { ascending: false });
-        if (fb.error) {
-          const fb2 = await supabase
-            .from('study_sessions')
-            .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
-            .eq('user_id', activeUserId)
-            .order('started_at', { ascending: false });
-          dbSessions = fb2.data as any;
-          error = fb2.error;
-        } else {
-          dbSessions = fb.data as any;
-          error = fb.error;
-        }
-      }
+      const { data: dbSessions, error } = await queryUserStudySessionsDetailed(supabase, activeUserId);
 
       if (!error && dbSessions) {
         let subjectsToUse = Array.isArray(subjects) ? subjects : [];

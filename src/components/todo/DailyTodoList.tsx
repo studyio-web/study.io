@@ -257,24 +257,30 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     window.addEventListener('studypulse_todos_updated', syncFromLocal);
     window.addEventListener('studyio:account-cleared', handleAccountCleared);
 
-    // 2. Fetch remote todos from Supabase with active session verification
-    const fetchRemoteTodos = async () => {
+    // 2. Fetch remote todos from Supabase once per active session
+    let lastRemoteFetchAt = 0;
+    const fetchRemoteTodos = async (force = false) => {
       if (!isRealUserAccount(scopedUid)) return;
       if (inFlightOpsRef.current > 0) return;
+      const now = Date.now();
+      if (!force && now - lastRemoteFetchAt < 2500) return;
+      lastRemoteFetchAt = now;
 
       const supabase = getSupabase();
       if (!supabase) return;
 
       try {
-        const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
-        if (!isCurrentEffect || userError || !authUser || authUser.id !== scopedUid) {
+        // Use local session token rather than firing a remote auth.getUser() roundtrip on startup
+        const { data: { session } } = await supabase.auth.getSession();
+        const sessionUid = session?.user?.id;
+        if (!isCurrentEffect || !sessionUid || sessionUid !== scopedUid) {
           return;
         }
 
         const { data, error } = await supabase
           .from('todos')
           .select('*')
-          .eq('user_id', authUser.id)
+          .eq('user_id', sessionUid)
           .order('created_at', { ascending: true });
 
         if (error) {
@@ -283,23 +289,23 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
         }
 
         // Avoid overwriting if user switched or a mutation started while in-flight
-        if (!isCurrentEffect || activeUserIdRef.current !== authUser.id || inFlightOpsRef.current > 0) {
+        if (!isCurrentEffect || activeUserIdRef.current !== sessionUid || inFlightOpsRef.current > 0) {
           return;
         }
 
         if (data) {
-          const remoteTodos = data.map((row) => ({ ...normalizeTodo(row), user_id: authUser.id }));
+          const remoteTodos = data.map((row) => ({ ...normalizeTodo(row), user_id: sessionUid }));
           setTodos((prev) => {
             const pendingLocal = prev.filter(
               (t) =>
-                (!t.user_id || t.user_id === authUser.id) &&
+                (!t.user_id || t.user_id === sessionUid) &&
                 (t.id.startsWith('temp-') || t.id.startsWith('local-'))
             );
             const dedupedPending = pendingLocal.filter(
               (p) => !remoteTodos.some((r) => r.id === p.id || (r.task === p.task && r.created_at === p.created_at))
             );
             const merged = [...remoteTodos, ...dedupedPending];
-            saveLocal(merged, authUser.id);
+            saveLocal(merged, sessionUid);
             return merged;
           });
         }
@@ -319,7 +325,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
           setTodos([]);
           return;
         }
-        if (session.user.id === scopedUid) {
+        if (event !== 'INITIAL_SESSION' && session.user.id === scopedUid) {
           fetchRemoteTodos();
         }
       });

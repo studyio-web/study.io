@@ -110,6 +110,8 @@ const INITIAL_STREAK: GoalStreakState = {
 
 const TimetableContext = createContext<TimetableContextType | undefined>(undefined);
 
+let timetableTablesMissing = false;
+
 export function TimetableProvider({ children }: { children: ReactNode }) {
   const { user, isAuthenticated } = useAuth();
   const {
@@ -180,7 +182,7 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
 
   // 2. Fetch from Supabase when user is authenticated
   useEffect(() => {
-    if (!isAuthenticated || !user?.id || user.id.startsWith('user-scholar-')) return;
+    if (timetableTablesMissing || !isAuthenticated || !user?.id || user.id.startsWith('user-scholar-')) return;
     const supabase = getSupabase();
     if (!supabase) return;
 
@@ -188,14 +190,28 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
 
     async function fetchFromSupabase() {
       const client = getSupabase();
-      if (!client) return;
+      if (!client || timetableTablesMissing) return;
 
       try {
-        // Fetch schedules
-        const { data: scheduleData, error: scheduleError } = await client
-          .from('timetable_schedules')
-          .select('*')
-          .eq('user_id', user.id);
+        const [{ data: scheduleData, error: scheduleError }, { data: streakData, error: streakError }] =
+          await Promise.all([
+            client.from('timetable_schedules').select('*').eq('user_id', user.id),
+            client.from('timetable_streaks').select('*').eq('user_id', user.id).maybeSingle(),
+          ]);
+
+        const isMissingRelation = (err: any) => {
+          const msg = String(err?.message || '').toLowerCase();
+          return (
+            err?.code === 'PGRST205' ||
+            err?.code === '42P01' ||
+            msg.includes('could not find the table') ||
+            msg.includes('does not exist')
+          );
+        };
+
+        if (isMissingRelation(scheduleError) && isMissingRelation(streakError)) {
+          timetableTablesMissing = true;
+        }
 
         if (!scheduleError && scheduleData && scheduleData.length > 0 && !isCancelled) {
           const cleanData = scheduleData.filter(row => !isStarterItem(row));
@@ -213,13 +229,6 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
             localStorage.setItem(`studypulse_timetable_v2_items_${user.id}`, JSON.stringify(mapped));
           } catch {}
         }
-
-        // Fetch streaks
-        const { data: streakData, error: streakError } = await client
-          .from('timetable_streaks')
-          .select('*')
-          .eq('user_id', user.id)
-          .maybeSingle();
 
         if (!streakError && streakData && !isCancelled) {
           const loadedStreak: GoalStreakState = {

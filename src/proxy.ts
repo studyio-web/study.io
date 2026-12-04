@@ -73,7 +73,24 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/mobile-restricted', request.url));
   }
 
-  // 4. Normal web / native app auth session flow
+  // 4. Protected route SSR gate (skip blocking remote auth lookup on / and /login)
+  const needsServerAuthCheck =
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/premium') ||
+    pathname.startsWith('/recap');
+
+  if (!needsServerAuthCheck) {
+    return NextResponse.next();
+  }
+
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+
+  if (!hasSupabaseCookie) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -108,14 +125,12 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // Refresh auth token
+  // Refresh auth token for protected SSR/client routes
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // If unauthenticated user tries to directly access /dashboard, /premium, or /recap, redirect to /login
-  // Never redirect while on /auth/callback, /login, or /
-  if (!user && (pathname.startsWith('/dashboard') || pathname.startsWith('/premium') || pathname.startsWith('/recap'))) {
+  if (!user) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

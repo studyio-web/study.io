@@ -273,6 +273,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           {/* Brand Logo & Name */}
           <Link
             href="/"
+            prefetch={false}
             className="flex items-center gap-2.5 group cursor-pointer"
             aria-label="study.io home"
           >
@@ -366,7 +367,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               src="/landing-shots/hero-timer.webp"
               alt="study.io focus timer app interface running on Android"
               glowColor="rgba(245, 158, 11, 0.22)"
-              priority
             />
 
             {/* Overlapping Floating Rank Card */}
@@ -378,7 +378,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
                   width={48}
                   height={48}
                   unoptimized
-                  priority
+                  loading="lazy"
                   className="w-12 h-12 object-contain select-none pointer-events-none"
                 />
               </div>
@@ -839,11 +839,11 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
           <p className="mt-4 text-xs text-zinc-400">
             By continuing, you agree to our{' '}
-            <Link href="/privacy" className="underline hover:text-white transition-colors">
+            <Link href="/privacy" prefetch={false} className="underline hover:text-white transition-colors">
               Privacy Policy
             </Link>{' '}
             and{' '}
-            <Link href="/privacy" className="underline hover:text-white transition-colors">
+            <Link href="/privacy" prefetch={false} className="underline hover:text-white transition-colors">
               Terms of Service
             </Link>
             .
@@ -858,10 +858,10 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </div>
 
           <div className="flex items-center gap-6">
-            <Link href="/privacy" className="hover:text-white transition-colors">
+            <Link href="/privacy" prefetch={false} className="hover:text-white transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/privacy" className="hover:text-white transition-colors">
+            <Link href="/privacy" prefetch={false} className="hover:text-white transition-colors">
               Terms of Service
             </Link>
             <a

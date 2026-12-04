@@ -12,7 +12,7 @@ import React, {
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { PremiumModal } from '../components/premium/PremiumModal';
-import { getCachedUserState, saveCachedUserState } from '../lib/userCache';
+import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '../lib/userCache';
 import { clearFlairCache } from '../lib/flair';
 
 export interface PremiumContextType {
@@ -53,13 +53,25 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [user?.id]);
 
-  // Single error logging guard
+  // Single error logging & in-flight deduplication guards
   const hasLoggedErrorRef = useRef(false);
+  const inFlightEntitlementRef = useRef<Promise<void> | null>(null);
+  const lastEntitlementFetchRef = useRef<number>(0);
 
-  const fetchEntitlements = useCallback(async (isInitial = false) => {
+  const fetchEntitlements = useCallback(async (isInitial = false, force = false) => {
     const supabase = getSupabase();
     if (!supabase) {
       setLoading(false);
+      return;
+    }
+
+    if (inFlightEntitlementRef.current) {
+      return inFlightEntitlementRef.current;
+    }
+
+    const now = Date.now();
+    if (!force && now - lastEntitlementFetchRef.current < 4000) {
+      if (isInitial) setLoading(false);
       return;
     }
 
@@ -67,8 +79,25 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
       setLoading(true);
     }
 
-    try {
-      const { data, error } = await supabase.rpc('get_my_entitlements');
+    const runFetch = (async () => {
+      try {
+        // Avoid calling authenticated RPC when there is no active session
+        if (!isRealUserAccount(user?.id)) {
+          const { data: sessData } = await supabase.auth.getSession();
+          if (!sessData?.session?.user) {
+            setRawIsPremium(false);
+            setPremiumUntilDate(null);
+            setPlan(null);
+            setStatus('none');
+            setCancelAtCycleEnd(false);
+            setLoading(false);
+            lastEntitlementFetchRef.current = Date.now();
+            return;
+          }
+        }
+
+        lastEntitlementFetchRef.current = Date.now();
+        const { data, error } = await supabase.rpc('get_my_entitlements');
       console.log('[usePremium] Raw RPC response:', { data, error });
 
       if (error) {
@@ -132,11 +161,21 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         console.warn('[usePremium] Exception fetching entitlements:', err);
         hasLoggedErrorRef.current = true;
       }
+      } finally {
+        // loading must always become false, even when the call fails
+        setLoading(false);
+      }
+    })();
+
+    inFlightEntitlementRef.current = runFetch;
+    try {
+      await runFetch;
     } finally {
-      // loading must always become false, even when the call fails
-      setLoading(false);
+      if (inFlightEntitlementRef.current === runFetch) {
+        inFlightEntitlementRef.current = null;
+      }
     }
-  }, []);
+  }, [user?.id]);
 
   // Initial fetch on mount & auth state subscription
   useEffect(() => {
@@ -152,12 +191,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
       console.log('[usePremium] onAuthStateChange event:', event);
-      if (
-        event === 'SIGNED_IN' ||
-        event === 'INITIAL_SESSION' ||
-        event === 'TOKEN_REFRESHED' ||
-        event === 'USER_UPDATED'
-      ) {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        fetchEntitlements(false);
+      } else if (event === 'INITIAL_SESSION') {
         fetchEntitlements(false);
       } else if (event === 'SIGNED_OUT') {
         setRawIsPremium(false);
@@ -253,7 +289,7 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   const isPremium = rawIsPremium && !isPastExpiry;
 
   const refresh = useCallback(async () => {
-    await fetchEntitlements(false);
+    await fetchEntitlements(false, true);
   }, [fetchEntitlements]);
 
   const setImmediatePremium = useCallback((newPlan: string, untilDateIso: string) => {
@@ -286,7 +322,7 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   return (
     <PremiumContext.Provider value={value}>
       {children}
-      <PremiumModal isOpen={isModalOpen} onClose={closePremiumModal} />
+      {isModalOpen && <PremiumModal isOpen={isModalOpen} onClose={closePremiumModal} />}
     </PremiumContext.Provider>
   );
 }

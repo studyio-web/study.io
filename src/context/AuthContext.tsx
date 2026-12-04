@@ -14,6 +14,7 @@ import { getLevelFromLifetimeXP, getScholarTitle } from '../lib/gamification';
 import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar } from '../lib/avatars';
 import { getCachedUserState, saveCachedUserState, clearCachedUserState, clearDeviceAccountCache, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
 import { resolveScholarName, resolveScholarHandle, isRawOAuthName, hasInstitutionalCode } from '../lib/scholarIdentity';
+import { queryStudySessionsWithCreditedFallback } from '../lib/studySessionQuery';
 
 export type StoredAccount = {
   id: string;
@@ -103,6 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [isSigningOut, setIsSigningOut] = useState<boolean>(false);
   const isSigningOutRef = useRef<boolean>(false);
+  const lastProfileFetchTimeRef = useRef<number>(0);
+  const syncProfileInFlightRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   // Helper to persist to localStorage & unified user cache (ONLY for real authenticated accounts)
   const saveUser = useCallback((newUser: UserProfile) => {
@@ -122,10 +125,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Fetch or create profile row in Supabase
+  // Fetch or create profile row in Supabase (coalesced + parallelized for fast startup)
   const syncSupabaseProfile = useCallback(async (supabase: ReturnType<typeof getSupabase>, authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }) => {
     if (!supabase || !authUser?.id) return;
 
+    if (syncProfileInFlightRef.current && syncProfileInFlightRef.current.userId === authUser.id) {
+      return syncProfileInFlightRef.current.promise;
+    }
+
+    lastProfileFetchTimeRef.current = Date.now();
+
+    const runSync = (async () => {
     // Immediately extract user_metadata for stable, zero-flicker UI
     const rawMetaName = (authUser.user_metadata?.full_name as string) || (authUser.user_metadata?.name as string) || (authUser.user_metadata?.display_name as string) || (authUser.email ? authUser.email.split('@')[0] : '');
     const cleanMetaName = rawMetaName.includes('(') ? rawMetaName.split(' (')[0].trim() : rawMetaName;
@@ -191,11 +201,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     try {
-      const { data: existingProfile, error: profileErr } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authUser.id)
-        .maybeSingle();
+      const [profileRes, sessionsRes] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authUser.id)
+          .maybeSingle(),
+        queryStudySessionsWithCreditedFallback(
+          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', authUser.id),
+          'id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode',
+          'id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode'
+        ),
+      ]);
+
+      const { data: existingProfile, error: profileErr } = profileRes;
 
       // Do not clobber or recreate profile if query failed transiently on mobile network
       if (profileErr) {
@@ -258,21 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       // Compute total accumulated study minutes across all rows in study_sessions for the current user
-      let { data: dbSessions, error: sessErr } = await supabase
-        .from('study_sessions')
-        .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode')
-        .eq('user_id', authUser.id);
-
-      if (sessErr && (sessErr.code === '42703' || sessErr.message?.toLowerCase().includes('credited_seconds'))) {
-        const fallback = await supabase
-          .from('study_sessions')
-          .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
-          .eq('user_id', authUser.id);
-        dbSessions = fallback.data ? fallback.data.map((r: any) => ({
-          ...r,
-          credited_seconds: r.duration_seconds,
-        })) : null;
-      }
+      let dbSessions = sessionsRes.data;
 
       const currentMonthStudySeconds = getCurrentMonthFocusSeconds(dbSessions || []);
       const totalStudySeconds = dbSessions
@@ -478,6 +483,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // fallback
     }
+    })();
+
+    syncProfileInFlightRef.current = { userId: authUser.id, promise: runSync };
+    try {
+      await runSync;
+    } finally {
+      if (syncProfileInFlightRef.current?.promise === runSync) {
+        syncProfileInFlightRef.current = null;
+      }
+    }
   }, []);
 
   // Deep-link listener for Capacitor return trip (both warm resume and cold launch URL):
@@ -599,8 +614,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [syncSupabaseProfile]);
 
-  const lastProfileFetchTimeRef = useRef<number>(0);
-
   const refetchUserProfile = useCallback(async (force = false) => {
     const supabase = getSupabase();
     if (!supabase || !user?.id || user.id.startsWith('user-scholar') || user.id.startsWith('guest')) return;
@@ -612,29 +625,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastProfileFetchTimeRef.current = now;
 
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
+      const [profileRes, sessionsRes] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle(),
+        queryStudySessionsWithCreditedFallback(
+          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', user.id),
+          'id, user_id, credited_seconds, duration_seconds, started_at',
+          'id, user_id, duration_seconds, started_at'
+        ),
+      ]);
+
+      const { data, error } = profileRes;
 
       if (data && !error) {
         const currentMonthStr = new Date().toISOString().substring(0, 7);
-        let { data: dbSessions, error: dbSessErr } = await supabase
-          .from('study_sessions')
-          .select('id, user_id, credited_seconds, duration_seconds, started_at')
-          .eq('user_id', user.id);
-
-        if (dbSessErr && (dbSessErr.code === '42703' || dbSessErr.message?.toLowerCase().includes('credited_seconds'))) {
-          const fallback = await supabase
-            .from('study_sessions')
-            .select('id, user_id, duration_seconds, started_at')
-            .eq('user_id', user.id);
-          dbSessions = fallback.data ? fallback.data.map((r: any) => ({
-            ...r,
-            credited_seconds: r.duration_seconds,
-          })) : null;
-        }
+        const dbSessions = sessionsRes.data;
 
         const userReset = resolveUserSeasonReset(data, dbSessions || []);
         const resolvedCarryover = Math.max(Number(data.season_base_rp || 0), userReset.startingRP);
@@ -810,7 +818,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.id || user.id.startsWith('user-scholar') || user.id.startsWith('guest')) return;
 
-    refetchUserProfile(true);
+    refetchUserProfile(false);
 
     const handleResume = () => {
       refetchUserProfile(false);
@@ -912,12 +920,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Check current active session in Supabase
     const hasCachedAuth = hasValidCachedSession();
 
-    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
+    supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!isSubscribed) return;
       if (session?.user) {
         setIsAuthenticated(true);
         try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
-        await syncSupabaseProfile(supabase, session.user);
+        // Release loading state immediately; syncSupabaseProfile runs in parallel in background
+        setIsLoading(false);
+        void syncSupabaseProfile(supabase, session.user);
       } else {
         const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         const hasOAuthParams =
@@ -983,10 +993,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           localStorage.setItem('studypulse_is_authenticated', 'true');
           localStorage.removeItem('study_io_selected_subject_guest');
           localStorage.removeItem('studypulse_selected_subject_id');
-          (window as any).AndroidFullscreenBridge?.flushCookies?.();
+          if (event === 'SIGNED_IN') {
+            (window as any).AndroidFullscreenBridge?.flushCookies?.();
+          }
         } catch {}
-        await syncSupabaseProfile(supabase, session.user);
-        if (typeof window !== 'undefined') {
+        setIsLoading(false);
+        void syncSupabaseProfile(supabase, session.user);
+        if (typeof window !== 'undefined' && event !== 'INITIAL_SESSION') {
           window.dispatchEvent(new CustomEvent('studypulse:auth-changed', { detail: { session } }));
         }
       } else if (event === 'SIGNED_OUT') {
@@ -1002,17 +1015,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const stillHasCachedSession = hasValidCachedSession();
         if (isOffline || stillHasCachedSession) {
           console.log('[Auth] Preserving session on non-signout auth event:', event);
-          try {
-            const { data: verifyData } = await supabase.auth.getSession();
-            if (verifyData?.session?.user && isSubscribed) {
-              setIsAuthenticated(true);
-              await syncSupabaseProfile(supabase, verifyData.session.user);
-              return;
-            }
-          } catch {}
-          if (stillHasCachedSession) {
-            return;
-          }
+          setIsLoading(false);
+          return;
         }
         setIsAuthenticated(false);
         setUser(INITIAL_USER);

@@ -160,13 +160,6 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          rel="preload"
-          as="image"
-          href="/landing-shots/hero-timer.webp"
-          type="image/webp"
-          fetchPriority="high"
-        />
-        <link
           href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
           rel="stylesheet"
           media="print"

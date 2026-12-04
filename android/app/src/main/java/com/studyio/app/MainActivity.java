@@ -36,9 +36,12 @@ import com.getcapacitor.BridgeWebViewClient;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "StudyAlarm";
+    private static final ExecutorService cookieFlushExecutor = Executors.newSingleThreadExecutor();
     public static volatile boolean isAppInForeground = false;
     public static volatile long lastForegroundTime = 0L;
 
@@ -90,6 +93,14 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void flushCookiesAsync() {
+        cookieFlushExecutor.execute(() -> {
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Exception ignored) {}
+        });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         isAppInForeground = true;
@@ -97,7 +108,7 @@ public class MainActivity extends BridgeActivity {
         appLaunchTime = System.currentTimeMillis();
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         splashScreen.setKeepOnScreenCondition(() -> {
-            return !isWebLoaded && (System.currentTimeMillis() - appLaunchTime < 2500);
+            return !isWebLoaded && (System.currentTimeMillis() - appLaunchTime < 900);
         });
 
         registerPlugin(TimerNotificationPlugin.class);
@@ -311,9 +322,7 @@ public class MainActivity extends BridgeActivity {
                         hasRetriedFromCache = false;
                         isShowingOfflineFallback = false;
                     }
-                    try {
-                        CookieManager.getInstance().flush();
-                    } catch (Exception ignored) {}
+                    flushCookiesAsync();
                 }
 
                 @Override
@@ -407,9 +416,7 @@ public class MainActivity extends BridgeActivity {
 
                 @JavascriptInterface
                 public void flushCookies() {
-                    try {
-                        CookieManager.getInstance().flush();
-                    } catch (Exception ignored) {}
+                    flushCookiesAsync();
                 }
 
                 @JavascriptInterface
@@ -582,18 +589,14 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         isAppInForeground = false;
-        try {
-            CookieManager.getInstance().flush();
-        } catch (Exception ignored) {}
+        flushCookiesAsync();
     }
 
     @Override
     public void onStop() {
         super.onStop();
         isAppInForeground = false;
-        try {
-            CookieManager.getInstance().flush();
-        } catch (Exception ignored) {}
+        flushCookiesAsync();
     }
 
     @Override

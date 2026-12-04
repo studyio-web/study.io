@@ -10,6 +10,7 @@ import {
   resolveAccountSeasonCarryover,
 } from '@/lib/ranks';
 import { LeaderboardEntry } from '@/types';
+import { queryStudySessionsWithCreditedFallback } from '@/lib/studySessionQuery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,16 +35,50 @@ function getWeekStartUTC(d: Date): number {
  * and sorting order. The Tier and Season RP remain strictly invariant.
  */
 async function querySessionsSafely(
-  supabase: any,
   builderFn: (cols: string) => any
 ): Promise<{ data: any[] | null; error: any }> {
-  let { data, error } = await builderFn('user_id, credited_seconds, duration_seconds');
-  if (error && (error.code === '42703' || error.message?.toLowerCase().includes('credited_seconds'))) {
-    const fallback = await builderFn('user_id, duration_seconds');
-    data = fallback.data;
-    error = fallback.error;
+  return queryStudySessionsWithCreditedFallback(
+    builderFn,
+    'user_id, credited_seconds, duration_seconds',
+    'user_id, duration_seconds'
+  );
+}
+
+async function resolveCurrentUserId(
+  req: NextRequest,
+  supabase: any,
+  paramUserId: string | null
+): Promise<string | null> {
+  if (paramUserId && paramUserId.length > 5 && !paramUserId.startsWith('user-scholar') && paramUserId !== 'guest') {
+    return paramUserId;
   }
-  return { data, error };
+
+  const hasAuthCookie = req.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+
+  if (hasAuthCookie) {
+    try {
+      const {
+        data: { user: cookieUser },
+      } = await supabase.auth.getUser();
+      if (cookieUser?.id) return cookieUser.id;
+    } catch {}
+  }
+
+  const authHeader = req.headers.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    try {
+      const admin = getSupabaseAdmin();
+      const { data: tokenData } = await admin.auth.getUser(token);
+      if (tokenData?.user?.id) {
+        return tokenData.user.id;
+      }
+    } catch {}
+  }
+
+  return paramUserId && paramUserId.length > 5 ? paramUserId : null;
 }
 
 export async function GET(req: NextRequest) {
@@ -53,41 +88,11 @@ export async function GET(req: NextRequest) {
     const timeframe = ['today', 'week', 'month', 'all'].includes(timeframeParam)
       ? timeframeParam
       : 'month';
+    const paramUserId = searchParams.get('userId');
 
     const supabase = await createClient();
 
-    // 1. Identify authenticated user
-    let currentUserId: string | null = null;
-    const {
-      data: { user: cookieUser },
-    } = await supabase.auth.getUser();
-
-    if (cookieUser?.id) {
-      currentUserId = cookieUser.id;
-    } else {
-      const authHeader = req.headers.get('authorization');
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7).trim();
-        try {
-          const admin = getSupabaseAdmin();
-          const { data: tokenData } = await admin.auth.getUser(token);
-          if (tokenData?.user?.id) {
-            currentUserId = tokenData.user.id;
-          }
-        } catch {
-          // Token fallback ignored
-        }
-      }
-    }
-
-    if (!currentUserId) {
-      const paramUserId = searchParams.get('userId');
-      if (paramUserId && paramUserId.length > 5) {
-        currentUserId = paramUserId;
-      }
-    }
-
-    // 2. Compute strictly UTC date windows
+    // Compute strictly UTC date windows
     const now = new Date();
     const currentMonthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0);
     const currentMonthEndMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0) - 1;
@@ -107,10 +112,39 @@ export async function GET(req: NextRequest) {
     const currentMonthEndISO = new Date(currentMonthEndMs).toISOString();
     const timeframeStartISO = timeframeStartMs > 0 ? new Date(timeframeStartMs).toISOString() : null;
 
-    // 3. Fetch profiles
-    const { data: profiles, error: profileErr } = await supabase
-      .from('profiles')
-      .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge, created_at');
+    // Fetch auth userId, profiles, month sessions, and timeframe sessions in parallel
+    const timeframeQueryPromise =
+      timeframe === 'month'
+        ? Promise.resolve({ data: null as any[] | null, error: null })
+        : timeframe === 'all'
+        ? querySessionsSafely((cols) => supabase.from('study_sessions').select(cols))
+        : querySessionsSafely((cols) => {
+            let q = supabase.from('study_sessions').select(cols);
+            if (timeframeStartISO) {
+              q = q.gte('started_at', timeframeStartISO);
+            }
+            return q;
+          });
+
+    const [
+      currentUserId,
+      { data: profiles, error: profileErr },
+      { data: monthSessions, error: monthErr },
+      timeframeResult,
+    ] = await Promise.all([
+      resolveCurrentUserId(req, supabase, paramUserId),
+      supabase
+        .from('profiles')
+        .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge, created_at'),
+      querySessionsSafely((cols) =>
+        supabase
+          .from('study_sessions')
+          .select(cols)
+          .gte('started_at', currentMonthStartISO)
+          .lte('started_at', currentMonthEndISO)
+      ),
+      timeframeQueryPromise,
+    ]);
 
     if (profileErr) {
       console.error('[API Leaderboard] Profiles query error:', profileErr);
@@ -121,15 +155,6 @@ export async function GET(req: NextRequest) {
     const thisMonthSecondsByUser: Record<string, number> = {};
     const timeframeSecondsByUser: Record<string, number> = {};
 
-    // 4. Query current month sessions for all users to compute current season RP (using credited_seconds with backward compatibility)
-    const { data: monthSessions, error: monthErr } = await querySessionsSafely(supabase, (cols) =>
-      supabase
-        .from('study_sessions')
-        .select(cols)
-        .gte('started_at', currentMonthStartISO)
-        .lte('started_at', currentMonthEndISO)
-    );
-
     if (!monthErr && Array.isArray(monthSessions)) {
       for (const s of monthSessions) {
         if (!s?.user_id) continue;
@@ -138,40 +163,13 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 5. Query timeframe sessions if timeframe differs from month
     if (timeframe === 'month') {
-      // Month sessions are identical to timeframe sessions
       Object.assign(timeframeSecondsByUser, thisMonthSecondsByUser);
-    } else if (timeframe === 'all') {
-      const { data: allSessions, error: allErr } = await querySessionsSafely(supabase, (cols) =>
-        supabase
-          .from('study_sessions')
-          .select(cols)
-      );
-
-      if (!allErr && Array.isArray(allSessions)) {
-        for (const s of allSessions) {
-          if (!s?.user_id) continue;
-          const dur = Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
-          timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
-        }
-      }
-    } else {
-      // 'today' or 'week'
-      const { data: tfSessions, error: tfErr } = await querySessionsSafely(supabase, (cols) => {
-        let q = supabase.from('study_sessions').select(cols);
-        if (timeframeStartISO) {
-          q = q.gte('started_at', timeframeStartISO);
-        }
-        return q;
-      });
-
-      if (!tfErr && Array.isArray(tfSessions)) {
-        for (const s of tfSessions) {
-          if (!s?.user_id) continue;
-          const dur = Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
-          timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
-        }
+    } else if (!timeframeResult.error && Array.isArray(timeframeResult.data)) {
+      for (const s of timeframeResult.data) {
+        if (!s?.user_id) continue;
+        const dur = Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
+        timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
       }
     }
 

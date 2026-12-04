@@ -16,6 +16,10 @@ export function NativeFeelBridge() {
   useEffect(() => {
     let cleanup: (() => void) | undefined;
 
+    try {
+      (window as any).AndroidFullscreenBridge?.onPageLoaded?.();
+    } catch {}
+
     initNativeAndroidBridge(currentTheme.themeColor).then((unsub) => {
       cleanup = unsub;
     });

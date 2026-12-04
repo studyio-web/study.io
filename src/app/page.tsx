@@ -10,9 +10,21 @@ import { ErrorBoundary } from '../components/common/ErrorBoundary';
 import { Logo } from '../components/Logo';
 import { hasValidCachedSession } from '../lib/userCache';
 
+const loadStudyDashboard = () =>
+  import('../components/dashboard/StudyDashboard').then((mod) => mod.StudyDashboard);
+
+// Start fetching the dashboard chunk right away in native/cached launches to avoid a post-mount waterfall
+if (
+  typeof window !== 'undefined' &&
+  (hasValidCachedSession() ||
+    (typeof navigator !== 'undefined' && /StudyIoNativeApp/i.test(navigator.userAgent)))
+) {
+  void loadStudyDashboard();
+}
+
 // Lazy-load the heavy authenticated dashboard so logged-out landing visitors download minimal JS
 const StudyDashboard = dynamic(
-  () => import('../components/dashboard/StudyDashboard').then((mod) => mod.StudyDashboard),
+  loadStudyDashboard,
   {
     ssr: false,
     loading: () => (

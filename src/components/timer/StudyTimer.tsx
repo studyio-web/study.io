@@ -2833,20 +2833,20 @@ export function StudyTimer() {
         </div>
 
         {/* 5. Sleek Row of Auxiliary Control Buttons */}
-        <div className="flex items-center justify-center gap-2 mt-2 relative z-20 max-w-full px-2 flex-wrap">
+        <div className="flex flex-nowrap sm:flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-2 relative z-20 w-full max-w-full px-1 sm:px-2">
           {/* Atmosphere Button */}
-          <div className="relative">
+          <div className="relative shrink min-w-0">
             <button
               type="button"
               onClick={() => setIsAmbientMenuOpen(!isAmbientMenuOpen)}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap"
+              className="h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap max-w-full"
             >
               {isAmbientLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)] shrink-0" />
               ) : (
                 <Music className={`w-3.5 h-3.5 shrink-0 ${ambientSound !== 'none' ? 'text-[var(--accent,#E6C15A)]' : 'text-[var(--text-dim)]'}`} />
               )}
-              <span className="truncate max-w-[85px]">
+              <span className="truncate max-w-[74px] sm:max-w-[85px]">
                 {ambientSound === 'none' ? 'Atmosphere' : ambientLabel}
               </span>
               {ambientSound !== 'none' && !isAmbientLoading && (
@@ -2937,7 +2937,7 @@ export function StudyTimer() {
               enterFullscreenSafely();
               setIsFocusModeOpen(true);
             }}
-            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0"
+            className="h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0"
             title="Fullscreen Focus Mode"
           >
             <Maximize2 className="w-3.5 h-3.5 shrink-0" />
@@ -2973,7 +2973,7 @@ export function StudyTimer() {
                 triggerHaptic('light');
                 setIsStrictConfigOpen(true);
               }}
-              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-full border text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 ${isStrictMode
+              className={`h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 ${isStrictMode
                 ? 'border-white/20 bg-white/10 text-white font-medium shadow-xs'
                 : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
                 }`}

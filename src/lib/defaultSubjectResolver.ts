@@ -6,6 +6,8 @@ export const DEFAULT_SUBJECT_COLOR = '#5A6B6A';
 
 // In-memory cache mapping userId -> default subject UUID string
 const defaultSubjectCache = new Map<string, string>();
+const inFlightResolution = new Map<string, Promise<string>>();
+let defaultSubjectRpcUnsupported = false;
 
 /**
  * Resolves the default subject ID for the current user.
@@ -36,32 +38,49 @@ export async function resolveDefaultSubjectId(
     return existing.id;
   }
 
-  // 3. If real authenticated user, call the Supabase security-definer RPC
-  const isRealUser = Boolean(
-    userId && !userId.startsWith('user-scholar') && !userId.startsWith('guest')
-  );
-  const supabase = getSupabase();
-
-  if (supabase && isRealUser) {
-    try {
-      const { data, error } = await supabase.rpc('get_or_create_default_subject');
-      if (data && !error) {
-        const resolvedId = String(data);
-        defaultSubjectCache.set(uid, resolvedId);
-        return resolvedId;
-      }
-      if (error) {
-        console.warn('[defaultSubjectResolver] RPC returned notice/error:', error.message);
-      }
-    } catch (err) {
-      console.warn('[defaultSubjectResolver] Failed to invoke get_or_create_default_subject:', err);
-    }
+  // Coalesce concurrent lookups for the same user
+  if (inFlightResolution.has(uid)) {
+    return inFlightResolution.get(uid)!;
   }
 
-  // 4. Fallback ID for guest / local offline preview before migration is applied
-  const fallbackId = `sub-general-focus-${uid}`;
-  defaultSubjectCache.set(uid, fallbackId);
-  return fallbackId;
+  const run = (async () => {
+    // 3. If real authenticated user, call the Supabase security-definer RPC once unless already unsupported
+    const isRealUser = Boolean(
+      userId && !userId.startsWith('user-scholar') && !userId.startsWith('guest')
+    );
+    const supabase = getSupabase();
+
+    if (supabase && isRealUser && !defaultSubjectRpcUnsupported) {
+      try {
+        const { data, error } = await supabase.rpc('get_or_create_default_subject');
+        if (data && !error) {
+          const resolvedId = String(data);
+          defaultSubjectCache.set(uid, resolvedId);
+          return resolvedId;
+        }
+        if (error) {
+          if (error.code === 'PGRST202' || String(error.message || '').toLowerCase().includes('could not find')) {
+            defaultSubjectRpcUnsupported = true;
+          }
+          console.warn('[defaultSubjectResolver] RPC returned notice/error:', error.message);
+        }
+      } catch (err) {
+        console.warn('[defaultSubjectResolver] Failed to invoke get_or_create_default_subject:', err);
+      }
+    }
+
+    // 4. Fallback ID for guest / local offline preview before migration is applied
+    const fallbackId = `sub-general-focus-${uid}`;
+    defaultSubjectCache.set(uid, fallbackId);
+    return fallbackId;
+  })();
+
+  inFlightResolution.set(uid, run);
+  try {
+    return await run;
+  } finally {
+    inFlightResolution.delete(uid);
+  }
 }
 
 /**

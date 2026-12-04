@@ -23,8 +23,9 @@ import {
 import { getSupabase } from '@/lib/supabase';
 import { LeaderboardEntry } from '@/types';
 import { useDevRankPreview } from '@/lib/devRankPreview';
-import { getCachedUserState, saveCachedUserState } from '@/lib/userCache';
+import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '@/lib/userCache';
 import { getLevelFromLifetimeXP } from '@/lib/gamification';
+import { queryStudySessionsWithCreditedFallback } from '@/lib/studySessionQuery';
 import { db } from '@/lib/db';
 
 export interface UserRankState {
@@ -77,7 +78,7 @@ export function clearRankCache(userId?: string) {
 }
 
 export function RankProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { isStudying } = useStudy();
   const { previewRp, isPreviewActive } = useDevRankPreview();
 
@@ -313,28 +314,24 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
             const monthStartISO = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)).toISOString();
             const monthEndISO = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0) - 1).toISOString();
 
-            const { data: profiles } = await supabase
-              .from('profiles')
-              .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge');
-
-            let { data: monthSessions, error: sessErr } = await supabase
-              .from('study_sessions')
-              .select('user_id, credited_seconds, duration_seconds')
-              .gte('started_at', monthStartISO)
-              .lte('started_at', monthEndISO);
-
-            if (sessErr && (sessErr.code === '42703' || sessErr.message?.toLowerCase().includes('credited_seconds'))) {
-              const fallback = await supabase
-                .from('study_sessions')
-                .select('user_id, duration_seconds')
-                .gte('started_at', monthStartISO)
-                .lte('started_at', monthEndISO);
-              monthSessions = fallback.data ? fallback.data.map((r: any) => ({
-                ...r,
-                credited_seconds: r.duration_seconds,
-              })) : null;
-              sessErr = fallback.error;
-            }
+            const [
+              { data: profiles },
+              { data: monthSessions },
+            ] = await Promise.all([
+              supabase
+                .from('profiles')
+                .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge'),
+              queryStudySessionsWithCreditedFallback(
+                (cols) =>
+                  supabase
+                    .from('study_sessions')
+                    .select(cols)
+                    .gte('started_at', monthStartISO)
+                    .lte('started_at', monthEndISO),
+                'user_id, credited_seconds, duration_seconds',
+                'user_id, duration_seconds'
+              ),
+            ]);
 
             const monthSecsByUser: Record<string, number> = {};
             if (Array.isArray(monthSessions)) {
@@ -410,10 +407,25 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
 
   fetchRankDataRef.current = fetchRankData;
 
-  // Initial fetch and on timeframe change
+  // Defer leaderboard fetch slightly on cold startup when authenticated so critical Timer/Auth chunks settle first;
+  // skip fetching entirely on logged-out landing/login views.
+  const hasPerformedInitialFetchRef = useRef(false);
   useEffect(() => {
+    if (authLoading || !isAuthenticated || !isRealUserAccount(user?.id)) {
+      setIsLoading(false);
+      return;
+    }
+
+    if (!hasPerformedInitialFetchRef.current) {
+      hasPerformedInitialFetchRef.current = true;
+      const timer = setTimeout(() => {
+        fetchRankData();
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+
     fetchRankData();
-  }, [fetchRankData]);
+  }, [fetchRankData, authLoading, isAuthenticated, user?.id]);
 
   // Live updates: Listen to session saved events
   useEffect(() => {
