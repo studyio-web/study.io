@@ -600,7 +600,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       </section>
 
       {/* ============================================================ */}
-      {/* 5. SIX ALTERNATING FEATURE BLOCKS                             */}
+      {/* 5. FIVE ALTERNATING FEATURE BLOCKS                            */}
       {/* ============================================================ */}
       <div className="space-y-24 sm:space-y-36 lg:space-y-40 px-4 sm:px-6 max-w-6xl mx-auto">
         {/* BLOCK 1: STRICT MODE (Device Admin on-device blocking) */}
@@ -625,29 +625,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </div>
         </section>
 
-        {/* BLOCK 2: REELS & SHORTS BLOCKER (Targeted restriction) */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
-          <div className="order-last lg:order-first">
-            <PhoneFrame
-              src="/landing-shots/reels-blocker.webp"
-              alt="Reels and shorts blocker settings interface in study.io"
-              glowColor="rgba(244, 63, 94, 0.18)"
-            />
-          </div>
-          <div className="text-left lg:pl-6">
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-rose-400 font-semibold block mb-3">
-              TARGETED RESTRICTION
-            </span>
-            <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
-              Block doomscrolling, keep the rest of your phone
-            </h3>
-            <p className="text-base sm:text-lg text-white/70 leading-relaxed">
-              Automatically exits short-form video feeds like Instagram Reels and YouTube Shorts while leaving reference chats, search, and class tools open.
-            </p>
-          </div>
-        </section>
-
-        {/* BLOCK 3: TIMER ENGINE (Stopwatch, Countdown, Pomodoro) */}
+        {/* BLOCK 2: TIMER ENGINE (Stopwatch, Countdown, Pomodoro) */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           <div className="text-left lg:pr-6">
             <span className="font-mono text-xs uppercase tracking-[0.22em] text-emerald-400 font-semibold block mb-3">
