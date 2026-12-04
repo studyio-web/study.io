@@ -7,6 +7,7 @@ import { Logo } from '../Logo';
 import { RankCrestBadge } from '../common/RankCrestBadge';
 import { RANK_TIERS } from '../../lib/rankedSystem';
 import { startApkDownload, LATEST_APK_CDN_URL } from '../../lib/apkDownload';
+import { LandingCursorEffect } from './LandingCursorEffect';
 import {
   ArrowRight,
   Download,
@@ -258,7 +259,8 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
   };
 
   return (
-    <main className="w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
+    <main className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
+      <LandingCursorEffect />
       {/* ============================================================ */}
       {/* 1. MINIMAL STICKY NAVIGATION BAR                              */}
       {/* ============================================================ */}
@@ -330,7 +332,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             <button
               type="button"
               onClick={onOpenAuth}
-              className="hidden sm:flex min-h-[48px] w-full sm:w-auto px-7 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0A0A0B] font-hud font-bold text-base tracking-wider uppercase transition-all shadow-[0_0_28px_rgba(245,158,11,0.28)] hover:shadow-[0_0_36px_rgba(245,158,11,0.42)] items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="hidden sm:flex min-h-[48px] w-full sm:w-auto px-7 py-3.5 rounded-xl bg-white hover:bg-zinc-100 text-[#0A0A0B] font-hud font-bold text-base tracking-wider uppercase transition-all shadow-[0_0_28px_rgba(255,255,255,0.24)] hover:shadow-[0_0_38px_rgba(255,255,255,0.4)] items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <span>Study on the web</span>
               <ArrowRight className="w-4 h-4" />
@@ -798,7 +800,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             <button
               type="button"
               onClick={onOpenAuth}
-              className="hidden sm:flex min-h-[48px] w-full sm:w-auto px-8 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0A0A0B] font-hud font-bold text-base tracking-wider uppercase transition-all shadow-[0_0_24px_rgba(245,158,11,0.25)] items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="hidden sm:flex min-h-[48px] w-full sm:w-auto px-8 py-3.5 rounded-xl bg-white hover:bg-zinc-100 text-[#0A0A0B] font-hud font-bold text-base tracking-wider uppercase transition-all shadow-[0_0_24px_rgba(255,255,255,0.22)] hover:shadow-[0_0_34px_rgba(255,255,255,0.36)] items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <span>Study on the web</span>
               <ArrowRight className="w-4 h-4" />
