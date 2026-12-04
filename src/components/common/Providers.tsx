@@ -18,6 +18,7 @@ import { NativeFeelBridge } from './NativeFeelBridge';
 import { PushNotificationBridge } from './PushNotificationBridge';
 import { SingleTabGuard } from './SingleTabGuard';
 import { MandatoryUpdateGate } from './MandatoryUpdateGate';
+import { SigningOutModal } from './SigningOutModal';
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
@@ -43,6 +44,8 @@ export function Providers({ children }: { children: ReactNode }) {
                         <SingleTabGuard />
                         {/* Mandatory Android App Version Gate */}
                         <MandatoryUpdateGate />
+                        {/* Global Sign Out Notification Modal */}
+                        <SigningOutModal />
                         {children}
                       </RankProvider>
                     </TimetableProvider>

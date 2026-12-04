@@ -82,7 +82,7 @@ export function Navbar({
   hideTopBar = false,
   hideBottomBar = false,
 }: NavbarProps) {
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, isSigningOut, logout } = useAuth();
   const { isStudying, isUltraStrict, setIsFocusModeOpen, gamification, sessions } = useStudy();
   const { theme, userRank, totalRP } = useRankTheme();
   const { isPremium } = usePremium();
@@ -778,11 +778,12 @@ export function Navbar({
                     )
                   ) : !isSignOutBlocked ? (
                     <button
-                      onClick={() => { logout(); setShowPersonaMenu(false); }}
-                      className="w-full text-left px-3 py-2 rounded-xl text-xs font-hud font-semibold tracking-wider text-[var(--text-dim)] hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all flex items-center gap-2.5 cursor-pointer"
+                      onClick={() => { setShowPersonaMenu(false); logout(); }}
+                      disabled={isSigningOut}
+                      className="w-full text-left px-3 py-2 rounded-xl text-xs font-hud font-semibold tracking-wider text-[var(--text-dim)] hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all flex items-center gap-2.5 cursor-pointer disabled:opacity-60"
                     >
                       <LogOut className="w-3.5 h-3.5" />
-                      <span>SIGN OUT</span>
+                      <span>{isSigningOut ? 'SIGNING OUT...' : 'SIGN OUT'}</span>
                     </button>
                   ) : (
                     <div className="w-full px-3 py-2 rounded-xl text-[11px] font-hud font-semibold tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2 select-none">

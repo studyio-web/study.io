@@ -186,6 +186,7 @@ export async function flushSyncOutbox(): Promise<void> {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         let supabaseClient: ReturnType<typeof getSupabase> | null = null;
+        let currentSessionUserId: string | null = null;
         try {
           supabaseClient = getSupabase();
           if (supabaseClient) {
@@ -193,8 +194,26 @@ export async function flushSyncOutbox(): Promise<void> {
             if (data?.session?.access_token) {
               headers['Authorization'] = `Bearer ${data.session.access_token}`;
             }
+            currentSessionUserId = data?.session?.user?.id || null;
           }
         } catch {}
+
+        // Never replay an offline event queued under a different user account
+        const eventUserId = typeof event.payload?.user_id === 'string' ? event.payload.user_id : undefined;
+        if (
+          eventUserId &&
+          eventUserId !== 'guest' &&
+          !eventUserId.startsWith('user-scholar') &&
+          currentSessionUserId &&
+          eventUserId !== currentSessionUserId
+        ) {
+          console.warn(`[SyncOutbox] Dropping cross-account event ${event.event_id} (${event.entity_type}:${event.action}) belonging to another user.`);
+          continue;
+        }
+        if (event.entity_type === 'task' && !currentSessionUserId) {
+          remaining.push(event);
+          continue;
+        }
 
         let res = await fetch('/api/sync', {
           method: 'POST',

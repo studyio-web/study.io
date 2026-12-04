@@ -1,5 +1,6 @@
 import { UserProfile, Subject } from '../types';
 import { resolveScholarName, resolveScholarHandle } from './scholarIdentity';
+import { db } from './db';
 
 export interface CachedUserState {
   userId?: string;
@@ -171,5 +172,128 @@ export function clearCachedUserState(userId?: string): void {
     } else {
       localStorage.removeItem(CACHED_USER_STATE_KEY);
     }
+  } catch {}
+}
+
+/**
+ * Returns the user-scoped localStorage key for todos.
+ */
+export function getTodoStorageKey(userId?: string | null): string {
+  return isRealUserAccount(userId) ? `study_io_todos_${userId}` : 'study_io_todos_guest';
+}
+
+const ACCOUNT_CACHE_EXACT_KEYS = [
+  CACHED_USER_STATE_KEY,
+  'studypulse_is_authenticated',
+  'studypulse_active_user',
+  'studypulse_sessions',
+  'studypulse_subjects',
+  'studypulse_todos',
+  'studypulse_pending_sessions',
+  'studypulse_selected_subject_id',
+  'study_io_selected_subject_guest',
+  'study_io_subjects_guest',
+  'study_io_todos_guest',
+  'studyio_cached_recent_sessions',
+  'studyio_sync_outbox',
+  'studypulse_cached_profile',
+  'studypulse_active_sessions',
+  'studypulse_last_streak_bonus_date',
+  'studypulse_recap_viewed',
+  'studypulse_season_recap',
+];
+
+const ACCOUNT_CACHE_PREFIXES = [
+  `${CACHED_USER_STATE_KEY}_`,
+  'studyio_cached_user_entry_',
+  'study_io_sessions_',
+  'study_io_subjects_',
+  'study_io_todos_',
+  'study_io_selected_subject_',
+  'studypulse_streak_',
+  'studypulse_last_seen_level_',
+  'studypulse_rank_snap_',
+  'studyio_joined_rooms',
+  'studypulse_pending_season_reset_',
+  'sb-',
+];
+
+function expireSupabaseCookies(): void {
+  if (typeof document === 'undefined' || !document.cookie) return;
+  try {
+    const cookies = document.cookie.split(';');
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    const domains = ['', hostname, hostname ? `.${hostname}` : ''].filter(Boolean);
+
+    for (const rawCookie of cookies) {
+      const eqIdx = rawCookie.indexOf('=');
+      const name = (eqIdx > -1 ? rawCookie.slice(0, eqIdx) : rawCookie).trim();
+      if (!name || !name.startsWith('sb-')) continue;
+      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
+      for (const domain of domains) {
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=${domain}; SameSite=Lax`;
+      }
+    }
+  } catch {}
+}
+
+/**
+ * Purges all cached account data from localStorage, IndexedDB (Dexie), and Supabase cookies
+ * so signing out or switching accounts can never leak tasks, subjects, sessions, or tokens.
+ */
+export async function clearDeviceAccountCache(previousUserId?: string): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  clearCachedUserState(previousUserId);
+
+  try {
+    for (const key of ACCOUNT_CACHE_EXACT_KEYS) {
+      localStorage.removeItem(key);
+    }
+
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (ACCOUNT_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {}
+
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const sKeys: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k && (k.startsWith('sb-') || k.startsWith('study') || k.startsWith('studypulse'))) {
+          sKeys.push(k);
+        }
+      }
+      for (const k of sKeys) sessionStorage.removeItem(k);
+    }
+  } catch {}
+
+  expireSupabaseCookies();
+
+  try {
+    if (db) {
+      await Promise.allSettled([
+        db.tasks?.clear(),
+        db.subjects?.clear(),
+        db.sessions?.clear(),
+        db.profile?.clear(),
+        db.leaderboard?.clear(),
+        db.outbox?.clear(),
+      ]);
+    }
+  } catch {}
+
+  try {
+    window.dispatchEvent(new Event('studypulse_todos_updated'));
+    window.dispatchEvent(new CustomEvent('studyio:account-cleared'));
   } catch {}
 }

@@ -1,12 +1,32 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
-import { isRealUserAccount, hasValidCachedSession, saveCachedUserState, getCachedUserState, clearCachedUserState, CACHED_USER_STATE_KEY } from '../src/lib/userCache';
+import {
+  isRealUserAccount,
+  hasValidCachedSession,
+  saveCachedUserState,
+  getCachedUserState,
+  clearCachedUserState,
+  clearDeviceAccountCache,
+  getTodoStorageKey,
+  CACHED_USER_STATE_KEY,
+} from '../src/lib/userCache';
 import { cleanupLegacyDemoData, getCachedStreak, setCachedStreak, clearCachedStreak } from '../src/lib/mockData';
 
-// In-memory mock for localStorage in Node test environment
+// In-memory mock for localStorage & browser globals in Node test environment
 const storageMock: Record<string, string> = {};
-(globalThis as any).window = {};
+const dispatchedEvents: string[] = [];
+(globalThis as any).window = {
+  location: { hostname: 'studyio-web.vercel.app', pathname: '/' },
+  dispatchEvent: (ev: { type?: string }) => {
+    if (ev?.type) dispatchedEvents.push(ev.type);
+    return true;
+  },
+};
 (globalThis as any).localStorage = {
+  get length() {
+    return Object.keys(storageMock).length;
+  },
+  key: (idx: number) => Object.keys(storageMock)[idx] ?? null,
   getItem: (key: string) => storageMock[key] ?? null,
   setItem: (key: string, val: string) => {
     storageMock[key] = String(val);
@@ -139,5 +159,41 @@ describe('Strict Authentication & Guest Account Gating Specification', () => {
     const cachedAIsolated = getCachedUserState(userA);
     assert.strictEqual(cachedAIsolated?.rp, 1200);
     assert.strictEqual(cachedAIsolated?.streakCount, 14);
+  });
+
+  it('scopes todo storage keys per account and clears all account caches on sign out', async () => {
+    const userA = '11111111-2222-3333-4444-555555555555';
+    const userB = '66666666-7777-8888-9999-000000000000';
+
+    assert.strictEqual(getTodoStorageKey(userA), `study_io_todos_${userA}`);
+    assert.strictEqual(getTodoStorageKey(userB), `study_io_todos_${userB}`);
+    assert.strictEqual(getTodoStorageKey('guest'), 'study_io_todos_guest');
+    assert.strictEqual(getTodoStorageKey(null), 'study_io_todos_guest');
+
+    dispatchedEvents.length = 0;
+    const ls = (globalThis as any).localStorage;
+    ls.setItem(getTodoStorageKey(userA), JSON.stringify([{ id: 't1', task: 'Account A secret todo', user_id: userA }]));
+    ls.setItem('studypulse_todos', JSON.stringify([{ id: 't1', task: 'Legacy unscoped todo' }]));
+    ls.setItem('studyio_sync_outbox', JSON.stringify([{ event_id: 'e1', entity_type: 'task', payload: { user_id: userA } }]));
+    ls.setItem('studypulse_is_authenticated', 'true');
+    ls.setItem('studypulse_active_user', JSON.stringify({ id: userA }));
+    ls.setItem('sb-testproj-auth-token', '{"access_token":"secret"}');
+    ls.setItem('study_io_subjects_' + userA, JSON.stringify([{ id: 'sub-a', name: 'Math' }]));
+    // Device-level preferences must be preserved
+    ls.setItem('studyio_theme', 'dark');
+    ls.setItem('studyio_device_id', 'device-123');
+
+    await clearDeviceAccountCache(userA);
+
+    assert.strictEqual(ls.getItem(getTodoStorageKey(userA)), null);
+    assert.strictEqual(ls.getItem('studypulse_todos'), null);
+    assert.strictEqual(ls.getItem('studyio_sync_outbox'), null);
+    assert.strictEqual(ls.getItem('studypulse_is_authenticated'), null);
+    assert.strictEqual(ls.getItem('studypulse_active_user'), null);
+    assert.strictEqual(ls.getItem('sb-testproj-auth-token'), null);
+    assert.strictEqual(ls.getItem('study_io_subjects_' + userA), null);
+    assert.strictEqual(ls.getItem('studyio_theme'), 'dark');
+    assert.strictEqual(ls.getItem('studyio_device_id'), 'device-123');
+    assert.ok(dispatchedEvents.includes('studyio:account-cleared'));
   });
 });

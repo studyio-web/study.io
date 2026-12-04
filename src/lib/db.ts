@@ -103,5 +103,8 @@ export class StudyIoDatabase extends Dexie {
   }
 }
 
-// Singleton instance for browser / WebView
-export const db = typeof window !== 'undefined' ? new StudyIoDatabase() : (null as unknown as StudyIoDatabase);
+// Singleton instance for browser / WebView (skip when IndexedDB is unavailable, e.g. SSR or Node tests)
+export const db =
+  typeof window !== 'undefined' && typeof indexedDB !== 'undefined'
+    ? new StudyIoDatabase()
+    : (null as unknown as StudyIoDatabase);

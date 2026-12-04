@@ -38,7 +38,7 @@ import {
   resolveLiveSeasonStats,
   resolveSettlementRpRange,
 } from '../lib/ranks';
-import { getCachedUserState, saveCachedUserState } from '../lib/userCache';
+import { getCachedUserState, getTodoStorageKey, isRealUserAccount, saveCachedUserState } from '../lib/userCache';
 import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
 import { TimerSessionEngine } from '../lib/timerEngine';
 import {
@@ -383,10 +383,17 @@ export function mergeAndDeduplicateSessions(existing: StudySession[], incoming: 
 export function getStoredSessions(uid?: string, subjectList: Subject[] = [], currentUser?: UserProfile): StudySession[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('studyio_cached_recent_sessions');
+    const targetUid = isRealUserAccount(uid) ? uid! : 'guest';
+    const scopedRaw = localStorage.getItem(`study_io_sessions_${targetUid}`);
+    const raw = scopedRaw || (isRealUserAccount(targetUid) ? localStorage.getItem('studyio_cached_recent_sessions') : null);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.filter((s: any) => {
+          const sid = s?.userId || s?.user_id;
+          return targetUid === 'guest' ? !sid || sid === 'guest' : !sid || sid === targetUid;
+        });
+      }
     }
   } catch { }
   return [];
@@ -398,7 +405,10 @@ export function persistSessionsToLocalStorage(sessions: StudySession[], uid?: st
     const oneMonthAgo = Date.now() - 31 * 24 * 3600 * 1000;
     const recent = sessions.filter(s => new Date(s.startTime || (s as any).started_at || 0).getTime() >= oneMonthAgo);
     try {
-      localStorage.setItem('studyio_cached_recent_sessions', JSON.stringify(recent.slice(0, 100)));
+      const targetUid = isRealUserAccount(uid) ? uid! : 'guest';
+      const payload = JSON.stringify(recent.slice(0, 100));
+      localStorage.setItem(`study_io_sessions_${targetUid}`, payload);
+      localStorage.setItem('studyio_cached_recent_sessions', payload);
     } catch { }
 
     if (db && db.sessions) {
@@ -519,10 +529,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           return deduplicateSubjects(cached.subjects);
         }
         const uid = user?.id || 'guest';
-        const saved =
-          localStorage.getItem(getSubjectStorageKey(uid)) ||
-          localStorage.getItem('study_io_subjects_guest') ||
-          localStorage.getItem('studypulse_subjects');
+        const saved = isRealUserAccount(uid)
+          ? localStorage.getItem(getSubjectStorageKey(uid))
+          : (localStorage.getItem('study_io_subjects_guest') || localStorage.getItem('studypulse_subjects'));
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -890,6 +899,18 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       prevUserIdRef2.current = user?.id;
     }
   }, [user?.id]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onAccountCleared = () => {
+      setSessions([]);
+      setTodos(INITIAL_TODOS);
+      setSubjectsState([]);
+      setSelectedSubjectIdState('');
+    };
+    window.addEventListener('studyio:account-cleared', onAccountCleared);
+    return () => window.removeEventListener('studyio:account-cleared', onAccountCleared);
+  }, []);
 
   // Gamification & Celebrations State
   const [lastXpEarned, setLastXpEarned] = useState<{
@@ -3339,10 +3360,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // 1. Initial load from storage
     try {
       const uid = user?.id || 'guest';
-      const savedSubjects =
-        localStorage.getItem(getSubjectStorageKey(uid)) ||
-        localStorage.getItem('study_io_subjects_guest') ||
-        localStorage.getItem('studypulse_subjects');
+      const savedSubjects = isRealUserAccount(uid)
+        ? localStorage.getItem(getSubjectStorageKey(uid))
+        : (localStorage.getItem('study_io_subjects_guest') || localStorage.getItem('studypulse_subjects'));
 
       let currentLoadedSubjects: Subject[] = [];
       if (savedSubjects) {
@@ -3362,9 +3382,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         setSessions(prev => (prev.length === 0 ? localSessions : prev));
       }
 
-      const savedTodos = localStorage.getItem('studypulse_todos');
+      const savedTodos = localStorage.getItem(getTodoStorageKey(uid));
       if (savedTodos) {
-        setTodos(JSON.parse(savedTodos));
+        const parsedTodos = JSON.parse(savedTodos);
+        if (Array.isArray(parsedTodos)) {
+          setTodos(parsedTodos.filter((t: any) => (!t?.userId && !t?.user_id) || (t.userId || t.user_id) === uid));
+        }
+      } else if (isRealUserAccount(uid)) {
+        setTodos([]);
       }
     } catch {
       // ignore
@@ -3392,13 +3417,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         // Retrieve existing local cached subjects
         let localCached: Subject[] = [];
         try {
-          const raw =
-            localStorage.getItem(getSubjectStorageKey(uid)) ||
-            localStorage.getItem('study_io_subjects_guest') ||
-            localStorage.getItem('studypulse_subjects');
+          const raw = localStorage.getItem(getSubjectStorageKey(uid));
           if (raw) {
             const p = JSON.parse(raw);
-            if (Array.isArray(p)) localCached = p;
+            if (Array.isArray(p)) {
+              localCached = p.filter((s: any) => !s?.userId || s.userId === uid);
+            }
           }
         } catch { }
 
@@ -3620,7 +3644,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             createdAt: t.created_at,
           }));
           setTodos(mappedTodos);
-          try { localStorage.setItem('studypulse_todos', JSON.stringify(mappedTodos)); } catch { }
+          try { localStorage.setItem(getTodoStorageKey(user.id), JSON.stringify(mappedTodos)); } catch { }
         }
       } catch {
         // fallback to local data
@@ -3642,7 +3666,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const uid = userRef.current?.id || 'guest';
         const json = JSON.stringify(deduplicated);
         localStorage.setItem(getSubjectStorageKey(uid), json);
-        localStorage.setItem('studypulse_subjects', json);
+        if (!isRealUserAccount(uid)) {
+          localStorage.setItem('studypulse_subjects', json);
+        }
         saveCachedUserState({ subjects: deduplicated });
       } catch {
         // ignore
@@ -3662,7 +3688,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const saveTodos = (newTodos: TodoItem[]) => {
     setTodos(newTodos);
     try {
-      localStorage.setItem('studypulse_todos', JSON.stringify(newTodos));
+      localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(newTodos));
     } catch {
       // ignore
     }
@@ -5381,9 +5407,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           return sess;
         });
 
-        try {
-          localStorage.setItem('studypulse_sessions', JSON.stringify(updatedSessions));
-        } catch { }
+        persistSessionsToLocalStorage(updatedSessions, userRef.current?.id || user?.id);
         return updatedSessions;
       });
     }
@@ -5431,7 +5455,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setTodos(prev => {
       const updated = [...prev, item];
       try {
-        localStorage.setItem('studypulse_todos', JSON.stringify(updated));
+        localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(updated));
       } catch { }
       return updated;
     });
@@ -5458,7 +5482,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               setTodos(prev => {
                 const updated = prev.map(t => (t.id === tempId ? { ...t, id: data.id } : t));
                 try {
-                  localStorage.setItem('studypulse_todos', JSON.stringify(updated));
+                  localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(updated));
                 } catch { }
                 return updated;
               });
@@ -5492,7 +5516,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return t;
       });
       try {
-        localStorage.setItem('studypulse_todos', JSON.stringify(updated));
+        localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(updated));
       } catch { }
       return updated;
     });
@@ -5514,7 +5538,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setTodos(prev => {
       const filtered = prev.filter(t => t.id !== id);
       try {
-        localStorage.setItem('studypulse_todos', JSON.stringify(filtered));
+        localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(filtered));
       } catch { }
       return filtered;
     });
@@ -5536,7 +5560,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setTodos(prev => {
       const updated = prev.map(t => (t.id === id ? { ...t, title } : t));
       try {
-        localStorage.setItem('studypulse_todos', JSON.stringify(updated));
+        localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(updated));
       } catch { }
       return updated;
     });
@@ -5560,7 +5584,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       completedIds = prev.filter(t => t.completed).map(t => t.id);
       const active = prev.filter(t => !t.completed);
       try {
-        localStorage.setItem('studypulse_todos', JSON.stringify(active));
+        localStorage.setItem(getTodoStorageKey(userRef.current?.id || user?.id), JSON.stringify(active));
       } catch { }
       return active;
     });

@@ -12,7 +12,7 @@ import { initPushNotifications, clearPushTokenOnLogout } from '../lib/pushNotifi
 import { getCurrentSeasonId, resolveUserSeasonReset, getRankBadgePath } from '../lib/rankedSystem';
 import { getLevelFromLifetimeXP, getScholarTitle } from '../lib/gamification';
 import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar } from '../lib/avatars';
-import { getCachedUserState, saveCachedUserState, clearCachedUserState, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
+import { getCachedUserState, saveCachedUserState, clearCachedUserState, clearDeviceAccountCache, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
 import { resolveScholarName, resolveScholarHandle, isRawOAuthName, hasInstitutionalCode } from '../lib/scholarIdentity';
 
 export type StoredAccount = {
@@ -28,13 +28,14 @@ interface AuthContextType {
   user: UserProfile;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isSigningOut: boolean;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   signUpWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
   loginWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => void;
   refetchProfile: (force?: boolean) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   resetAllData: () => void;
   deleteAccount: () => Promise<void>;
 }
@@ -99,6 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     return true;
   });
+
+  const [isSigningOut, setIsSigningOut] = useState<boolean>(false);
+  const isSigningOutRef = useRef<boolean>(false);
 
   // Helper to persist to localStorage & unified user cache (ONLY for real authenticated accounts)
   const saveUser = useCallback((newUser: UserProfile) => {
@@ -962,12 +966,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (currentActiveUserRaw) {
               const parsed = JSON.parse(currentActiveUserRaw);
               if (parsed?.id && parsed.id !== session.user.id) {
-                // Different account detected! Clear previous user caches immediately
-                localStorage.removeItem('studypulse_active_user');
-                localStorage.removeItem('studypulse_sessions');
-                localStorage.removeItem('studypulse_todos');
-                localStorage.removeItem(`study_io_sessions_${parsed.id}`);
-                localStorage.removeItem(`study_io_todos_${parsed.id}`);
+                // Different account detected! Purge all previous user caches (including Dexie tasks/outbox)
+                await clearDeviceAccountCache(parsed.id);
                 clearRankCache(parsed.id);
                 clearRankCache();
                 clearCachedStreak(parsed.id);
@@ -993,17 +993,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // User explicitly signed out
         setIsAuthenticated(false);
         setUser(INITIAL_USER);
-        try {
-          localStorage.removeItem('studypulse_is_authenticated');
-          localStorage.removeItem('studypulse_active_user');
-          localStorage.removeItem('study_io_selected_subject_guest');
-          localStorage.removeItem('studypulse_selected_subject_id');
-          localStorage.removeItem('studypulse_sessions');
-          localStorage.removeItem('studypulse_subjects');
-          localStorage.removeItem('studypulse_todos');
-          localStorage.removeItem('studypulse_pending_sessions');
-          clearCachedUserState();
-        } catch {}
+        await clearDeviceAccountCache();
+        clearRankCache();
+        clearCachedStreak();
       } else {
         // Do NOT log the user out on transient TOKEN_REFRESHED / INITIAL_SESSION null events in mobile WebViews.
         const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -1024,17 +1016,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         setIsAuthenticated(false);
         setUser(INITIAL_USER);
-        try {
-          localStorage.removeItem('studypulse_is_authenticated');
-          localStorage.removeItem('studypulse_active_user');
-          localStorage.removeItem('study_io_selected_subject_guest');
-          localStorage.removeItem('studypulse_selected_subject_id');
-          localStorage.removeItem('studypulse_sessions');
-          localStorage.removeItem('studypulse_subjects');
-          localStorage.removeItem('studypulse_todos');
-          localStorage.removeItem('studypulse_pending_sessions');
-          clearCachedUserState();
-        } catch {}
+        await clearDeviceAccountCache();
+        clearRankCache();
       }
       if (isSubscribed) {
         setIsLoading(false);
@@ -1211,6 +1194,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (data?.user) {
+          if (user?.id && isRealUserAccount(user.id) && user.id !== data.user.id) {
+            await clearDeviceAccountCache(user.id);
+            clearRankCache(user.id);
+            clearCachedStreak(user.id);
+          }
           await syncSupabaseProfile(supabase, data.user);
           setIsAuthenticated(true);
           try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
@@ -1272,6 +1260,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           provider: 'google',
           options: {
             redirectTo: 'https://studyio-web.vercel.app/auth/callback',
+            queryParams: {
+              prompt: 'select_account',
+            },
           },
         });
         if (error) throw error;
@@ -1452,39 +1443,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const supabase = getSupabase();
-    if (supabase) {
-      try {
-        await supabase.auth.signOut();
-      } catch {
-        // ignore
-      }
-    }
-    setUser(INITIAL_USER);
-    setIsAuthenticated(false);
-    clearCachedUserState(user?.id);
-    clearCachedStreak(user?.id);
-    clearRankCache();
-    clearPushTokenOnLogout(user?.id);
-    try {
-      localStorage.removeItem('studypulse_is_authenticated');
-      localStorage.removeItem('studypulse_active_user');
-      localStorage.removeItem('study_io_selected_subject_guest');
-      localStorage.removeItem('studypulse_selected_subject_id');
-      localStorage.removeItem('studypulse_sessions');
-      localStorage.removeItem('studypulse_subjects');
-      localStorage.removeItem('studypulse_todos');
-      localStorage.removeItem('studypulse_pending_sessions');
-    } catch {}
+    if (isSigningOutRef.current) return;
+    isSigningOutRef.current = true;
+    setIsSigningOut(true);
 
-    if (typeof window !== 'undefined') {
-      if (window.location.pathname === '/') {
-        window.location.reload();
-      } else {
-        window.location.href = '/';
+    const startedAt = Date.now();
+    const closingUserId = user?.id;
+
+    const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
+      Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]).catch(() => null);
+
+    try {
+      await withTimeout(clearPushTokenOnLogout(closingUserId), 1500);
+
+      const supabase = getSupabase();
+      if (supabase) {
+        await withTimeout(supabase.auth.signOut(), 2500);
+        await withTimeout(supabase.auth.signOut({ scope: 'local' }), 1000);
       }
+
+      await clearDeviceAccountCache(closingUserId);
+      clearCachedStreak(closingUserId);
+      clearCachedStreak();
+      clearRankCache(closingUserId);
+      clearRankCache();
+
+      setUser(INITIAL_USER);
+      setIsAuthenticated(false);
+
+      if (typeof window !== 'undefined') {
+        try {
+          (window as any).AndroidFullscreenBridge?.flushCookies?.();
+        } catch {}
+
+        // Ensure the "Signing out..." notification stays visible long enough for user confirmation
+        const elapsed = Date.now() - startedAt;
+        if (elapsed < 900) {
+          await new Promise((resolve) => setTimeout(resolve, 900 - elapsed));
+        }
+
+        if (window.location.pathname === '/') {
+          window.location.reload();
+        } else {
+          window.location.href = '/';
+        }
+      }
+    } catch (err) {
+      console.warn('[AuthContext] Sign out cleanup error:', err);
+      isSigningOutRef.current = false;
+      setIsSigningOut(false);
     }
-  }, [saveUser]);
+  }, [user?.id]);
 
   const resetAllData = useCallback(async () => {
     // Block reset if Ultra Strict Mode is enabled or timer is actively running
@@ -1579,6 +1588,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isAuthenticated,
         isLoading,
+        isSigningOut,
         signInWithEmail,
         signUpWithEmail,
         loginWithEmail,

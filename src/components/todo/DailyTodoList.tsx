@@ -18,8 +18,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useRankTheme } from '../../hooks/useRankTheme';
+import { useAuth } from '../../context/AuthContext';
 import { useStudy } from '../../context/StudyContext';
 import { useStudyMode } from '../../context/StudyModeContext';
+import { getTodoStorageKey, isRealUserAccount } from '../../lib/userCache';
 import toast from 'react-hot-toast';
 import { parseSmartTasks, isMultiTaskPaste } from '../../lib/smartTaskParser';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -52,8 +54,12 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   const [taskInput, setTaskInput] = useState('');
   const [isCompletedOpen, setIsCompletedOpen] = useState(true);
   const { theme } = useRankTheme();
+  const { user, isAuthenticated } = useAuth();
   const { subjects, setSelectedSubjectId } = useStudy();
   const { isFocus } = useStudyMode();
+  const activeUserId = isAuthenticated && isRealUserAccount(user?.id) ? user.id : 'guest';
+  const activeUserIdRef = useRef<string>(activeUserId);
+  activeUserIdRef.current = activeUserId;
 
   const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'high'>('all');
   const [taskPriority, setTaskPriority] = useState<'low' | 'medium' | 'high'>('medium');
@@ -142,16 +148,21 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     setDraggableRowId(null);
   };
 
-  // Local storage & Dexie IndexedDB persistence helper (Offline First)
-  const saveLocal = (items: DailyTodo[]) => {
+  // Local storage & Dexie IndexedDB persistence helper scoped strictly by user_id (Offline First)
+  const saveLocal = (items: DailyTodo[], targetUserId: string = activeUserIdRef.current) => {
+    const uid = targetUserId || 'guest';
     try {
-      localStorage.setItem('studypulse_todos', JSON.stringify(items));
-      window.dispatchEvent(new Event('studypulse_todos_updated'));
+      const scopedItems = items
+        .filter((t) => !t.user_id || t.user_id === uid)
+        .map((t) => ({ ...t, user_id: uid }));
+
+      localStorage.setItem(getTodoStorageKey(uid), JSON.stringify(scopedItems));
+      window.dispatchEvent(new CustomEvent('studypulse_todos_updated', { detail: { userId: uid } }));
 
       if (typeof window !== 'undefined' && db && db.tasks) {
-        const offlineItems = items.map((t) => ({
+        const offlineItems = scopedItems.map((t) => ({
           id: t.id,
-          user_id: t.user_id || 'guest',
+          user_id: uid,
           task: t.task,
           is_completed: Boolean(t.is_completed),
           priority: (t.priority || 'medium') as 'low' | 'medium' | 'high',
@@ -161,65 +172,109 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
           created_at: t.created_at || new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }));
-        db.tasks.clear().then(() => db.tasks.bulkPut(offlineItems)).catch(() => {});
+        db.tasks
+          .clear()
+          .then(() => (offlineItems.length > 0 ? db.tasks.bulkPut(offlineItems) : undefined))
+          .catch(() => {});
       }
     } catch (err) {
       console.warn('Failed to save todos to local storage:', err);
     }
   };
 
-  // 1. Initial load from Dexie & localStorage (instant offline rendering, zero flash) + fetch from Supabase
-  useEffect(() => {
-    // Read from Dexie first (persistent IndexedDB)
-    if (typeof window !== 'undefined' && db && db.tasks) {
-      db.tasks.toArray().then((cached) => {
-        if (cached && cached.length > 0) {
-          setTodos(cached.map(normalizeTodo));
-        }
-      }).catch(() => {});
-    }
+  const enqueueTaskFallback = (
+    action: 'create' | 'update' | 'delete',
+    payload: Record<string, any>,
+    entityId?: string,
+    updatedAt?: string,
+    targetUserId: string = activeUserIdRef.current
+  ) => {
+    if (!isRealUserAccount(targetUserId)) return;
+    enqueueSyncEvent('task', action, { ...payload, user_id: targetUserId }, entityId, updatedAt).catch(() => {});
+  };
 
-    const syncFromLocal = () => {
+  // 1. User-scoped load from Dexie & localStorage + authoritative fetch from Supabase
+  useEffect(() => {
+    let isCurrentEffect = true;
+    const scopedUid = activeUserId;
+    inFlightOpsRef.current = 0;
+
+    // Reset immediately on user switch / sign-out so previous account tasks never flash
+    setTodos([]);
+
+    const syncFromLocal = (event?: Event) => {
+      if (!isCurrentEffect) return;
+      const detailUid = (event as CustomEvent<{ userId?: string }> | undefined)?.detail?.userId;
+      if (detailUid && detailUid !== scopedUid) return;
+
       try {
-        const saved = localStorage.getItem('studypulse_todos');
+        const saved = localStorage.getItem(getTodoStorageKey(scopedUid));
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
+            const scoped = parsed
+              .filter((t: any) => !t?.user_id || t.user_id === scopedUid)
+              .map((t: any) => ({ ...normalizeTodo(t), user_id: scopedUid }));
             queueMicrotask(() => {
-              setTodos(parsed.map(normalizeTodo));
-            });
-          } else if (Array.isArray(parsed) && parsed.length === 0) {
-            queueMicrotask(() => {
-              setTodos([]);
+              if (isCurrentEffect && activeUserIdRef.current === scopedUid) {
+                setTodos(scoped);
+              }
             });
           }
+        } else {
+          queueMicrotask(() => {
+            if (isCurrentEffect && activeUserIdRef.current === scopedUid) {
+              setTodos([]);
+            }
+          });
         }
       } catch (err) {
         console.warn('Failed to parse local todos:', err);
       }
     };
 
+    const handleAccountCleared = () => {
+      if (!isCurrentEffect) return;
+      setTodos([]);
+    };
+
+    // Read only tasks belonging to this active user from Dexie first
+    if (typeof window !== 'undefined' && db && db.tasks) {
+      db.tasks
+        .where('user_id')
+        .equals(scopedUid)
+        .toArray()
+        .then((cached) => {
+          if (!isCurrentEffect || activeUserIdRef.current !== scopedUid) return;
+          if (cached && cached.length > 0) {
+            setTodos(cached.map(normalizeTodo));
+          }
+        })
+        .catch(() => {});
+    }
+
     syncFromLocal();
     window.addEventListener('studypulse_todos_updated', syncFromLocal);
+    window.addEventListener('studyio:account-cleared', handleAccountCleared);
 
     // 2. Fetch remote todos from Supabase with active session verification
     const fetchRemoteTodos = async () => {
+      if (!isRealUserAccount(scopedUid)) return;
       if (inFlightOpsRef.current > 0) return;
 
       const supabase = getSupabase();
       if (!supabase) return;
 
       try {
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
-        if (userError || !user) {
-          // Unauthenticated or offline: gracefully preserve localStorage
+        const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+        if (!isCurrentEffect || userError || !authUser || authUser.id !== scopedUid) {
           return;
         }
 
         const { data, error } = await supabase
           .from('todos')
           .select('*')
-          .eq('user_id', user.id)
+          .eq('user_id', authUser.id)
           .order('created_at', { ascending: true });
 
         if (error) {
@@ -227,42 +282,25 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
           return;
         }
 
-        // Avoid overwriting if an operation started while request was in-flight
-        if (inFlightOpsRef.current > 0) return;
+        // Avoid overwriting if user switched or a mutation started while in-flight
+        if (!isCurrentEffect || activeUserIdRef.current !== authUser.id || inFlightOpsRef.current > 0) {
+          return;
+        }
 
         if (data) {
-          const remoteTodos = data.map(normalizeTodo);
-          setTodos(prev => {
-            const pendingLocal = prev.filter(t => t.id.startsWith('temp-') || t.id.startsWith('local-'));
-
-            // If remote returned 0 items but local has items, do not wipe existing tasks
-            if (remoteTodos.length === 0 && prev.length > 0) {
-              return prev;
-            }
-
-            if (prev.length > 0) {
-              const remoteMap = new Map(remoteTodos.map(r => [r.id, r]));
-              const updatedExisting = prev.map(p => {
-                const remote = remoteMap.get(p.id);
-                return remote ? { ...p, ...remote } : p;
-              });
-              const existingIds = new Set(prev.map(p => p.id));
-              const newFromRemote = remoteTodos.filter(r => !existingIds.has(r.id));
-              const merged = [...updatedExisting, ...newFromRemote];
-              saveLocal(merged);
-              return merged;
-            }
-
-            const merged = [
-              ...pendingLocal,
-              ...remoteTodos.filter(r => !pendingLocal.some(p => p.task === r.task || p.id === r.id)),
-            ];
-
-            if (merged.length > 0 || prev.length === 0) {
-              saveLocal(merged);
-              return merged;
-            }
-            return prev;
+          const remoteTodos = data.map((row) => ({ ...normalizeTodo(row), user_id: authUser.id }));
+          setTodos((prev) => {
+            const pendingLocal = prev.filter(
+              (t) =>
+                (!t.user_id || t.user_id === authUser.id) &&
+                (t.id.startsWith('temp-') || t.id.startsWith('local-'))
+            );
+            const dedupedPending = pendingLocal.filter(
+              (p) => !remoteTodos.some((r) => r.id === p.id || (r.task === p.task && r.created_at === p.created_at))
+            );
+            const merged = [...remoteTodos, ...dedupedPending];
+            saveLocal(merged, authUser.id);
+            return merged;
           });
         }
       } catch (err) {
@@ -272,29 +310,39 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
     fetchRemoteTodos();
 
-    // Listen to Supabase auth state changes (e.g. login/logout) to refresh list
+    // Listen to Supabase auth state changes (e.g. login/logout) to refresh or clear list
     const supabase = getSupabase();
     if (supabase) {
-      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session?.user) {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!isCurrentEffect) return;
+        if (event === 'SIGNED_OUT' || !session?.user) {
+          setTodos([]);
+          return;
+        }
+        if (session.user.id === scopedUid) {
           fetchRemoteTodos();
         }
       });
       return () => {
+        isCurrentEffect = false;
         subscription.unsubscribe();
         window.removeEventListener('studypulse_todos_updated', syncFromLocal);
+        window.removeEventListener('studyio:account-cleared', handleAccountCleared);
       };
     }
-    
+
     return () => {
+      isCurrentEffect = false;
       window.removeEventListener('studypulse_todos_updated', syncFromLocal);
+      window.removeEventListener('studyio:account-cleared', handleAccountCleared);
     };
-  }, []);
+  }, [activeUserId]);
 
   // 3a. Bulk Add Tasks: Optimistic batch update + Supabase batch insert + UUID replacement
   const handleBulkAddTasks = async (taskTitles: string[]) => {
     if (!taskTitles || taskTitles.length === 0) return;
 
+    const opUid = activeUserIdRef.current;
     inFlightOpsRef.current += 1;
     const now = Date.now();
 
@@ -304,13 +352,14 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       is_completed: false,
       priority: taskPriority,
       subject_id: taskSubjectId === 'none' ? undefined : taskSubjectId,
+      user_id: opUid,
       created_at: new Date(now + idx * 50).toISOString(),
     }));
 
     // Immediately update local state and fallback localStorage in a single batch
     setTodos(prev => {
       const updated = [...prev, ...optimisticItems];
-      saveLocal(updated);
+      saveLocal(updated, opUid);
       return updated;
     });
 
@@ -345,20 +394,23 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       duration: 3500,
     });
 
-    // Enqueue offline sync events
-    optimisticItems.forEach((item) => {
-      enqueueSyncEvent('task', 'create', item, item.id, item.created_at);
-    });
-
     const supabase = getSupabase();
-    if (!supabase) {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      optimisticItems.forEach((item) => {
+        enqueueTaskFallback('create', item, item.id, item.created_at, opUid);
+      });
       inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
       return;
     }
 
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) {
+      const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+      if (userError || !authUser || authUser.id !== opUid) {
+        if (!authUser && isRealUserAccount(opUid)) {
+          optimisticItems.forEach((item) => {
+            enqueueTaskFallback('create', item, item.id, item.created_at, opUid);
+          });
+        }
         inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
         return;
       }
@@ -366,7 +418,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       const rows = optimisticItems.map(item => ({
         task: item.task,
         is_completed: false,
-        user_id: user.id,
+        user_id: authUser.id,
         priority: item.priority,
         subject_id: item.subject_id || null,
         created_at: item.created_at,
@@ -379,7 +431,10 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
       if (error) {
         console.error('Supabase bulk insert error:', error);
-      } else if (data && Array.isArray(data)) {
+        optimisticItems.forEach((item) => {
+          enqueueTaskFallback('create', item, item.id, item.created_at, opUid);
+        });
+      } else if (data && Array.isArray(data) && activeUserIdRef.current === authUser.id) {
         const realTodos = data.map(normalizeTodo);
         const tempIdSet = new Set(optimisticItems.map(item => item.id));
 
@@ -389,12 +444,15 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
             const match = realTodos.find(r => r.task === t.task);
             return match ? { ...t, id: match.id, user_id: match.user_id } : t;
           });
-          saveLocal(updated);
+          saveLocal(updated, authUser.id);
           return updated;
         });
       }
     } catch (err) {
       console.error('Supabase bulk insert exception:', err);
+      optimisticItems.forEach((item) => {
+        enqueueTaskFallback('create', item, item.id, item.created_at, opUid);
+      });
     } finally {
       inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
     }
@@ -435,6 +493,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
     const newTaskText = parsedTasks.length === 1 ? parsedTasks[0] : rawInput;
 
+    const opUid = activeUserIdRef.current;
     inFlightOpsRef.current += 1;
 
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
@@ -444,17 +503,16 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       is_completed: false,
       priority: taskPriority,
       subject_id: taskSubjectId === 'none' ? undefined : taskSubjectId,
+      user_id: opUid,
       created_at: new Date().toISOString(),
     };
 
     // Immediately update local state and fallback localStorage
     setTodos(prev => {
       const updated = [...prev, optimisticItem];
-      saveLocal(updated);
+      saveLocal(updated, opUid);
       return updated;
     });
-
-    enqueueSyncEvent('task', 'create', optimisticItem, optimisticItem.id, optimisticItem.created_at);
 
     hapticMedium();
     setTaskInput('');
@@ -465,16 +523,18 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     }, 10);
 
     const supabase = getSupabase();
-    if (!supabase) {
-      // Offline/local fallback: task remains safely in localStorage
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      enqueueTaskFallback('create', optimisticItem, optimisticItem.id, optimisticItem.created_at, opUid);
       inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
       return;
     }
 
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) {
-        // Signed-out or local session: task remains safely in local state
+      const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+      if (userError || !authUser || authUser.id !== opUid) {
+        if (!authUser && isRealUserAccount(opUid)) {
+          enqueueTaskFallback('create', optimisticItem, optimisticItem.id, optimisticItem.created_at, opUid);
+        }
         inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
         return;
       }
@@ -484,7 +544,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
         .insert({ 
           task: newTaskText, 
           is_completed: false, 
-          user_id: user.id,
+          user_id: authUser.id,
           priority: taskPriority,
           subject_id: taskSubjectId === 'none' ? null : taskSubjectId,
         })
@@ -493,17 +553,17 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
       if (error) {
         console.error(error);
-        // Do NOT clear or reset the task list silently on error!
-      } else if (data) {
-        // Replace the optimistic placeholder item with the real returned record from .select().single() containing the generated database id
+        enqueueTaskFallback('create', optimisticItem, optimisticItem.id, optimisticItem.created_at, opUid);
+      } else if (data && activeUserIdRef.current === authUser.id) {
         setTodos(prev => {
           const updated = prev.map(t => (t.id === tempId ? normalizeTodo(data) : t));
-          saveLocal(updated);
+          saveLocal(updated, authUser.id);
           return updated;
         });
       }
     } catch (err) {
       console.error(err);
+      enqueueTaskFallback('create', optimisticItem, optimisticItem.id, optimisticItem.created_at, opUid);
     } finally {
       inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
     }
@@ -524,33 +584,38 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       hapticTick();
     }
 
+    const opUid = activeUserIdRef.current;
     inFlightOpsRef.current += 1;
 
     // Immediate local state update without lag
     setTodos(prev => {
       const updated = prev.map(t => (t.id === id ? { ...t, is_completed: nextCompleted } : t));
-      saveLocal(updated);
+      saveLocal(updated, opUid);
       return updated;
     });
 
-    enqueueSyncEvent('task', 'update', { id, is_completed: nextCompleted }, id, new Date().toISOString());
-
+    const updatedAt = new Date().toISOString();
     const supabase = getSupabase();
-    if (supabase && !id.startsWith('temp-') && !id.startsWith('local-')) {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      enqueueTaskFallback('update', { id, is_completed: nextCompleted }, id, updatedAt, opUid);
+    } else if (!id.startsWith('temp-') && !id.startsWith('local-')) {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser && authUser.id === opUid) {
           const { error } = await supabase
             .from('todos')
             .update({ is_completed: nextCompleted })
-            .eq('id', id);
+            .eq('id', id)
+            .eq('user_id', authUser.id);
 
           if (error) {
             console.error(error);
+            enqueueTaskFallback('update', { id, is_completed: nextCompleted }, id, updatedAt, opUid);
           }
         }
       } catch (err) {
         console.error(err);
+        enqueueTaskFallback('update', { id, is_completed: nextCompleted }, id, updatedAt, opUid);
       }
     }
 
@@ -559,34 +624,39 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
   // 5. Delete Task
   const handleDeleteTask = async (id: string) => {
+    const opUid = activeUserIdRef.current;
     hapticWarning();
     inFlightOpsRef.current += 1;
 
     // Immediate local update
     setTodos(prev => {
       const updated = prev.filter(t => t.id !== id);
-      saveLocal(updated);
+      saveLocal(updated, opUid);
       return updated;
     });
 
-    enqueueSyncEvent('task', 'delete', { id }, id, new Date().toISOString());
-
+    const deletedAt = new Date().toISOString();
     const supabase = getSupabase();
-    if (supabase && !id.startsWith('temp-') && !id.startsWith('local-')) {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
+    } else if (!id.startsWith('temp-') && !id.startsWith('local-')) {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser && authUser.id === opUid) {
           const { error } = await supabase
             .from('todos')
             .delete()
-            .eq('id', id);
+            .eq('id', id)
+            .eq('user_id', authUser.id);
 
           if (error) {
             console.error(error);
+            enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
           }
         }
       } catch (err) {
         console.error(err);
+        enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
       }
     }
 
@@ -595,30 +665,41 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
   // 6. In-place Edit of Task Text
   const handleUpdateTaskText = async (id: string, newText: string) => {
+    const opUid = activeUserIdRef.current;
     setTodos(prev => {
       const updated = prev.map(t => (t.id === id ? { ...t, task: newText } : t));
-      saveLocal(updated);
+      saveLocal(updated, opUid);
       return updated;
     });
 
-    enqueueSyncEvent('task', 'update', { id, task: newText }, id, new Date().toISOString());
-
+    const updatedAt = new Date().toISOString();
     const supabase = getSupabase();
-    if (supabase && !id.startsWith('temp-') && !id.startsWith('local-')) {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      enqueueTaskFallback('update', { id, task: newText }, id, updatedAt, opUid);
+    } else if (!id.startsWith('temp-') && !id.startsWith('local-')) {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { error } = await supabase.from('todos').update({ task: newText }).eq('id', id);
-          if (error) console.error(error);
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser && authUser.id === opUid) {
+          const { error } = await supabase
+            .from('todos')
+            .update({ task: newText })
+            .eq('id', id)
+            .eq('user_id', authUser.id);
+          if (error) {
+            console.error(error);
+            enqueueTaskFallback('update', { id, task: newText }, id, updatedAt, opUid);
+          }
         }
       } catch (err) {
         console.error(err);
+        enqueueTaskFallback('update', { id, task: newText }, id, updatedAt, opUid);
       }
     }
   };
 
   // 7. Clear All Completed Tasks
   const handleClearCompleted = async () => {
+    const opUid = activeUserIdRef.current;
     hapticWarning();
     inFlightOpsRef.current += 1;
     let completedIds: string[] = [];
@@ -626,27 +707,38 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     setTodos(prev => {
       completedIds = prev.filter(t => t.is_completed).map(t => t.id);
       const active = prev.filter(t => !t.is_completed);
-      saveLocal(active);
+      saveLocal(active, opUid);
       return active;
     });
 
-    completedIds.forEach((id) => {
-      enqueueSyncEvent('task', 'delete', { id }, id, new Date().toISOString());
-    });
-
+    const deletedAt = new Date().toISOString();
     const supabase = getSupabase();
-    if (supabase) {
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      completedIds.forEach((id) => {
+        enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
+      });
+    } else {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser && authUser.id === opUid) {
           for (const id of completedIds) {
             if (!id.startsWith('temp-') && !id.startsWith('local-')) {
-              await supabase.from('todos').delete().eq('id', id);
+              const { error } = await supabase
+                .from('todos')
+                .delete()
+                .eq('id', id)
+                .eq('user_id', authUser.id);
+              if (error) {
+                enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
+              }
             }
           }
         }
       } catch (err) {
         console.error(err);
+        completedIds.forEach((id) => {
+          enqueueTaskFallback('delete', { id }, id, deletedAt, opUid);
+        });
       }
     }
 
