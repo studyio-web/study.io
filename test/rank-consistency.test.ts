@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getRankTier, calculateSeasonRp, resolveLiveSeasonStats } from '../src/lib/ranks';
+import {
+  getRankTier,
+  calculateSeasonRp,
+  resolveLiveSeasonStats,
+  resolveSettlementRpRange,
+} from '../src/lib/ranks';
 import { calculateRankTier } from '../src/lib/rankings';
 
 describe('Rank Consistency & Tier Invariance Specification', () => {
@@ -149,5 +154,87 @@ describe('Rank Consistency & Tier Invariance Specification', () => {
     assert.equal(wrenPeerViewTier, 'Bronze II');
     assert.equal(wrenHeaderTier, wrenYouRowTier);
     assert.equal(wrenYouRowTier, wrenPeerViewTier);
+  });
+
+  it('preserves Bronze IV rank in settlement popup even when local sessionsBefore is incomplete', () => {
+    const now = new Date();
+    const newSession = {
+      startTime: now.toISOString(),
+      durationSeconds: 900, // 15 mins -> 25 RP
+    };
+    const mockUser = {
+      id: 'bronze4-user',
+      season_base_rp: 0,
+      seasonRp: 240, // Bronze IV (220 - 349 RP)
+    };
+
+    const res = resolveSettlementRpRange({
+      user: mockUser,
+      sessionsBefore: [], // Missing prior month sessions locally (e.g. deleted subject or unhydrated cache)
+      sessionsAfter: [newSession],
+      durationSeconds: 900,
+      knownPreSessionRp: 240,
+      isEligibleForRP: true,
+    });
+
+    assert.equal(res.prevRP, 240);
+    assert.equal(res.gainedRP, 25);
+    assert.equal(res.newRP, 265);
+    assert.equal(getRankTier(res.prevRP).name, 'Bronze IV');
+    assert.equal(getRankTier(res.newRP).name, 'Bronze IV');
+  });
+
+  it('computes exact progression without double counting when all current-month sessions are present', () => {
+    const now = new Date();
+    const monthStartMid = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 2, 10, 0, 0)).toISOString();
+    const existingSession = {
+      startTime: monthStartMid,
+      durationSeconds: 8640, // 240 RP (Bronze IV)
+    };
+    const newSession = {
+      startTime: now.toISOString(),
+      durationSeconds: 1800, // +50 RP
+    };
+    const mockUser = {
+      id: 'bronze4-full-user',
+      season_base_rp: 0,
+      seasonRp: 240,
+    };
+
+    const res = resolveSettlementRpRange({
+      user: mockUser,
+      sessionsBefore: [existingSession],
+      sessionsAfter: [existingSession, newSession],
+      durationSeconds: 1800,
+      knownPreSessionRp: 240,
+      isEligibleForRP: true,
+    });
+
+    assert.equal(res.prevRP, 240);
+    assert.equal(res.gainedRP, 50);
+    assert.equal(res.newRP, 290);
+    assert.equal(getRankTier(res.prevRP).name, 'Bronze IV');
+    assert.equal(getRankTier(res.newRP).name, 'Bronze IV');
+  });
+
+  it('keeps Bronze IV baseline on unvalidated offline save without gaining rank RP', () => {
+    const now = new Date();
+    const newSession = {
+      startTime: now.toISOString(),
+      durationSeconds: 1800,
+    };
+    const res = resolveSettlementRpRange({
+      user: { id: 'offline-user', seasonRp: 240 },
+      sessionsBefore: [],
+      sessionsAfter: [newSession],
+      durationSeconds: 1800,
+      knownPreSessionRp: 240,
+      isEligibleForRP: false,
+    });
+
+    assert.equal(res.prevRP, 240);
+    assert.equal(res.gainedRP, 0);
+    assert.equal(res.newRP, 240);
+    assert.equal(getRankTier(res.newRP).name, 'Bronze IV');
   });
 });

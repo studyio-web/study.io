@@ -30,7 +30,6 @@ import {
   Check,
   X,
   Coffee,
-  Zap,
   SkipForward,
   Music,
   Volume2,
@@ -88,7 +87,7 @@ import { TimerDial } from './TimerDial';
 import { StudySession, Subject, TimerMode, UserProfile, PomodoroCompletedPhase } from '../../types';
 import { calculateFocusXP, getLevelFromLifetimeXP, getScholarTitle } from '../../lib/gamification';
 import { calculateSessionRP, HARD_RESET_CAP_RP } from '../../lib/rankedSystem';
-import { getCurrentMonthFocusSeconds, calculateSeasonRp, getRankTier, resolveLiveSeasonStats } from '../../lib/ranks';
+import { getRankTier, getAuthoritativeKnownSeasonRp, resolveSettlementRpRange } from '../../lib/ranks';
 import { getLocalDateString, isSessionToday, isSessionYesterday } from '../../lib/dateUtils';
 import { Skeleton } from '../common/Skeleton';
 import { useRankTheme } from '../../hooks/useRankTheme';
@@ -740,7 +739,6 @@ export function StudyTimer() {
     };
   }, []);
 
-  const [showRecoveryBanner, setShowRecoveryBanner] = useState(false);
   const [subjectWarning, setSubjectWarning] = useState(false);
   const [isCountdownCompleted, setIsCountdownCompleted] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -872,7 +870,6 @@ export function StudyTimer() {
       return;
     }
     setSubjectWarning(false);
-    setShowRecoveryBanner(false);
 
     // Warning confirmation prompt before starting Countdown with Strict Mode / Ultra Strict Mode
     if (isUltraStrict && typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -952,7 +949,6 @@ export function StudyTimer() {
   }, [pauseTimer]);
 
   const handleResume = useCallback(() => {
-    setShowRecoveryBanner(false);
     hapticMedium();
     resumeTimer();
   }, [resumeTimer]);
@@ -979,7 +975,6 @@ export function StudyTimer() {
     } catch { }
     resetTimer();
     clearPersistedTimer();
-    setShowRecoveryBanner(false);
   }, [resetTimer, clearPersistedTimer]);
 
   const handleRequestReset = useCallback(() => {
@@ -1001,6 +996,7 @@ export function StudyTimer() {
     setIsSaving(true);
 
     try {
+      const preSessionKnownRp = getAuthoritativeKnownSeasonRp(user, rankContextState?.seasonRp);
       // Immediately silence & disarm any active timer alarm + native foreground service
       hasCountdownCompletedFiredRef.current = false;
       soundFx.stopTimerAlarm();
@@ -1076,7 +1072,6 @@ export function StudyTimer() {
       if (seconds <= 0) {
         resetTimer();
         clearPersistedTimer();
-        setShowRecoveryBanner(false);
         return;
       }
 
@@ -1194,7 +1189,6 @@ export function StudyTimer() {
           localStorage.removeItem('studyio_timer_pomodoro_completed');
           localStorage.removeItem('studyio_timer_completed_at');
         } catch { }
-        setShowRecoveryBanner(false);
         soundFx.stopTimerAlarm();
         setIsAlarmRinging(false);
         setAlarmModalData(null);
@@ -1298,7 +1292,7 @@ export function StudyTimer() {
               offline_synced: false,
               created_at: new Date().toISOString(),
             }).catch((err) => console.warn('[StudyTimer] Dexie local save error:', err));
-          } catch {}
+          } catch { }
         }
 
         const devId = typeof window !== 'undefined' ? getDeviceId() : null;
@@ -1392,13 +1386,19 @@ export function StudyTimer() {
         todayString,
       });
 
-      const { startingRp: effectiveBaseRp } = resolveLiveSeasonStats(user, sessions);
-      const currentMonthSeconds = getCurrentMonthFocusSeconds(allSessionsWithNew);
-      const currentMonthSecondsBefore = Math.max(0, currentMonthSeconds - finalDurationSeconds);
-      const prevRP = calculateSeasonRp(effectiveBaseRp, currentMonthSecondsBefore);
-      const computedNewRP = calculateSeasonRp(effectiveBaseRp, currentMonthSeconds);
-      const gainedRP = Math.max(0, computedNewRP - prevRP);
-      const newRP = computedNewRP;
+      const {
+        effectiveBaseRp,
+        prevRP,
+        newRP,
+        gainedRP,
+      } = resolveSettlementRpRange({
+        user,
+        sessionsBefore: sessions,
+        sessionsAfter: allSessionsWithNew,
+        durationSeconds: finalDurationSeconds,
+        knownPreSessionRp: preSessionKnownRp,
+        isEligibleForRP: true,
+      });
 
       // XP Calculation & Anti-Exploit Rules:
       // Award rate: 10 XP per full minute of recorded focus time: Math.floor(duration_seconds / 60) * 10
@@ -1530,6 +1530,7 @@ export function StudyTimer() {
     isCountdownCompleted,
     countdownTarget,
     pomodoroWorkDuration,
+    rankContextState?.seasonRp,
   ]);
 
   // Check if daily focus goal is reached while timer is running
@@ -1658,7 +1659,6 @@ export function StudyTimer() {
               return;
             } else if (servicePaused && currentElapsed > 0) {
               restoreTimerSession(currentElapsed, validatedMode, serviceSubject, false);
-              setShowRecoveryBanner(true);
               return;
             }
           }
@@ -1739,9 +1739,6 @@ export function StudyTimer() {
             restoreTimerSession(liveElapsed, validatedMode, savedSubject, true, savedStartTime, remoteRestoreOpts);
           } else if (!isNaN(savedSeconds) && savedSeconds > 0) {
             restoreTimerSession(savedSeconds, validatedMode, savedSubject, false, undefined, remoteRestoreOpts);
-            if (localStorage.getItem('studyio_timer_countdown_completed') !== 'true') {
-              setShowRecoveryBanner(true);
-            }
           }
         }
         // Check if native Android AlarmService is already ringing (unless user already dismissed/disabled it)
@@ -1777,15 +1774,6 @@ export function StudyTimer() {
       restoreSessionRef.current = null;
     };
   }, [restoreTimerSession]);
-
-  // Auto-dismiss recovery banner after 8 seconds
-  useEffect(() => {
-    if (!showRecoveryBanner) return;
-    const timer = setTimeout(() => {
-      setShowRecoveryBanner(false);
-    }, 8000);
-    return () => clearTimeout(timer);
-  }, [showRecoveryBanner]);
 
   // 3. beforeunload event listener: warn user before closing or reloading tab if timer is running or has unsaved progress
   useEffect(() => {
@@ -2253,23 +2241,6 @@ export function StudyTimer() {
 
       {/* Top Section: Alerts + Mode Selector + Subject Chip */}
       <div className="w-full flex flex-col items-center shrink-0">
-        {/* Session Resumed Alert Banner */}
-        {showRecoveryBanner && (
-          <div className="w-full max-w-sm mb-2 px-3.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 backdrop-blur-md flex items-center justify-between shadow-lg">
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-medium">
-              <Zap className="w-3.5 h-3.5 fill-current" />
-              <span>Previous session restored (paused)</span>
-            </div>
-            <button
-              onClick={() => setShowRecoveryBanner(false)}
-              className="p-1 rounded-lg hover:bg-amber-500/20 text-amber-300 transition-colors cursor-pointer"
-              title="Dismiss"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
         {/* Subject warning banner */}
         {subjectWarning && (
           <div className="w-full max-w-sm mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-medium backdrop-blur-md shadow-lg shadow-amber-500/10">
@@ -2544,11 +2515,10 @@ export function StudyTimer() {
             <button
               type="button"
               onClick={handleToggleAlarm}
-              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer select-none active:scale-95 ${
-                isAlarmEnabled
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                  : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)]'
-              }`}
+              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer select-none active:scale-95 ${isAlarmEnabled
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)]'
+                }`}
               title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
               aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
             >
@@ -2979,11 +2949,10 @@ export function StudyTimer() {
             <button
               type="button"
               onClick={handleToggleAlarm}
-              className={`hidden sm:inline-flex h-8 items-center gap-1.5 px-3 rounded-full border text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-95 ${
-                isAlarmEnabled
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 font-medium shadow-[0_0_10px_rgba(245,158,11,0.2)]'
-                  : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
-              }`}
+              className={`hidden sm:inline-flex h-8 items-center gap-1.5 px-3 rounded-full border text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-95 ${isAlarmEnabled
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 font-medium shadow-[0_0_10px_rgba(245,158,11,0.2)]'
+                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
+                }`}
               title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
               aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
             >

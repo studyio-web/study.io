@@ -594,12 +594,18 @@ export function RankSettlementModal({
 
   if (!isOpen || !data) return null;
 
-  const remainingRP = Math.max(0, getMaxRpForTier(displayRank.name) - animatingRP);
-  const currentTierMin = displayRank.minRp;
-  const currentTierMax = getMaxRpForTier(displayRank.name);
+  const resolvedDisplayRank = !isRankUp
+    ? newRankDetails
+    : animPhase === 'slam'
+      ? prevRankDetails
+      : displayRank;
+
+  const remainingRP = Math.max(0, getMaxRpForTier(resolvedDisplayRank.name) - animatingRP);
+  const currentTierMin = resolvedDisplayRank.minRp;
+  const currentTierMax = getMaxRpForTier(resolvedDisplayRank.name);
   const neededInTier = Math.max(1, currentTierMax - currentTierMin);
   const inTierRP = Math.min(neededInTier, Math.max(0, animatingRP - currentTierMin));
-  const currentRankIndex = RANK_TIERS.findIndex(t => t.name.toLowerCase() === displayRank.name.toLowerCase());
+  const currentRankIndex = RANK_TIERS.findIndex(t => t.name.toLowerCase() === resolvedDisplayRank.name.toLowerCase());
   const nextTier = (currentRankIndex !== -1 && currentRankIndex < RANK_TIERS.length - 1)
     ? RANK_TIERS[currentRankIndex + 1]
     : null;
@@ -630,7 +636,7 @@ export function RankSettlementModal({
       <div
         className="absolute inset-0 pointer-events-none z-0 transition-colors duration-700"
         style={{
-          background: `radial-gradient(ellipse 65% 55% at 50% 36%, ${getRankTheme(displayRank.tier).glow}, rgba(6,8,15,0.98) 72%)`,
+          background: `radial-gradient(ellipse 65% 55% at 50% 36%, ${getRankTheme(resolvedDisplayRank.tier).glow}, rgba(6,8,15,0.98) 72%)`,
           animation: prefersReducedMotion ? 'none' : 'ffBreatheGlow 4s ease-in-out infinite',
           willChange: 'opacity, transform',
         }}
@@ -662,7 +668,7 @@ export function RankSettlementModal({
         <div
           className="absolute inset-0 pointer-events-none z-10"
           style={{
-            background: `radial-gradient(circle at 50% 36%, ${getRankTheme(displayRank.tier).accent}66 0%, ${getRankTheme(displayRank.tier).accent}22 45%, transparent 75%)`,
+            background: `radial-gradient(circle at 50% 36%, ${getRankTheme(resolvedDisplayRank.tier).accent}66 0%, ${getRankTheme(resolvedDisplayRank.tier).accent}22 45%, transparent 75%)`,
             animation: showRadialFlash ? 'radialFlashAnim 0.25s ease-out forwards' : (intensity >= 6 ? 'majorTierFlashIntense 1.8s ease-out forwards' : 'majorTierFlash 1.5s ease-out forwards'),
             willChange: 'opacity',
           }}
@@ -698,8 +704,8 @@ export function RankSettlementModal({
               <div
                 className="absolute w-56 h-56 sm:w-72 sm:h-72 rounded-full pointer-events-none"
                 style={{
-                  borderColor: getRankTheme(displayRank.tier).accent,
-                  boxShadow: `0 0 30px ${getRankTheme(displayRank.tier).accent}60`,
+                  borderColor: getRankTheme(resolvedDisplayRank.tier).accent,
+                  boxShadow: `0 0 30px ${getRankTheme(resolvedDisplayRank.tier).accent}60`,
                   animation: 'shockwaveRing1 0.7s cubic-bezier(0.1, 0.85, 0.25, 1) forwards',
                   willChange: 'transform, opacity, border-width',
                 }}
@@ -708,8 +714,8 @@ export function RankSettlementModal({
               <div
                 className="absolute w-56 h-56 sm:w-72 sm:h-72 rounded-full pointer-events-none"
                 style={{
-                  borderColor: getRankTheme(displayRank.tier).accent,
-                  boxShadow: `0 0 35px ${getRankTheme(displayRank.tier).accent}40`,
+                  borderColor: getRankTheme(resolvedDisplayRank.tier).accent,
+                  boxShadow: `0 0 35px ${getRankTheme(resolvedDisplayRank.tier).accent}40`,
                   animation: 'shockwaveRing2 1.0s cubic-bezier(0.1, 0.85, 0.25, 1) 0.08s forwards',
                   willChange: 'transform, opacity, border-width',
                 }}
@@ -748,7 +754,7 @@ export function RankSettlementModal({
           {/* Soft Centered Ambient Backlight */}
           <div
             className="absolute w-64 h-64 rounded-full blur-[80px] opacity-25 pointer-events-none transition-all duration-700"
-            style={{ backgroundColor: getRankTheme(displayRank.tier).accent }}
+            style={{ backgroundColor: getRankTheme(resolvedDisplayRank.tier).accent }}
           />
 
           
@@ -757,8 +763,8 @@ export function RankSettlementModal({
             <div className="relative w-full h-full flex items-center justify-center z-10">
               <div className="absolute inset-0 flex items-center justify-center">
                 <RankCrestBadge
-                  tier={displayRank.tier}
-                  division={displayRank.division}
+                  tier={resolvedDisplayRank.tier}
+                  division={resolvedDisplayRank.division}
                   size={176}
                   priority={true}
                   className=""
@@ -841,9 +847,9 @@ export function RankSettlementModal({
 
           {/* Geometric High-Contrast Rank Title: Individual Character Stagger (0.03s apart, scale 1.3 -> 1.0) */}
           <h1 className="text-3xl sm:text-5xl font-sans font-bold tracking-[0.18em] uppercase text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)] flex items-center justify-center flex-wrap">
-            {displayRank.name.toUpperCase().split('').map((char, idx) => (
+            {resolvedDisplayRank.name.toUpperCase().split('').map((char, idx) => (
               <span
-                key={`${displayRank.name.toUpperCase()}-${idx}`}
+                key={`${resolvedDisplayRank.name.toUpperCase()}-${idx}`}
                 className="inline-block"
                 style={{
                   animation: prefersReducedMotion ? 'none' : `charStamp 0.22s cubic-bezier(0.16, 1, 0.3, 1) ${idx * 30}ms both`,
@@ -860,8 +866,8 @@ export function RankSettlementModal({
           <div
             className="w-32 sm:w-48 h-[1.5px] mt-2 mb-2 rounded-full"
             style={{
-              background: `linear-gradient(90deg, transparent, ${getRankTheme(displayRank.tier).accent}, transparent)`,
-              boxShadow: `0 0 10px ${getRankTheme(displayRank.tier).accent}80`,
+              background: `linear-gradient(90deg, transparent, ${getRankTheme(resolvedDisplayRank.tier).accent}, transparent)`,
+              boxShadow: `0 0 10px ${getRankTheme(resolvedDisplayRank.tier).accent}80`,
               animation: prefersReducedMotion ? 'none' : 'ruleWipeOut 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards',
               willChange: 'transform, opacity',
             }}
@@ -929,7 +935,7 @@ export function RankSettlementModal({
               className="h-full rounded-full relative z-0"
               style={{
                 width: `${Math.min(100, Math.max(0, progressRatio * 100))}%`,
-                background: `linear-gradient(90deg, ${getRankTheme(displayRank.tier).accent}, ${activeBarColor})`,
+                background: `linear-gradient(90deg, ${getRankTheme(resolvedDisplayRank.tier).accent}, ${activeBarColor})`,
                 boxShadow: `0 0 14px ${activeBarColor}80`,
                 willChange: 'width',
               }}
@@ -1007,9 +1013,9 @@ export function RankSettlementModal({
                 <div
                   className="w-8 h-8 rounded-lg flex items-center justify-center border shadow-sm"
                   style={{
-                    backgroundColor: `${getRankTheme(displayRank.tier).accent}20`,
-                    borderColor: `${getRankTheme(displayRank.tier).accent}40`,
-                    color: getRankTheme(displayRank.tier).accent,
+                    backgroundColor: `${getRankTheme(resolvedDisplayRank.tier).accent}20`,
+                    borderColor: `${getRankTheme(resolvedDisplayRank.tier).accent}40`,
+                    color: getRankTheme(resolvedDisplayRank.tier).accent,
                   }}
                 >
                   <Info className="w-4 h-4" />
@@ -1080,7 +1086,7 @@ export function RankSettlementModal({
                   <div className="pt-2 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
                     <span>Next Milestone:</span>
                     <span className="font-medium text-white">
-                      <span style={{ color: getRankTheme(displayRank.tier).accent }}>{nextTierName}</span>{' '}
+                      <span style={{ color: getRankTheme(resolvedDisplayRank.tier).accent }}>{nextTierName}</span>{' '}
                       <span className="text-slate-400 font-mono">({remainingRP.toLocaleString()} RP away)</span>
                     </span>
                   </div>

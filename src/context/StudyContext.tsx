@@ -33,8 +33,10 @@ import {
 } from '../lib/rankedSystem';
 import {
   calculateSeasonRp,
+  getAuthoritativeKnownSeasonRp,
   getCurrentMonthFocusSeconds,
   resolveLiveSeasonStats,
+  resolveSettlementRpRange,
 } from '../lib/ranks';
 import { getCachedUserState, saveCachedUserState } from '../lib/userCache';
 import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
@@ -1108,19 +1110,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' });
 
-      // Guarantee state profile does not lag behind dynamic soft-reset baseline
+      // Guarantee state profile does not lag behind dynamic soft-reset baseline without regressing higher known RP
+      const existingBaseRp = Math.min(
+        HARD_RESET_CAP_RP,
+        Math.max(0, Number((user as any)?.season_base_rp ?? (user as any)?.carryover_rp ?? 0))
+      );
+      const safeCarryoverRp = Math.max(userReset.startingRP, existingBaseRp);
+      const existingSeasonRp = Number(user.seasonRp ?? (user as any)?.rp ?? 0) || 0;
+      const safeSeasonRp = Math.max(live.seasonRp, getAuthoritativeKnownSeasonRp(user));
+      const safeRankTier = getRankTier(safeSeasonRp);
+
       if (
         user.currentSeasonId !== currentMonth ||
-        Number((user as any)?.season_base_rp ?? 0) !== userReset.startingRP ||
-        Number(user.seasonRp ?? 0) !== live.seasonRp
+        safeCarryoverRp !== existingBaseRp ||
+        safeSeasonRp > existingSeasonRp
       ) {
         if (isMounted) {
           updateProfile({
-            rp: live.seasonRp,
-            seasonRp: live.seasonRp,
-            season_base_rp: userReset.startingRP,
-            carryover_rp: userReset.startingRP,
-            rank_title: live.rankTier.name,
+            rp: safeSeasonRp,
+            seasonRp: safeSeasonRp,
+            season_base_rp: safeCarryoverRp,
+            carryover_rp: safeCarryoverRp,
+            rank_title: safeRankTier.fullTitle,
             currentSeasonId: currentMonth,
           });
         }
@@ -3458,7 +3469,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (isUuid) {
           let { data: dbSessions, error: sessError } = await supabase
             .from('study_sessions')
-            .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
+            .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
             .eq('user_id', activeUserId)
             .order('started_at', { ascending: false });
 
@@ -3481,11 +3492,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             setSessions(mappedSessions);
             persistSessionsToLocalStorage(mappedSessions, activeUserId);
 
-            // Update real streak, total study seconds, and evaluate official monthly Season RP
+            // Update real streak, total study seconds, and evaluate official monthly Season RP from all DB rows
             const realStreak = calculateStreak(mappedSessions);
             setCachedStreak(realStreak, undefined, activeUserId);
             const realTotalSeconds = calculateNonOverlappingSeconds(mappedSessions);
-            const liveStats = resolveLiveSeasonStats(userRef.current, mappedSessions);
+            const liveStats = resolveLiveSeasonStats(userRef.current, dbSessions);
             const currentSeasonRp = liveStats.seasonRp;
             const carryoverRp = liveStats.startingRp;
             const rankDetails = liveStats.rankTier;
@@ -3683,7 +3694,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       let { data: dbSessions, error } = await supabase
         .from('study_sessions')
-        .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
+        .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
         .eq('user_id', activeUserId)
         .order('started_at', { ascending: false });
 
@@ -3707,7 +3718,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const realStreak = calculateStreak(sessionsToUse);
         setCachedStreak(realStreak);
         const realTotalSeconds = calculateNonOverlappingSeconds(sessionsToUse);
-        const liveStats = resolveLiveSeasonStats(currentUser, sessionsToUse);
+        const liveStats = resolveLiveSeasonStats(currentUser, dbSessions);
         const currentSeasonRp = liveStats.seasonRp;
         const carryoverRp = liveStats.startingRp;
         const rankDetails = liveStats.rankTier;
@@ -4388,6 +4399,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isPersistingSessionRef.current = true;
     try {
 
+      const preSessionKnownRp = getAuthoritativeKnownSeasonRp(userRef.current);
       const subjectList = Array.isArray(subjects) ? subjects : [];
       let activeSubject =
         subjectOverride ||
@@ -4637,17 +4649,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       } catch { }
       const lastStreakBonusDate = currentUser?.last_streak_bonus_date || currentUser?.lastStreakBonusDate || localStreakBonusDate;
       const hasStreakOrGoal = (currentUser?.streakDays || 0) > 0 || totalToday >= dailyGoalSeconds;
-      const liveStatsNow = resolveLiveSeasonStats(currentUser, allSessionsNow);
-      const carryoverRp = liveStatsNow.startingRp;
-      const currentMonthSeconds = getCurrentMonthFocusSeconds(allSessionsNow);
-      const currentMonthSecondsBefore = Math.max(0, currentMonthSeconds - effectiveSeconds);
-
-      const prevRP = calculateSeasonRp(carryoverRp, currentMonthSecondsBefore);
-      const computedNewRP = calculateSeasonRp(carryoverRp, currentMonthSeconds);
       // Competitive Anti-Exploit: Only award RP and rank tier advancement if verified by server (or guest mode)
       const isEligibleForRP = !activeUser?.id || isServerValidated;
-      const gainedRP = isEligibleForRP ? Math.max(0, computedNewRP - prevRP) : 0;
-      const newRP = isEligibleForRP ? computedNewRP : prevRP;
+      const {
+        effectiveBaseRp: carryoverRp,
+        prevRP,
+        newRP,
+        gainedRP,
+      } = resolveSettlementRpRange({
+        user: currentUser,
+        sessionsBefore: sessions,
+        sessionsAfter: allSessionsNow,
+        durationSeconds: effectiveSeconds,
+        knownPreSessionRp: preSessionKnownRp,
+        isEligibleForRP,
+      });
 
       const rpBreakdown = calculateSessionRP(effectiveSeconds, {
         hasStreakOrGoal,

@@ -7,6 +7,7 @@ import {
   calculateSeasonRp,
   getOldRankTierFromRp,
 } from './rankedSystem';
+import { getCachedUserState, isRealUserAccount } from './userCache';
 
 export interface RankTier {
   tier: RankTierName;
@@ -214,5 +215,93 @@ export function resolveLiveSeasonStats(
     startingRp,
     currentMonthSeconds,
     rankTitle: currentTier.name,
+  };
+}
+
+/**
+ * Returns the highest verified Season RP known for the user from profile state,
+ * carryover baseline, optional external context (e.g. RankContext), or same-user cache.
+ */
+export function getAuthoritativeKnownSeasonRp(user: any, extraKnownRp: number = 0): number {
+  const userSeasonRp = Number(user?.seasonRp ?? user?.season_rp ?? user?.rp ?? 0) || 0;
+  const userBaseRp = Math.min(
+    HARD_RESET_CAP_RP,
+    Math.max(0, Number(user?.season_base_rp ?? user?.carryover_rp ?? 0) || 0)
+  );
+  const extraRp = Math.max(0, Number(extraKnownRp || 0) || 0);
+
+  let cachedRp = 0;
+  let cachedEntryRp = 0;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const uid = user?.id;
+      if (isRealUserAccount(uid)) {
+        const cachedState = getCachedUserState(uid);
+        if (cachedState && (!cachedState.userId || cachedState.userId === uid)) {
+          cachedRp = Number(cachedState.rp ?? cachedState.profile?.seasonRp ?? 0) || 0;
+        }
+        const entryRaw = localStorage.getItem(`studyio_cached_user_entry_${uid}`);
+        if (entryRaw) {
+          const entryParsed = JSON.parse(entryRaw);
+          if (entryParsed && typeof entryParsed === 'object') {
+            cachedEntryRp = Number(entryParsed.season_rp || 0) || 0;
+          }
+        }
+      }
+    } catch { }
+  }
+
+  return Math.max(0, Math.round(Math.max(userSeasonRp, userBaseRp, extraRp, cachedRp, cachedEntryRp)));
+}
+
+/**
+ * Computes pre- and post-session RP for RankSettlementModal and profile updates.
+ * Anchors pre-session RP against the known live Season RP baseline captured before saving
+ * so missing/unhydrated/filtered sessions cannot regress a rank (e.g. Bronze IV -> Bronze I).
+ */
+export function resolveSettlementRpRange(params: {
+  user: any;
+  sessionsBefore: any[];
+  sessionsAfter: any[];
+  durationSeconds: number;
+  knownPreSessionRp?: number;
+  isEligibleForRP?: boolean;
+}): {
+  effectiveBaseRp: number;
+  prevRP: number;
+  newRP: number;
+  gainedRP: number;
+  currentMonthSeconds: number;
+} {
+  const {
+    user,
+    sessionsBefore,
+    sessionsAfter,
+    durationSeconds,
+    knownPreSessionRp = 0,
+    isEligibleForRP = true,
+  } = params;
+
+  const { startingRp: effectiveBaseRp } = resolveLiveSeasonStats(user, sessionsBefore);
+  const currentMonthSeconds = getCurrentMonthFocusSeconds(sessionsAfter);
+  const safeDuration = Math.max(0, Math.floor(durationSeconds || 0));
+  const currentMonthSecondsBefore = Math.max(0, currentMonthSeconds - safeDuration);
+
+  const sessionPrevRP = calculateSeasonRp(effectiveBaseRp, currentMonthSecondsBefore);
+  const sessionNewRP = calculateSeasonRp(effectiveBaseRp, currentMonthSeconds);
+  const sessionDeltaRP = Math.max(0, sessionNewRP - sessionPrevRP);
+
+  const knownFloorRp = getAuthoritativeKnownSeasonRp(user, knownPreSessionRp);
+  const prevRP = Math.max(sessionPrevRP, knownFloorRp);
+  const gainedRP = isEligibleForRP ? sessionDeltaRP : 0;
+  const newRP = isEligibleForRP ? Math.max(sessionNewRP, prevRP + gainedRP) : prevRP;
+
+  return {
+    effectiveBaseRp,
+    prevRP,
+    newRP,
+    gainedRP,
+    currentMonthSeconds,
   };
 }
