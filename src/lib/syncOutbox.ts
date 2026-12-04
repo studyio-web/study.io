@@ -185,21 +185,38 @@ export async function flushSyncOutbox(): Promise<void> {
 
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        let supabaseClient: ReturnType<typeof getSupabase> | null = null;
         try {
-          const supabase = getSupabase();
-          if (supabase) {
-            const { data } = await supabase.auth.getSession();
+          supabaseClient = getSupabase();
+          if (supabaseClient) {
+            const { data } = await supabaseClient.auth.getSession();
             if (data?.session?.access_token) {
               headers['Authorization'] = `Bearer ${data.session.access_token}`;
             }
           }
         } catch {}
 
-        const res = await fetch('/api/sync', {
+        let res = await fetch('/api/sync', {
           method: 'POST',
           headers,
           body: JSON.stringify(event),
         });
+
+        if (res.status === 401 && supabaseClient) {
+          try {
+            const { data: refreshed } = await supabaseClient.auth.refreshSession();
+            if (refreshed?.session?.access_token) {
+              res = await fetch('/api/sync', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${refreshed.session.access_token}`,
+                },
+                body: JSON.stringify(event),
+              });
+            }
+          } catch {}
+        }
 
         if (res.ok) {
           const json = await res.json().catch(() => ({}));

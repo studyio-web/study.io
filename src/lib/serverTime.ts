@@ -237,14 +237,32 @@ export async function saveValidatedSession(
         headers['Authorization'] = `Bearer ${bearerToken}`;
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
-      const res = await fetch('/api/sessions/save', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(safeInput),
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timeoutId));
+      const postSave = async (hdrs: Record<string, string>) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        return fetch('/api/sessions/save', {
+          method: 'POST',
+          headers: hdrs,
+          body: JSON.stringify(safeInput),
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timeoutId));
+      };
+
+      let res = await postSave(headers);
+
+      // On 401 (e.g. rotated mobile WebView JWT after background sleep), refresh once and retry
+      if (res.status === 401 && supabase) {
+        try {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          const newToken = refreshed?.session?.access_token;
+          if (newToken) {
+            res = await postSave({
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${newToken}`,
+            });
+          }
+        } catch {}
+      }
 
       if (res.ok) {
         const json = await res.json();

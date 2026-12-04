@@ -6,16 +6,16 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.5',
-    buildCode: 2,
-    minRequiredVersion: '2.5',
-    minRequiredBuild: 2,
-    releaseDate: '2026-11-24',
-    title: 'Study.io v2.5 Required Update',
-    message: 'A required update is available with essential timer security, keyguard privacy, and background tracking stability. Please update to continue using Study.io.',
+    version: '2.6',
+    buildCode: 3,
+    minRequiredVersion: '2.6',
+    minRequiredBuild: 3,
+    releaseDate: '2026-12-04',
+    title: 'Study.io v2.6 Required Update',
+    message: 'A required update is available with mobile login persistence, Pomodoro save reliability, faster Rooms loading, and rank accuracy fixes. Please update to continue using Study.io.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
-    apkSize: '105 MB',
+    apkSize: '106 MB',
     mandatory: true,
   };
 

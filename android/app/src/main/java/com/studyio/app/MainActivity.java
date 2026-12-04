@@ -19,6 +19,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.OrientationEventListener;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ServiceWorkerController;
 import android.webkit.ServiceWorkerWebSettings;
@@ -191,6 +192,15 @@ public class MainActivity extends BridgeActivity {
 
         // Enable aggressive Android WebView caching & offline resilience
         if (getBridge() != null && getBridge().getWebView() != null) {
+            try {
+                CookieManager cookieManager = CookieManager.getInstance();
+                cookieManager.setAcceptCookie(true);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    cookieManager.setAcceptThirdPartyCookies(getBridge().getWebView(), true);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "CookieManager config skipped", e);
+            }
             WebSettings webSettings = getBridge().getWebView().getSettings();
             boolean isOnline = isNetworkAvailable();
             webSettings.setCacheMode(isOnline ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
@@ -301,6 +311,9 @@ public class MainActivity extends BridgeActivity {
                         hasRetriedFromCache = false;
                         isShowingOfflineFallback = false;
                     }
+                    try {
+                        CookieManager.getInstance().flush();
+                    } catch (Exception ignored) {}
                 }
 
                 @Override
@@ -390,6 +403,13 @@ public class MainActivity extends BridgeActivity {
                 @JavascriptInterface
                 public String getNativeDeviceId() {
                     return getOrCreatePersistentDeviceId();
+                }
+
+                @JavascriptInterface
+                public void flushCookies() {
+                    try {
+                        CookieManager.getInstance().flush();
+                    } catch (Exception ignored) {}
                 }
 
                 @JavascriptInterface
@@ -562,12 +582,18 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         isAppInForeground = false;
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {}
     }
 
     @Override
     public void onStop() {
         super.onStop();
         isAppInForeground = false;
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Exception ignored) {}
     }
 
     @Override

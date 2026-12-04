@@ -2,7 +2,13 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
-import { getRankTier, calculateSeasonRp, HARD_RESET_CAP_RP } from '@/lib/ranks';
+import {
+  getRankTier,
+  calculateSeasonRp,
+  HARD_RESET_CAP_RP,
+  isWrenAccount,
+  resolveAccountSeasonCarryover,
+} from '@/lib/ranks';
 import { LeaderboardEntry } from '@/types';
 
 export const runtime = 'nodejs';
@@ -175,12 +181,9 @@ export async function GET(req: NextRequest) {
       const thisMonthSec = thisMonthSecondsByUser[p.id] || 0;
       const tfSec = timeframeSecondsByUser[p.id] || 0;
 
-      // Carryover is strictly from season_base_rp (capped at HARD_RESET_CAP_RP)
-      let carryoverRp = Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(p.season_base_rp || 0)));
-      const isWren = p.username === 'wren' || p.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
-      if (isWren) {
-        carryoverRp = 2500;
-      }
+      // Carryover comes from season_base_rp plus any verified restoration baseline
+      const isWren = isWrenAccount(p);
+      const carryoverRp = resolveAccountSeasonCarryover(p, Number(p.season_base_rp || 0));
       const seasonRp = calculateSeasonRp(carryoverRp, thisMonthSec);
 
       // Single source of truth for tier evaluation

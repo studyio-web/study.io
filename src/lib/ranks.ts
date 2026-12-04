@@ -6,6 +6,9 @@ import {
   HARD_RESET_CAP_RP,
   calculateSeasonRp,
   getOldRankTierFromRp,
+  isWrenAccount,
+  isJaneAccount,
+  resolveAccountSeasonCarryover,
 } from './rankedSystem';
 import { getCachedUserState, isRealUserAccount } from './userCache';
 
@@ -23,7 +26,14 @@ export interface RankTier {
   imagePath: string;
 }
 
-export { HARD_RESET_CAP_RP, calculateSeasonRp, getOldRankTierFromRp };
+export {
+  HARD_RESET_CAP_RP,
+  calculateSeasonRp,
+  getOldRankTierFromRp,
+  isWrenAccount,
+  isJaneAccount,
+  resolveAccountSeasonCarryover,
+};
 
 function getBadgeFilename(config: RankTierConfig): string {
   if (config.imagePath) {
@@ -192,7 +202,7 @@ export function resolveLiveSeasonStats(
   rankTitle: string;
 } {
   const rawCarryover = Number(user?.season_base_rp ?? user?.carryover_rp ?? 0);
-  const startingRp = Math.min(HARD_RESET_CAP_RP, Math.max(0, rawCarryover));
+  const startingRp = resolveAccountSeasonCarryover(user, rawCarryover);
 
   const currentMonthSeconds = getCurrentMonthFocusSeconds(sessions || []);
   const finalSeasonRp = calculateSeasonRp(startingRp, currentMonthSeconds);

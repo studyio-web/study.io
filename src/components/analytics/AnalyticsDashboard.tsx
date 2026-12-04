@@ -335,7 +335,6 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
         return;
       }
 
-      // Dynamic subject color lookup: Map each session to current active color from user's subjects list
       const matchedSubject = subjectList.find(
         (sub) =>
           sub && (
@@ -343,13 +342,12 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
             (sessionSubjectName && sub.name && sub.name.trim().toLowerCase() === sessionSubjectName.toLowerCase())
           )
       );
-      if (!matchedSubject) return;
 
-      const subjectLabel = matchedSubject?.name || sessionSubjectName || 'Unknown';
+      const subjectLabel = matchedSubject?.name || sessionSubjectName || 'General Study';
       const rawSessionColor = (s.subjectColor && s.subjectColor !== '#5A6B6A' ? s.subjectColor : null) || (s as any).subject_color;
       const displayColor = matchedSubject?.color || rawSessionColor || '#10b981';
 
-      const groupKey = (matchedSubject?.id || subjectLabel).toLowerCase();
+      const groupKey = (matchedSubject?.id || sessionSubjectId || subjectLabel).toLowerCase();
 
       if (map[groupKey]) {
         map[groupKey].sessions.push(s);

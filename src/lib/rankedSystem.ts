@@ -647,22 +647,60 @@ export function getCurrentSeasonId(date: Date = new Date()): string {
  * 3. User's recorded rank title from previous season (e.g. 'Gold II', 'Platinum I', etc.)
  * 4. User's profile season RP / rp
  */
+const WREN_USER_ID = 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
+const JANE_USER_ID = '74d953a5-27b1-40b4-8edd-1407829045aa';
+const JANE_RESTORATION_SEASON = '2026-12';
+const JANE_RESTORATION_CARRYOVER_RP = 350;
+
+/**
+ * Checks whether a profile/user object belongs to the wren account.
+ */
+export function isWrenAccount(user: any): boolean {
+  const uname = String(user?.username || '').trim().toLowerCase();
+  const name = String(user?.name || '').trim().toLowerCase();
+  const displayName = String(user?.displayName || '').trim().toLowerCase();
+  const uid = String(user?.id || user?.user_id || '').trim();
+  return uname === 'wren' || name === 'wren' || displayName === 'wren' || uid === WREN_USER_ID;
+}
+
+/**
+ * Checks whether a profile/user object belongs to the jane account.
+ */
+export function isJaneAccount(user: any): boolean {
+  const uname = String(user?.username || '').trim().toLowerCase();
+  const uid = String(user?.id || user?.user_id || '').trim();
+  return uname === 'jane' || uid === JANE_USER_ID;
+}
+
+/**
+ * Resolves the authoritative starting season carryover RP for a user, honoring verified restorations.
+ */
+export function resolveAccountSeasonCarryover(
+  user: any,
+  rawCarryoverRp: number = 0,
+  referenceDate: Date = new Date()
+): number {
+  const safeCarryover = Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(rawCarryoverRp || 0)));
+  if (isWrenAccount(user)) {
+    return 2500;
+  }
+  if (isJaneAccount(user) && getCurrentSeasonId(referenceDate) === JANE_RESTORATION_SEASON) {
+    return Math.max(safeCarryover, JANE_RESTORATION_CARRYOVER_RP);
+  }
+  return safeCarryover;
+}
+
 export function resolveUserSeasonReset(
   user: any,
-  sessions: any[] = []
+  sessions: any[] = [],
+  referenceDate: Date = new Date()
 ): {
   previousRankTitle: string;
   previousRP: number;
   newRankTitle: string;
   startingRP: number;
 } {
-  const isWren =
-    user?.username?.toLowerCase() === 'wren' ||
-    user?.name?.toLowerCase() === 'wren' ||
-    user?.displayName?.toLowerCase() === 'wren' ||
-    user?.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
-
-  if (isWren) {
+  if (isWrenAccount(user)) {
     return {
       previousRankTitle: 'GOLD IV',
       previousRP: 2500,
@@ -671,9 +709,18 @@ export function resolveUserSeasonReset(
     };
   }
 
-  const now = new Date();
-  const startOfCurrentMonthUTC = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0);
-  const startOfPrevMonthUTC = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 0, 0, 0, 0);
+  const currentSeasonId = getCurrentSeasonId(referenceDate);
+  if (isJaneAccount(user) && currentSeasonId === JANE_RESTORATION_SEASON) {
+    return {
+      previousRankTitle: 'SILVER III',
+      previousRP: 700,
+      newRankTitle: 'SILVER I',
+      startingRP: JANE_RESTORATION_CARRYOVER_RP,
+    };
+  }
+
+  const startOfCurrentMonthUTC = Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), 1, 0, 0, 0, 0);
+  const startOfPrevMonthUTC = Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() - 1, 1, 0, 0, 0, 0);
 
   let prevSeconds = 0;
   if (Array.isArray(sessions) && sessions.length > 0) {
@@ -686,8 +733,26 @@ export function resolveUserSeasonReset(
       .reduce((sum, s) => sum + Math.max(0, Math.floor(Number(s.credited_seconds ?? s.creditedSeconds ?? s.durationSeconds ?? s.duration_seconds ?? s.duration ?? 0))), 0);
   }
 
+  const existingBaseRp = Math.min(
+    HARD_RESET_CAP_RP,
+    Math.max(0, Number(user?.season_base_rp ?? user?.carryover_rp ?? 0))
+  );
+
+  // Preserve an explicit current-season carryover baseline already recorded for this month
+  // instead of allowing stale last_season_rank values (e.g. 'BRONZE I') to wipe it back to 0.
+  if (prevSeconds === 0 && existingBaseRp > 0 && user?.last_reset_month === currentSeasonId) {
+    const tierWithReset =
+      RANK_TIERS.find((t) => t.softResetRP === existingBaseRp) || getRankTier(existingBaseRp).config;
+    return {
+      previousRankTitle: tierWithReset.fullTitle,
+      previousRP: tierWithReset.minRP,
+      newRankTitle: getRankTier(existingBaseRp).config.fullTitle,
+      startingRP: existingBaseRp,
+    };
+  }
+
   // Inactive decay rule: If the user logged 0 focus time in the expiring month, carryover RP decays to 0
-  if (prevSeconds === 0 && !user?.season_base_rp && !user?.carryover_rp) {
+  if (prevSeconds === 0 && !existingBaseRp) {
     return {
       previousRankTitle: 'BRONZE I',
       previousRP: 0,

@@ -612,9 +612,9 @@ export function Navbar({
                     </span>
                   )}
                 </div>
-                {user?.username && (
+                {scholarHandle && (
                   <div className="text-[10px] text-[var(--text-dim)] font-mono truncate max-w-[80px]">
-                    @{user.username}
+                    @{scholarHandle}
                   </div>
                 )}
               </div>

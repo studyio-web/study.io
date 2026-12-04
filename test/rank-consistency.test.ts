@@ -5,7 +5,9 @@ import {
   calculateSeasonRp,
   resolveLiveSeasonStats,
   resolveSettlementRpRange,
+  resolveAccountSeasonCarryover,
 } from '../src/lib/ranks';
+import { resolveUserSeasonReset } from '../src/lib/rankedSystem';
 import { calculateRankTier } from '../src/lib/rankings';
 
 describe('Rank Consistency & Tier Invariance Specification', () => {
@@ -236,5 +238,48 @@ describe('Rank Consistency & Tier Invariance Specification', () => {
     assert.equal(res.gainedRP, 0);
     assert.equal(res.newRP, 240);
     assert.equal(getRankTier(res.newRP).name, 'Bronze IV');
+  });
+
+  it('restores Jane Silver I (350 carryover + 41 Dec RP = 391 RP) in 2026-12 without spilling into 2027-01', () => {
+    const decDate = new Date('2026-12-04T12:00:00.000Z');
+    const janDate = new Date('2027-01-05T12:00:00.000Z');
+    const janeProfile = {
+      id: '74d953a5-27b1-40b4-8edd-1407829045aa',
+      username: 'jane',
+      season_base_rp: 0,
+      last_season_rank: 'BRONZE I',
+      last_reset_month: '2026-12',
+    };
+
+    const decCarryover = resolveAccountSeasonCarryover(janeProfile, janeProfile.season_base_rp, decDate);
+    assert.equal(decCarryover, 350);
+
+    const decSeasonRp = calculateSeasonRp(decCarryover, 1500); // 1500s (25m) -> +41 RP
+    assert.equal(decSeasonRp, 391);
+    assert.equal(getRankTier(decSeasonRp).name, 'Silver I');
+
+    const decReset = resolveUserSeasonReset(janeProfile, [], decDate);
+    assert.equal(decReset.startingRP, 350);
+    assert.equal(decReset.newRankTitle, 'SILVER I');
+    assert.equal(decReset.previousRankTitle, 'SILVER III');
+
+    // In 2027-01, the temporary 2026-12 restoration does not carry forward unconditionally
+    assert.equal(resolveAccountSeasonCarryover(janeProfile, 0, janDate), 0);
+  });
+
+  it('preserves explicit same-season season_base_rp in resolveUserSeasonReset when stale last_season_rank is BRONZE I', () => {
+    const decDate = new Date('2026-12-04T12:00:00.000Z');
+    const restoredUser = {
+      id: 'some-restored-user',
+      username: 'otheruser',
+      season_base_rp: 350,
+      season_rp: 375,
+      last_season_rank: 'BRONZE I',
+      last_reset_month: '2026-12',
+    };
+
+    const reset = resolveUserSeasonReset(restoredUser, [], decDate);
+    assert.equal(reset.startingRP, 350);
+    assert.equal(reset.newRankTitle, 'SILVER I');
   });
 });

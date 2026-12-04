@@ -54,23 +54,23 @@ const normalizeAvatar = (val?: string | null): string => {
 };
 
 export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: ProfileModalProps) {
-  const { user: contextUser, updateProfile } = useAuth();
+  const { user: contextUser, updateProfile, refetchProfile } = useAuth();
   const { isPremium, openPremiumModal } = usePremium();
   const user = parentUser || contextUser; // Use parentUser if provided, fallback to contextUser
   const { gamification, sessions } = useStudy();
-  const { userRank: sharedRank } = useRank();
+  const { userRank: sharedRank, refetchRank } = useRank();
   const userRank = sharedRank.tier;
 
   const [displayName, setDisplayName] = useState(() => {
     const resolved = resolveScholarName(user);
-    return resolved === 'Scholar' ? '' : resolved;
+    return resolved === 'Scholar' && !user?.is_onboarded ? '' : resolved;
   });
   const [username, setUsername] = useState(() => resolveScholarHandle(user));
-  const [dailyGoalHours, setDailyGoalHours] = useState(user.dailyGoalHours);
+  const [dailyGoalHours, setDailyGoalHours] = useState(user?.dailyGoalHours ?? 4);
   const [avatarUrl, setAvatarUrl] = useState(() => {
     const currentResolvedName = resolveScholarName(user);
     const currentResolvedHandle = resolveScholarHandle(user);
-    return resolveAppAvatar(user.avatarUrl, currentResolvedHandle || currentResolvedName || user.id);
+    return resolveAppAvatar(user?.avatarUrl, currentResolvedHandle || currentResolvedName || user?.id);
   });
   
   const [isSaving, setIsSaving] = useState(false);
@@ -118,14 +118,15 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
       const currentResolvedHandle = resolveScholarHandle(user);
       setDisplayName(currentResolvedName === 'Scholar' && !user.is_onboarded ? '' : currentResolvedName);
       setUsername(currentResolvedHandle);
-      setDailyGoalHours(user.dailyGoalHours);
+      setDailyGoalHours(user.dailyGoalHours ?? 4);
       
       const effectiveAvatarUrl = resolveAppAvatar(user.avatarUrl, currentResolvedHandle || currentResolvedName || user.id);
       setAvatarUrl(effectiveAvatarUrl);
       
       setErrorMsg('');
 
-      if (!user.is_onboarded && !currentResolvedHandle) {
+      const hasPlaceholderHandle = !user.username || user.username.trim().toLowerCase() === 'scholar';
+      if (!user.is_onboarded && !currentResolvedHandle && hasPlaceholderHandle && currentResolvedName === 'Scholar') {
         rollNewIdentity();
       }
     }
@@ -183,48 +184,102 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
     setErrorMsg("");
     
     try {
-      const usernameChanged = cleanedHandle !== (user.username || '');
-      
-      if (usernameChanged) {
-        if (isCooldownActive) {
+      const existingHandle = resolveScholarHandle(user);
+      const usernameChanged = Boolean(existingHandle) && cleanedHandle !== existingHandle;
+
+      if (cleanedHandle !== existingHandle) {
+        if (usernameChanged && isCooldownActive) {
           throw new Error(`User ID can only be changed once every 30 days. Available again in ${cooldownDaysLeft} days.`);
         }
-        
+
         if (!isValidHandleFormat(cleanedHandle)) {
           throw new Error("Handle must be 3-24 characters, alphanumeric, dashes or underscores only, without consecutive special characters.");
         }
-        
+
         if (!isAppropriateHandle(cleanedHandle)) {
           throw new Error("Handle contains restricted or inappropriate terms. Please choose a different identity.");
         }
       }
 
       const finalAvatarUrl = resolveAvatarImage(avatarUrl) || avatarUrl || '';
-
-      // Call the Server Action instead of direct client-side Supabase updates
-      const res = await updateScholarProfile({
+      const goalMinutes = Math.max(15, Math.round(Number(dailyGoalHours || 4) * 60));
+      const payload = {
         name: displayName.trim(),
         username: cleanedHandle,
         avatar_url: finalAvatarUrl,
-        daily_goal_minutes: Number(dailyGoalHours) // the server action expects daily_goal_minutes, but wait, the local context expects daily_goal_hours. I'll pass dailyGoalHours for now.
-      });
+        daily_goal_minutes: goalMinutes,
+      };
 
-      if (!res.success) {
-        throw new Error(res.error || "Failed to save profile.");
+      let saveRes: { success: boolean; error?: string } | null = null;
+      const supabase = getSupabase();
+
+      // 1. Prefer Bearer-authenticated API route (works reliably inside Android/iOS WebViews)
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (supabase) {
+          const { data: sessData } = await supabase.auth.getSession();
+          let token = sessData?.session?.access_token;
+          if (!token) {
+            const { data: refreshed } = await supabase.auth.refreshSession();
+            token = refreshed?.session?.access_token;
+          }
+          if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+          }
+        }
+
+        let apiRes = await fetch('/api/profile/update', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+
+        if (apiRes.status === 401 && supabase) {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          const newToken = refreshed?.session?.access_token;
+          if (newToken) {
+            apiRes = await fetch('/api/profile/update', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${newToken}`,
+              },
+              body: JSON.stringify(payload),
+            });
+          }
+        }
+
+        const apiJson = await apiRes.json().catch(() => null);
+        if (apiJson && (apiRes.ok || typeof apiJson.error === 'string')) {
+          saveRes = apiJson;
+        }
+      } catch {
+        // Fallback to Server Action below
       }
 
-      // Refresh profile context so header updates immediately
+      // 2. Fallback to Next.js Server Action if API fetch failed due to network/routing
+      if (!saveRes) {
+        saveRes = await updateScholarProfile(payload);
+      }
+
+      if (!saveRes.success) {
+        throw new Error(saveRes.error || "Failed to save profile.");
+      }
+
+      // Refresh profile & rank contexts immediately without reloading the mobile WebView
       await updateProfile({
         name: displayName.trim(),
         displayName: displayName.trim(),
         username: cleanedHandle,
-        dailyGoalHours: Number(dailyGoalHours),
+        dailyGoalHours: Number(dailyGoalHours || 4),
         avatarUrl: finalAvatarUrl || undefined,
         is_onboarded: true,
-        ...(usernameChanged ? { username_updated_at: new Date().toISOString() } : {})
+        ...(usernameChanged ? { username_updated_at: new Date().toISOString() } : {}),
       });
+      void refetchProfile(true).catch(() => {});
+      void refetchRank().catch(() => {});
+      toast.success('Profile updated!');
       onClose(); // Only close AFTER successful write
-      window.location.reload(); // Also trigger a full page reload to sync server actions and data fetching
     } catch (err: any) {
       console.error("Failed to update profile:", err);
       setErrorMsg(err.message || "Failed to save profile");
@@ -449,7 +504,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
               </button>
               <button
                 type="submit"
-                disabled={isSaving || displayName.trim().length < 2 || cleanedHandle.length < 3 || (cleanedHandle !== (user.username || '') && isCooldownActive) || !handleIsAppropriate || !displayNameIsAppropriate}
+                disabled={isSaving || displayName.trim().length < 2 || cleanedHandle.length < 3 || (Boolean(resolveScholarHandle(user)) && cleanedHandle !== resolveScholarHandle(user) && isCooldownActive) || !handleIsAppropriate || !displayNameIsAppropriate}
                 className="flex-1 py-3 px-4 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-bold uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(245,158,11,0.2)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSaving ? (

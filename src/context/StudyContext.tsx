@@ -230,16 +230,38 @@ export function normalizeStudySessions(
   return list
     .filter(s => {
       if (!s || typeof s !== 'object') return false;
-      const duration = Number(s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? (s as any).seconds ?? 0);
+      const duration = Number(
+        (s as any).credited_seconds ??
+        s.durationSeconds ??
+        (s as any).duration_seconds ??
+        (s as any).duration ??
+        (s as any).seconds ??
+        0
+      );
       if (duration <= 0) return false;
-      const rawName = ((s as any).subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
-      const subId = (s.subjectId || (s as any).subject_id || '').trim();
-      const hasMatchedSub = validSubjects.some(sub => sub && ((subId && sub.id === subId) || (rawName && sub.name && sub.name.trim().toLowerCase() === rawName)));
-      return hasMatchedSub;
+      const rawName = (
+        (s as any).subject_name ||
+        s.subjectName ||
+        (s as any).subject?.name ||
+        (s as any).subjects?.name ||
+        (typeof (s as any).subject === 'string' ? (s as any).subject : '') ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      if (rawName === 'unassigned') return false;
+      return true;
     })
     .map((s, idx): StudySession => {
       const subjectId = (s.subjectId || (s as any).subject_id || '').trim();
-      const rawSubjectName = ((s as any).subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim();
+      const rawSubjectName = (
+        (s as any).subject_name ||
+        s.subjectName ||
+        (s as any).subject?.name ||
+        (s as any).subjects?.name ||
+        (typeof (s as any).subject === 'string' ? (s as any).subject : '') ||
+        ''
+      ).trim();
 
       const matchedSub = validSubjects.find(
         sub => sub && (
@@ -248,7 +270,9 @@ export function normalizeStudySessions(
         )
       );
 
-      const resolvedName = matchedSub?.name || (rawSubjectName && rawSubjectName.toLowerCase() !== 'unassigned' ? rawSubjectName : 'Unknown');
+      const resolvedName =
+        matchedSub?.name ||
+        (rawSubjectName && rawSubjectName.toLowerCase() !== 'unassigned' ? rawSubjectName : 'General Study');
       const resolvedColor =
         matchedSub?.color ||
         (s.subjectColor && s.subjectColor !== '#5A6B6A' ? s.subjectColor : null) ||
@@ -269,6 +293,7 @@ export function normalizeStudySessions(
 
       return {
         id: s.id || `sess-${Date.now()}-${idx}`,
+        client_session_id: s.client_session_id || (s as any).clientSessionId,
         userId: s.userId || (s as any).user_id || currentUser?.id || 'guest',
         userName: s.userName || currentUser?.displayName || 'Scholar',
         userAvatar: s.userAvatar || currentUser?.avatarUrl,
@@ -3469,18 +3494,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (isUuid) {
           let { data: dbSessions, error: sessError } = await supabase
             .from('study_sessions')
-            .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
+            .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id, subjects(name, color)')
             .eq('user_id', activeUserId)
             .order('started_at', { ascending: false });
 
           if (sessError?.code === '42703') {
             const fb = await supabase
               .from('study_sessions')
-              .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+              .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, subjects(name, color)')
               .eq('user_id', activeUserId)
               .order('started_at', { ascending: false });
-            dbSessions = fb.data as any;
-            sessError = fb.error;
+            if (fb.error) {
+              const fb2 = await supabase
+                .from('study_sessions')
+                .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+                .eq('user_id', activeUserId)
+                .order('started_at', { ascending: false });
+              dbSessions = fb2.data as any;
+              sessError = fb2.error;
+            } else {
+              dbSessions = fb.data as any;
+              sessError = fb.error;
+            }
           }
 
           if (sessError) {
@@ -3694,22 +3729,60 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       let { data: dbSessions, error } = await supabase
         .from('study_sessions')
-        .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id')
+        .select('id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode, client_session_id, subjects(name, color)')
         .eq('user_id', activeUserId)
         .order('started_at', { ascending: false });
 
       if (error?.code === '42703') {
         const fb = await supabase
           .from('study_sessions')
-          .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+          .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode, subjects(name, color)')
           .eq('user_id', activeUserId)
           .order('started_at', { ascending: false });
-        dbSessions = fb.data as any;
-        error = fb.error;
+        if (fb.error) {
+          const fb2 = await supabase
+            .from('study_sessions')
+            .select('id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode')
+            .eq('user_id', activeUserId)
+            .order('started_at', { ascending: false });
+          dbSessions = fb2.data as any;
+          error = fb2.error;
+        } else {
+          dbSessions = fb.data as any;
+          error = fb.error;
+        }
       }
 
       if (!error && dbSessions) {
-        const mappedSessions = normalizeStudySessions(dbSessions, subjects, currentUser);
+        let subjectsToUse = Array.isArray(subjects) ? subjects : [];
+        const knownSubIds = new Set(subjectsToUse.map(s => s?.id).filter(Boolean));
+        const hasMissingSub = dbSessions.some((s: any) => s?.subject_id && !knownSubIds.has(s.subject_id));
+
+        if (subjectsToUse.length === 0 || hasMissingSub) {
+          try {
+            const { data: latestDbSubs } = await supabase
+              .from('subjects')
+              .select('*')
+              .eq('user_id', activeUserId)
+              .order('created_at', { ascending: true });
+            if (Array.isArray(latestDbSubs) && latestDbSubs.length > 0) {
+              const mappedDbSubs: Subject[] = latestDbSubs.map((s: any) => ({
+                id: s.id,
+                name: s.name || '',
+                color: s.color || '#10B981',
+                userId: s.user_id,
+                createdAt: s.created_at,
+                is_archived: Boolean(s.is_archived),
+                daily_goal_minutes: s.daily_goal_minutes ?? s.target_minutes ?? 60,
+                targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
+              }));
+              subjectsToUse = deduplicateSubjects([...mappedDbSubs, ...subjectsToUse]);
+              setSubjectsState(subjectsToUse);
+            }
+          } catch {}
+        }
+
+        const mappedSessions = normalizeStudySessions(dbSessions, subjectsToUse, currentUser);
 
         setSessions(mappedSessions);
         persistSessionsToLocalStorage(mappedSessions, activeUserId);
@@ -4575,18 +4648,39 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
 
           if (insertedRecordIds.length === 0 && sessionPayloads.length > 0) {
-            const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-            if (isOffline) {
-              console.log('[StudyContext] Offline detected; enqueuing session payloads to outbox.');
-              for (const payload of sessionPayloads) {
-                await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
+            console.log('[StudyContext] Server save did not complete; preserving session in Dexie & sync outbox.');
+            for (const payload of sessionPayloads) {
+              if (typeof window !== 'undefined' && db && db.sessions) {
+                try {
+                  await db.sessions.put({
+                    id: payload.client_session_id,
+                    user_id: activeUser.id,
+                    duration_seconds: payload.duration_seconds,
+                    credited_seconds: payload.duration_seconds,
+                    raw_seconds: payload.duration_seconds,
+                    overlap_seconds_removed: 0,
+                    overlap_adjusted: false,
+                    started_at: payload.started_at,
+                    ended_at: payload.ended_at,
+                    subject_id: payload.subject_id,
+                    mode: payload.mode,
+                    notes: payload.notes,
+                    client_session_id: payload.client_session_id,
+                    offline_synced: false,
+                    created_at: new Date().toISOString(),
+                  });
+                } catch {}
               }
+              await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
             }
           }
         } catch (err) {
-          console.error('StudyContext: Exception inserting validated session:', err);
+          console.error('StudyContext: Exception inserting validated session, queueing fallback:', err);
+          for (const payload of sessionPayloads) {
+            await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at).catch(() => {});
+          }
         }
-        if (insertedRecordIds.length === 0 && (wasExplicitlyDeduplicated || (typeof navigator !== 'undefined' && navigator.onLine))) {
+        if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
           recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
           return false;
         }
@@ -5536,11 +5630,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       flushSyncOutbox().catch(() => { });
     }
 
+    const handleReconnectSynced = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.event?.entity_type === 'session') {
+        void refetchSessions().catch(() => { });
+        window.dispatchEvent(new CustomEvent('studypulse:session-saved'));
+      }
+    };
+    window.addEventListener('studyio:reconnect-synced', handleReconnectSynced);
+
     return () => {
       unsubTimer();
       unsubSync();
+      window.removeEventListener('studyio:reconnect-synced', handleReconnectSynced);
     };
-  }, []);
+  }, [refetchSessions]);
 
   return (
     <StudyContext.Provider

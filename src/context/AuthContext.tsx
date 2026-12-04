@@ -13,7 +13,7 @@ import { getCurrentSeasonId, resolveUserSeasonReset, getRankBadgePath } from '..
 import { getLevelFromLifetimeXP, getScholarTitle } from '../lib/gamification';
 import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar } from '../lib/avatars';
 import { getCachedUserState, saveCachedUserState, clearCachedUserState, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
-import { resolveScholarName, resolveScholarHandle, isRawOAuthName } from '../lib/scholarIdentity';
+import { resolveScholarName, resolveScholarHandle, isRawOAuthName, hasInstitutionalCode } from '../lib/scholarIdentity';
 
 export type StoredAccount = {
   id: string;
@@ -187,11 +187,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     try {
-      const { data: profile } = await supabase
+      const { data: existingProfile, error: profileErr } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', authUser.id)
         .maybeSingle();
+
+      // Do not clobber or recreate profile if query failed transiently on mobile network
+      if (profileErr) {
+        console.warn('[AuthContext] Skipping profile repair due to fetch error:', profileErr.message);
+        return;
+      }
+
+      let profile = existingProfile;
+
+      // Truly new account without a profiles row yet: insert non-colliding initial row
+      if (!profile) {
+        const defaultAvatar = getDeterministicDefaultAvatar(authUser.id);
+        const generatedPlaceholderHandle = `scholar_${authUser.id.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}`;
+        const { data: createdProfile, error: createErr } = await supabase
+          .from('profiles')
+          .upsert(
+            {
+              id: authUser.id,
+              username: generatedPlaceholderHandle,
+              avatar_url: defaultAvatar,
+              xp: 0,
+              lifetime_xp: 0,
+              level: 1,
+              is_onboarded: false,
+            },
+            { onConflict: 'id' }
+          )
+          .select('*')
+          .maybeSingle();
+
+        if (!createErr && createdProfile) {
+          profile = createdProfile;
+        } else {
+          // Minimal fallback row if optional columns (e.g. is_onboarded) differ
+          const { data: minimalProfile } = await supabase
+            .from('profiles')
+            .upsert(
+              {
+                id: authUser.id,
+                username: generatedPlaceholderHandle,
+                avatar_url: defaultAvatar,
+                xp: 0,
+                lifetime_xp: 0,
+                level: 1,
+              },
+              { onConflict: 'id' }
+            )
+            .select('*')
+            .maybeSingle();
+          profile = minimalProfile || {
+            id: authUser.id,
+            username: generatedPlaceholderHandle,
+            avatar_url: defaultAvatar,
+            xp: 0,
+            lifetime_xp: 0,
+            level: 1,
+            is_onboarded: false,
+          };
+        }
+      }
 
       // Compute total accumulated study minutes across all rows in study_sessions for the current user
       let { data: dbSessions, error: sessErr } = await supabase
@@ -326,24 +386,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           supabase.from('profiles').update({ avatar_url: cleanAvatar }).eq('id', authUser.id).then();
         }
 
+        const rawGoal =
+          profile.daily_goal_hours ??
+          (profile.daily_goal_minutes !== undefined && profile.daily_goal_minutes !== null
+            ? Number(profile.daily_goal_minutes) >= 30
+              ? Number((Number(profile.daily_goal_minutes) / 60).toFixed(2))
+              : Number(profile.daily_goal_minutes)
+            : undefined);
+
         setUser(prev => {
           const finalStreak = computedStreak;
           setCachedStreak(finalStreak);
-          const cleanHandle = resolveScholarHandle({ username: profile.username || prev.username, user_metadata: authUser.user_metadata });
+          const rawMetaFull = (authUser.user_metadata?.full_name || authUser.user_metadata?.name || '') as string;
+          const cleanHandle = resolveScholarHandle({
+            username: profile.username || prev.username,
+            is_onboarded: profile.is_onboarded,
+            user_metadata: authUser.user_metadata,
+          });
           const cleanDisplayName = resolveScholarName({
             name: profile.name,
             username: profile.username,
             displayName: profile.display_name || prev.displayName,
+            is_onboarded: profile.is_onboarded,
             user_metadata: authUser.user_metadata,
           });
+          const canKeepExplicitName = Boolean(
+            profile.name &&
+            !hasInstitutionalCode(profile.name) &&
+            (profile.is_onboarded || !isRawOAuthName(profile.name, rawMetaFull))
+          );
           const synced: UserProfile = {
-            id: profile.id,
+            id: profile.id || authUser.id,
             email: authUser.email || prev.email || '',
             username: cleanHandle || '',
-            name: profile.name && !isRawOAuthName(profile.name, authUser.user_metadata?.full_name as string) ? profile.name : undefined,
+            name: canKeepExplicitName ? profile.name : undefined,
             displayName: cleanDisplayName,
             avatarUrl: cleanAvatar,
-            dailyGoalHours: Number(profile.daily_goal_hours ?? prev.dailyGoalHours ?? 4.0),
+            dailyGoalHours: Number(rawGoal ?? prev.dailyGoalHours ?? 4.0),
             streakDays: finalStreak,
             level: calculatedLevel,
             levelTitle: calculatedTitle,
@@ -370,6 +449,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             introCompletedAt: profile.intro_completed_at ?? prev.introCompletedAt ?? null,
             createdAt: profile.created_at || prev.createdAt || new Date().toISOString(),
             is_onboarded: profile.is_onboarded ?? prev.is_onboarded,
+            username_updated_at: profile.username_updated_at ?? (prev as any).username_updated_at,
             user_metadata: {
               ...(authUser.user_metadata || {}),
               avatar_url: undefined,
@@ -390,29 +470,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } catch {}
           return synced;
         });
-      } else {
-        const defaultAvatar = getDeterministicDefaultAvatar(authUser.id);
-        await supabase.from('profiles').upsert({
-          id: authUser.id,
-          username: 'Scholar',
-          avatar_url: defaultAvatar,
-          xp: 0,
-          lifetime_xp: 0,
-          level: 1,
-        });
       }
     } catch {
       // fallback
     }
   }, []);
 
-  // Deep-link listener for Capacitor return trip: intercept com.studyio.app://auth?code=...
+  // Deep-link listener for Capacitor return trip (both warm resume and cold launch URL):
+  // intercept com.studyio.app://auth?code=...
+  const processedDeepLinksRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     let handle: { remove: () => Promise<void> } | undefined;
 
-    CapacitorApp.addListener('appUrlOpen', async (event) => {
+    const handleOAuthDeepLink = async (rawUrl: string) => {
+      if (!rawUrl || processedDeepLinksRef.current.has(rawUrl)) return;
+      processedDeepLinksRef.current.add(rawUrl);
       try {
-        const rawUrl = event.url || '';
         console.log('[Capacitor] appUrlOpen intercepted deep link:', rawUrl);
         let code: string | null = null;
 
@@ -448,10 +521,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setIsAuthenticated(true);
               try {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
+                (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch {}
               await syncSupabaseProfile(supabase, data.session.user);
               setIsLoading(false);
-              // Navigate directly to the authenticated Timer UI and bypass mobile download screen
               window.location.replace('/dashboard');
               return;
             }
@@ -477,6 +550,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setIsAuthenticated(true);
               try {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
+                (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch {}
               await syncSupabaseProfile(supabase, data.session.user);
               setIsLoading(false);
@@ -496,6 +570,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error('[Capacitor] appUrlOpen processing error:', err);
         setIsLoading(false);
       }
+    };
+
+    CapacitorApp.addListener('appUrlOpen', async (event) => {
+      await handleOAuthDeepLink(event.url || '');
     })
       .then((h) => {
         handle = h;
@@ -503,6 +581,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((err) => {
         console.warn('Capacitor appUrlOpen listener error:', err);
       });
+
+    CapacitorApp.getLaunchUrl()
+      .then((launchResult) => {
+        if (launchResult?.url) {
+          void handleOAuthDeepLink(launchResult.url);
+        }
+      })
+      .catch(() => {});
 
     return () => {
       handle?.remove();
@@ -546,11 +632,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           })) : null;
         }
 
-        const liveStats = resolveLiveSeasonStats(data, dbSessions || []);
         const userReset = resolveUserSeasonReset(data, dbSessions || []);
+        const resolvedCarryover = Math.max(Number(data.season_base_rp || 0), userReset.startingRP);
+        const liveStats = resolveLiveSeasonStats(
+          { ...data, season_base_rp: resolvedCarryover },
+          dbSessions || []
+        );
         const newStartingRP = liveStats.startingRp;
         const resolvedSeasonRp = liveStats.seasonRp;
-        const resolvedRankTitle = liveStats.rankTitle || userReset.newRankTitle;
+        const resolvedRankTitle = liveStats.rankTier.fullTitle || userReset.newRankTitle;
         const prevRankTitle = userReset.previousRankTitle;
         const newBadge = liveStats.rankTier.badge;
         let lastResetMonth = data.last_reset_month;
@@ -641,9 +731,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }).eq('id', user.id).then();
           }
 
+          const cleanHandle = resolveScholarHandle({
+            username: data.username || prev.username,
+            is_onboarded: data.is_onboarded ?? prev.is_onboarded,
+            user_metadata: prev.user_metadata,
+          });
+          const resolvedDisplayName = resolveScholarName({
+            name: data.name,
+            username: data.username || prev.username,
+            displayName: data.display_name || prev.displayName,
+            is_onboarded: data.is_onboarded ?? prev.is_onboarded,
+            user_metadata: prev.user_metadata,
+          });
+          const rawMetaFull = (prev.user_metadata?.full_name || prev.user_metadata?.name || '') as string;
+          const canKeepExplicitName = Boolean(
+            data.name &&
+            !hasInstitutionalCode(data.name) &&
+            (data.is_onboarded || !isRawOAuthName(data.name, rawMetaFull))
+          );
+
           const updated: UserProfile = {
             ...prev,
-            displayName: data.username || data.display_name || data.name || prev.username || prev.displayName,
+            username: cleanHandle || prev.username || '',
+            name: canKeepExplicitName ? data.name : prev.name,
+            displayName: resolvedDisplayName,
             avatarUrl: resolvedAvatar,
             dailyGoalHours: data.daily_goal_hours ?? prev.dailyGoalHours,
             streakDays: finalStreak,
@@ -666,13 +777,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             intro_completed_at: data.intro_completed_at ?? prev.intro_completed_at ?? null,
             introCompletedAt: data.intro_completed_at ?? prev.introCompletedAt ?? null,
             is_onboarded: data.is_onboarded ?? prev.is_onboarded,
+            username_updated_at: data.username_updated_at ?? (prev as any).username_updated_at,
             user_metadata: {
               ...(prev.user_metadata || {}),
               level: resolvedLevel,
               levelTitle: resolvedScholarTitle,
             }
           };
-          try { localStorage.setItem('studypulse_active_user', JSON.stringify(updated)); } catch {}
+          try {
+            localStorage.setItem('studypulse_active_user', JSON.stringify(updated));
+            saveCachedUserState({
+              profile: updated,
+              streakCount: finalStreak,
+              rankBadge: newBadge,
+              rankTitle: resolvedRankTitle,
+              rp: resolvedSeasonRp,
+            });
+          } catch {}
           return updated;
         });
       }
@@ -795,9 +916,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await syncSupabaseProfile(supabase, session.user);
       } else {
         const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-        if (isOffline && hasCachedAuth) {
-          console.log('[Auth] App started offline with stored session; preserving auth state.');
+        const hasOAuthParams =
+          typeof window !== 'undefined' &&
+          (window.location.search.includes('code=') ||
+            window.location.hash.includes('access_token='));
+        if ((isOffline || hasOAuthParams) && hasCachedAuth) {
+          console.log('[Auth] Preserving cached auth state while offline or completing OAuth.');
           setIsAuthenticated(true);
+        } else if (hasOAuthParams) {
+          console.log('[Auth] OAuth callback parameters detected; deferring session teardown.');
         } else {
           setIsAuthenticated(false);
           setUser(INITIAL_USER);
@@ -828,24 +955,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isSubscribed) return;
       if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
         try {
-          localStorage.removeItem('studypulse_sessions');
           localStorage.removeItem('studypulse_cached_profile');
-          localStorage.removeItem('studypulse_todos');
           localStorage.removeItem('studypulse_active_sessions');
           if (session?.user) {
             const currentActiveUserRaw = localStorage.getItem('studypulse_active_user');
             if (currentActiveUserRaw) {
               const parsed = JSON.parse(currentActiveUserRaw);
               if (parsed?.id && parsed.id !== session.user.id) {
-                // Different account detected! Clear previous user active cache and rank cache immediately
+                // Different account detected! Clear previous user caches immediately
                 localStorage.removeItem('studypulse_active_user');
+                localStorage.removeItem('studypulse_sessions');
+                localStorage.removeItem('studypulse_todos');
+                localStorage.removeItem(`study_io_sessions_${parsed.id}`);
+                localStorage.removeItem(`study_io_todos_${parsed.id}`);
                 clearRankCache(parsed.id);
                 clearRankCache();
                 clearCachedStreak(parsed.id);
               }
             }
-            localStorage.removeItem(`study_io_sessions_${session.user.id}`);
-            localStorage.removeItem(`study_io_todos_${session.user.id}`);
           }
         } catch {}
       }
@@ -854,9 +981,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsAuthenticated(true);
         try {
           localStorage.setItem('studypulse_is_authenticated', 'true');
-          localStorage.removeItem(`study_io_selected_subject_${session.user.id}`);
           localStorage.removeItem('study_io_selected_subject_guest');
           localStorage.removeItem('studypulse_selected_subject_id');
+          (window as any).AndroidFullscreenBridge?.flushCookies?.();
         } catch {}
         await syncSupabaseProfile(supabase, session.user);
         if (typeof window !== 'undefined') {
@@ -878,11 +1005,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearCachedUserState();
         } catch {}
       } else {
-        // If network is offline, do NOT sign the user out on transient token refresh failure
+        // Do NOT log the user out on transient TOKEN_REFRESHED / INITIAL_SESSION null events in mobile WebViews.
         const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-        if (isOffline && hasCachedAuth) {
-          console.log('[Auth] Preserving user session across offline state.');
-          return;
+        const stillHasCachedSession = hasValidCachedSession();
+        if (isOffline || stillHasCachedSession) {
+          console.log('[Auth] Preserving session on non-signout auth event:', event);
+          try {
+            const { data: verifyData } = await supabase.auth.getSession();
+            if (verifyData?.session?.user && isSubscribed) {
+              setIsAuthenticated(true);
+              await syncSupabaseProfile(supabase, verifyData.session.user);
+              return;
+            }
+          } catch {}
+          if (stillHasCachedSession) {
+            return;
+          }
         }
         setIsAuthenticated(false);
         setUser(INITIAL_USER);
@@ -1226,6 +1364,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (supabase && prev.id && !prev.id.startsWith('user-scholar') && !prev.id.startsWith('guest')) {
         const payload: Record<string, any> = {};
 
+        if (updates.name !== undefined && updates.name !== prev.name) {
+          payload.name = String(updates.name).trim();
+        }
+        if (updates.is_onboarded !== undefined && updates.is_onboarded !== prev.is_onboarded) {
+          payload.is_onboarded = Boolean(updates.is_onboarded);
+        }
         if (updates.username !== undefined && updates.username !== prev.username) {
           payload.username = updates.username.trim().toLowerCase();
         }

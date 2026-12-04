@@ -21,11 +21,15 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.5');
+  const [targetVersion, setTargetVersion] = useState<string>('2.6');
+  const [updateMessage, setUpdateMessage] = useState<string>(
+    'A critical update is required to continue using Study.io. This release fixes mobile login persistence, session saving, faster Rooms loading, and rank accuracy.'
+  );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [apkSize, setApkSize] = useState<string>('105 MB');
+  const [apkSize, setApkSize] = useState<string>('106 MB');
   const hasMountedRef = useRef(false);
+  const lastCheckAtRef = useRef<number>(0);
 
   const checkVersion = useCallback(async () => {
     // Only enforce mandatory update on native Android application environments
@@ -56,12 +60,13 @@ export function MandatoryUpdateGate() {
     const versionData: VersionData | null = await fetchServerAppVersion();
 
     if (versionData) {
-      setTargetVersion(versionData.version || '2.5');
+      setTargetVersion(versionData.version || '2.6');
+      if (versionData.message) setUpdateMessage(versionData.message);
       if (versionData.downloadUrl) setDownloadUrl(versionData.downloadUrl);
       if (versionData.apkSize) setApkSize(versionData.apkSize);
 
-      const minBuild = versionData.minRequiredBuild ?? versionData.buildCode ?? 2;
-      const minVersion = versionData.minRequiredVersion || versionData.version || '2.5';
+      const minBuild = versionData.minRequiredBuild ?? versionData.buildCode ?? 3;
+      const minVersion = versionData.minRequiredVersion || versionData.version || '2.6';
 
       try {
         localStorage.setItem(STORAGE_KEY_MIN_BUILD, String(minBuild));
@@ -93,8 +98,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.5',
-            cachedMinBuild || '2'
+            cachedMinVersion || '2.6',
+            cachedMinBuild || '3'
           );
           if (requiresUpdate) {
             setIsUpdateRequired(true);
@@ -105,9 +110,47 @@ export function MandatoryUpdateGate() {
   }, []);
 
   useEffect(() => {
-    if (hasMountedRef.current) return;
-    hasMountedRef.current = true;
-    checkVersion();
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      lastCheckAtRef.current = Date.now();
+      checkVersion();
+    }
+
+    const triggerRecheck = () => {
+      const now = Date.now();
+      if (now - lastCheckAtRef.current < 15000) return;
+      lastCheckAtRef.current = now;
+      checkVersion();
+    };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        triggerRecheck();
+      }
+    };
+
+    window.addEventListener('online', triggerRecheck);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let stateListener: { remove: () => void } | null = null;
+    if (isNativeAndroid()) {
+      import('@capacitor/app')
+        .then(({ App }) =>
+          App.addListener('appStateChange', ({ isActive }) => {
+            if (isActive) triggerRecheck();
+          })
+        )
+        .then((handle) => {
+          stateListener = handle;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('online', triggerRecheck);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      stateListener?.remove();
+    };
   }, [checkVersion]);
 
   // Intercept hardware Android back button to prevent dismissing this gate
@@ -188,7 +231,7 @@ export function MandatoryUpdateGate() {
 
         {/* Description */}
         <p className="text-xs sm:text-sm text-zinc-300/90 leading-relaxed mb-6 font-sans">
-          A critical update is required to continue using Study.io. This release includes important timer security, lockscreen protection, and background sync reliability.
+          {updateMessage}
         </p>
 
         {/* Primary Action Button */}

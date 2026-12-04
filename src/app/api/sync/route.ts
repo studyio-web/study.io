@@ -24,30 +24,41 @@ export async function POST(req: NextRequest) {
     let user: any = null;
     let dbClient = supabase;
 
-    // 1. Authenticate via cookies or Authorization Bearer header
-    const {
-      data: { user: cookieUser },
-    } = await supabase.auth.getUser();
-
-    if (cookieUser) {
-      user = cookieUser;
-    } else {
-      const authHeader = req.headers.get('authorization');
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7).trim();
-        if (token) {
-          const { data: tokenData } = await supabase.auth.getUser(token);
+    // 1. Authenticate via Authorization Bearer JWT (mobile WebView / reliable) or SSR cookies
+    const authHeader = req.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7).trim();
+      if (token) {
+        try {
+          const admin = getSupabaseAdmin();
+          const { data: tokenData } = await admin.auth.getUser(token);
           if (tokenData?.user) {
             user = tokenData.user;
-            const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-            const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-            if (url && anonKey) {
-              dbClient = createSupabaseClient(url, anonKey, {
-                global: { headers: { Authorization: `Bearer ${token}` } },
-              });
-            }
           }
+        } catch {
+          try {
+            const { data: tokenData } = await supabase.auth.getUser(token);
+            if (tokenData?.user) {
+              user = tokenData.user;
+              const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+              const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+              if (url && anonKey) {
+                dbClient = createSupabaseClient(url, anonKey, {
+                  global: { headers: { Authorization: `Bearer ${token}` } },
+                });
+              }
+            }
+          } catch {}
         }
+      }
+    }
+
+    if (!user) {
+      const {
+        data: { user: cookieUser },
+      } = await supabase.auth.getUser();
+      if (cookieUser) {
+        user = cookieUser;
       }
     }
 

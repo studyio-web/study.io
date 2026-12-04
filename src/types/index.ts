@@ -83,6 +83,7 @@ export type UserProfile = {
   seasonRp?: number;
   last_acknowledged_season?: string;
   username_changed_at?: string;
+  username_updated_at?: string;
   rp?: number;
   rank_title?: string;
   season_base_rp?: number;

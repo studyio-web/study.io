@@ -77,4 +77,39 @@ describe('Scholar Identity & Google Account Privacy Specification', () => {
     assert.strictEqual(resolveScholarHandle(null), '');
     assert.strictEqual(resolveScholarHandle(undefined), '');
   });
+
+  it('preserves trailing-digit handles and onboarded names such as amosbinu017', () => {
+    assert.strictEqual(isRawOAuthName('amosbinu017'), false);
+    assert.strictEqual(isRawOAuthName('alex99'), false);
+
+    const onboardedUser: Partial<UserProfile> = {
+      id: 'usr-amos',
+      email: 'amosbinu017@gmail.com',
+      name: 'Amos Binu',
+      username: 'amosbinu017',
+      is_onboarded: true,
+      user_metadata: {
+        full_name: 'Amos Binu',
+      },
+    };
+
+    assert.strictEqual(resolveScholarName(onboardedUser), 'Amos Binu');
+    assert.strictEqual(resolveScholarHandle(onboardedUser), 'amosbinu017');
+
+    const handleOnlyAmos: Partial<UserProfile> = {
+      id: 'usr-amos-2',
+      username: 'amosbinu017',
+      user_metadata: {
+        full_name: 'Amos Binu',
+      },
+    };
+    assert.strictEqual(resolveScholarName(handleOnlyAmos), 'amosbinu017');
+    assert.strictEqual(resolveScholarHandle(handleOnlyAmos), 'amosbinu017');
+
+    // Placeholder "Scholar" handle on un-onboarded users must not show as @scholar
+    assert.strictEqual(
+      resolveScholarHandle({ id: 'usr-new', username: 'Scholar', is_onboarded: false }),
+      ''
+    );
+  });
 });

@@ -11,7 +11,15 @@ import React, {
 } from 'react';
 import { useAuth } from './AuthContext';
 import { useStudy } from './StudyContext';
-import { getRankTier, getNextTier, RankTier, HARD_RESET_CAP_RP, calculateSeasonRp } from '@/lib/ranks';
+import {
+  getRankTier,
+  getNextTier,
+  RankTier,
+  HARD_RESET_CAP_RP,
+  calculateSeasonRp,
+  isWrenAccount,
+  resolveAccountSeasonCarryover,
+} from '@/lib/ranks';
 import { getSupabase } from '@/lib/supabase';
 import { LeaderboardEntry } from '@/types';
 import { useDevRankPreview } from '@/lib/devRankPreview';
@@ -158,6 +166,10 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
 
   const prevUserIdRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
+  const pendingRefetchRef = useRef<boolean>(false);
+  const latestUserIdRef = useRef<string | undefined>(user?.id);
+  latestUserIdRef.current = user?.id;
+  const fetchRankDataRef = useRef<() => Promise<void>>(async () => {});
 
   const [prevRankUserId, setPrevRankUserId] = useState<string | null>(user?.id || null);
   if (user?.id !== prevRankUserId) {
@@ -207,8 +219,13 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
   }, [user?.id]);
 
   const fetchRankData = useCallback(async () => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      pendingRefetchRef.current = true;
+      return;
+    }
+    const requestedUserId = user?.id;
     inFlightRef.current = true;
+    pendingRefetchRef.current = false;
     setIsFetching(true);
 
     try {
@@ -226,7 +243,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
           } catch {}
         }
 
-        const url = `/api/leaderboard?timeframe=${timeframe}${user?.id ? `&userId=${encodeURIComponent(user.id)}` : ''}`;
+        const url = `/api/leaderboard?timeframe=${timeframe}${requestedUserId ? `&userId=${encodeURIComponent(requestedUserId)}` : ''}`;
         const res = await fetch(url, {
           cache: 'no-store',
           headers,
@@ -236,46 +253,50 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
           const data = await res.json();
           if (data.success && Array.isArray(data.entries)) {
             apiSucceeded = true;
-            setLeaderboard(data.entries);
-            const nowTs = Date.now();
-            setLastUpdated(nowTs);
-            try {
-              localStorage.setItem('studyio_rank_last_updated', String(nowTs));
-            } catch {}
-            if (typeof window !== 'undefined' && db && db.leaderboard) {
-              db.leaderboard.put({
-                id: timeframe,
-                season_id: 'current',
-                data: data.entries,
-                updated_at: nowTs,
-              }).catch(() => {});
-            }
+            // Ignore stale currentUserEntry assignment if user switched while request was in flight
+            if (latestUserIdRef.current === requestedUserId) {
+              setLeaderboard(data.entries);
+              const nowTs = Date.now();
+              setLastUpdated(nowTs);
+              try {
+                localStorage.setItem('studyio_rank_last_updated', String(nowTs));
+              } catch {}
+              if (typeof window !== 'undefined' && db && db.leaderboard) {
+                db.leaderboard.put({
+                  id: timeframe,
+                  season_id: 'current',
+                  data: data.entries,
+                  updated_at: nowTs,
+                }).catch(() => {});
+              }
 
-            let myEntry: LeaderboardEntry | null = data.currentUserEntry || null;
-            if (!myEntry && user?.id) {
-              myEntry = data.entries.find((e: LeaderboardEntry) => e.user_id === user.id || (user.username && e.username === user.username)) || null;
-            }
-            if (myEntry) {
-              myEntry.is_current_user = true;
-            }
-            setCurrentUserEntry(myEntry);
-
-            if (user?.id) {
-              rankCacheByUserId[user.id] = {
-                entries: data.entries,
-                currentUserEntry: myEntry,
-                timestamp: Date.now(),
-                timeframe,
-              };
+              let myEntry: LeaderboardEntry | null = data.currentUserEntry || null;
+              if (!myEntry && requestedUserId) {
+                myEntry = data.entries.find((e: LeaderboardEntry) => e.user_id === requestedUserId || (user?.username && e.username === user.username)) || null;
+              }
               if (myEntry) {
-                try {
-                  localStorage.setItem(`studyio_cached_user_entry_${user.id}`, JSON.stringify(myEntry));
-                  saveCachedUserState({
-                    rp: myEntry.season_rp,
-                    rankBadge: myEntry.badge,
-                    rankTitle: myEntry.rank_title,
-                  });
-                } catch {}
+                myEntry.is_current_user = true;
+              }
+              setCurrentUserEntry(myEntry);
+
+              if (requestedUserId) {
+                rankCacheByUserId[requestedUserId] = {
+                  entries: data.entries,
+                  currentUserEntry: myEntry,
+                  timestamp: Date.now(),
+                  timeframe,
+                };
+                if (myEntry) {
+                  try {
+                    localStorage.setItem(`studyio_cached_user_entry_${requestedUserId}`, JSON.stringify(myEntry));
+                    saveCachedUserState({
+                      userId: requestedUserId,
+                      rp: myEntry.season_rp,
+                      rankBadge: myEntry.badge,
+                      rankTitle: myEntry.rank_title,
+                    });
+                  } catch {}
+                }
               }
             }
           }
@@ -326,8 +347,9 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
             if (Array.isArray(profiles) && profiles.length > 0) {
               const mapped: LeaderboardEntry[] = profiles.map((p) => {
                 const isMe = Boolean(user?.id && p.id === user.id);
+                const isWren = isWrenAccount(p);
                 const mSec = monthSecsByUser[p.id] || 0;
-                const carryoverRp = Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(p.season_base_rp || 0)));
+                const carryoverRp = resolveAccountSeasonCarryover(p, Number(p.season_base_rp || 0));
                 const seasonRp = calculateSeasonRp(carryoverRp, mSec);
                 const tierObj = getRankTier(seasonRp);
 
@@ -337,8 +359,8 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                   display_name: p.name || p.username || null,
                   username: p.username || null,
                   avatar_url: p.avatar_url || null,
-                  level: Math.max(Number(p.level || 1), getLevelFromLifetimeXP(Number(p.lifetime_xp || 0))),
-                  lifetime_xp: Number(p.lifetime_xp || 0),
+                  level: isWren ? 15 : Math.max(Number(p.level || 1), getLevelFromLifetimeXP(Number(p.lifetime_xp || 0))),
+                  lifetime_xp: isWren ? 35500 : Number(p.lifetime_xp || 0),
                   rank_title: tierObj.name,
                   tier: tierObj.tier,
                   division: tierObj.division,
@@ -379,8 +401,14 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       setIsFetching(false);
       inFlightRef.current = false;
+      if (pendingRefetchRef.current) {
+        pendingRefetchRef.current = false;
+        void fetchRankDataRef.current();
+      }
     }
   }, [timeframe, user?.id]);
+
+  fetchRankDataRef.current = fetchRankData;
 
   // Initial fetch and on timeframe change
   useEffect(() => {
@@ -434,7 +462,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
     );
     const entrySeasonRp = isEntryValid ? Number(currentUserEntry?.season_rp || 0) : 0;
     const userSeasonRp = Number(user?.seasonRp ?? (user as any)?.season_rp ?? user?.rp ?? 0);
-    const userBaseRp = Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(user?.season_base_rp ?? user?.carryover_rp ?? 0)));
+    const userBaseRp = resolveAccountSeasonCarryover(user, Number(user?.season_base_rp ?? user?.carryover_rp ?? 0));
     const cachedStateRp = Number(getCachedUserState(user?.id)?.rp || 0);
     const authoritativeRp = Math.max(entrySeasonRp, userSeasonRp, userBaseRp, cachedStateRp);
 

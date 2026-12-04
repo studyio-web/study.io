@@ -376,7 +376,7 @@ export default function MobileRestrictedPage() {
               href={LATEST_APK_CDN_URL}
               target="_blank"
               rel="noopener noreferrer"
-              download="studyio-v2.5.apk"
+              download="studyio-v2.6.apk"
               onClick={(e) => {
                 e.preventDefault();
                 startApkDownload(LATEST_APK_CDN_URL);
@@ -543,7 +543,7 @@ export default function MobileRestrictedPage() {
                   href={LATEST_APK_CDN_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  download="studyio-v2.5.apk"
+                  download="studyio-v2.6.apk"
                   onClick={(e) => {
                     e.preventDefault();
                     startApkDownload(LATEST_APK_CDN_URL);
