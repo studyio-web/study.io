@@ -396,7 +396,7 @@ export default function DevShotsPage() {
                     <span className="font-mono font-bold text-amber-300 text-sm">#14</span>
                     <RankCrestBadge tier="Gold" division="IV" size={28} interactive={false} />
                     <div>
-                      <div className="text-xs font-bold text-amber-300">You (@wren)</div>
+                      <div className="text-xs font-bold text-amber-300">You (@liam)</div>
                       <div className="text-[10px] font-mono text-slate-400">Gold IV · 1,420 RP</div>
                     </div>
                   </div>
@@ -454,10 +454,10 @@ export default function DevShotsPage() {
                 <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-cyan-950 border border-cyan-500/40 flex items-center justify-center font-bold text-xs text-cyan-300">
-                      W
+                      L
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-white">Wren (You) · Data Structures</div>
+                      <div className="text-xs font-bold text-white">Liam (You) · Data Structures</div>
                       <div className="text-[10px] font-mono text-cyan-400">Deep Focus (25m timer)</div>
                     </div>
                   </div>
@@ -560,11 +560,11 @@ export default function DevShotsPage() {
               </div>
               <div className="flex items-center gap-2 pl-3 border-l border-white/10">
                 <div className="w-8 h-8 rounded-full bg-slate-800 border border-white/20 flex items-center justify-center font-bold text-xs">
-                  W
+                  L
                 </div>
                 <div className="text-left">
-                  <div className="text-xs font-bold text-white">wren</div>
-                  <div className="text-[10px] font-mono text-slate-400">@wren · Lv. 15</div>
+                  <div className="text-xs font-bold text-white">liam</div>
+                  <div className="text-[10px] font-mono text-slate-400">@liam · Lv. 15</div>
                 </div>
               </div>
             </div>
