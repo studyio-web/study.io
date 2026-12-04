@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Logo } from '../Logo';
 import { RankCrestBadge } from '../common/RankCrestBadge';
 import { RANK_TIERS } from '../../lib/rankedSystem';
 import { startApkDownload, LATEST_APK_CDN_URL } from '../../lib/apkDownload';
-import { LandingCursorEffect } from './LandingCursorEffect';
+import { HeroForgeField } from './HeroForgeField';
 import {
   ArrowRight,
   Download,
@@ -242,6 +242,9 @@ function AtmosphereShowcase() {
 export function LandingPage({ onOpenAuth }: LandingPageProps) {
   const [scrolled, setScrolled] = useState(false);
 
+  const heroRef = useRef<HTMLElement | null>(null);
+  const headlineRef = useRef<HTMLHeadingElement | null>(null);
+
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 24);
@@ -260,7 +263,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
   return (
     <main className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
-      <LandingCursorEffect />
       {/* ============================================================ */}
       {/* 1. MINIMAL STICKY NAVIGATION BAR                              */}
       {/* ============================================================ */}
@@ -308,16 +310,31 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       {/* ============================================================ */}
       {/* 2. HERO SECTION                                               */}
       {/* ============================================================ */}
-      <section className="relative pt-12 sm:pt-20 lg:pt-28 pb-20 sm:pb-32 px-4 sm:px-6 overflow-hidden">
+      <section
+        ref={heroRef}
+        className="relative pt-12 sm:pt-20 lg:pt-28 pb-20 sm:pb-32 px-4 sm:px-6 overflow-hidden"
+      >
+        <HeroForgeField heroRef={heroRef} headlineRef={headlineRef} />
+
         {/* Subtle center background radiant glow */}
         <div
           aria-hidden="true"
           className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-amber-500/[0.07] rounded-full blur-[140px] pointer-events-none -z-10"
         />
 
-        <div className="max-w-5xl mx-auto text-center flex flex-col items-center">
+        <div className="relative z-10 max-w-5xl mx-auto text-center flex flex-col items-center">
           {/* Big Hero Display Headline (64-80px desktop, 40px mobile) */}
-          <h1 className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] text-white tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance">
+          <h1
+            ref={headlineRef}
+            style={{
+              backgroundImage:
+                'radial-gradient(240px circle at var(--hx, 50%) var(--hy, 50%), rgba(255, 255, 255, calc(0.88 + 0.12 * var(--hl-op, 0))) 0%, rgba(255, 255, 255, 0.88) 70%)',
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              color: 'transparent',
+            }}
+            className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance"
+          >
             study.io — The focus app built for rank-chasing students
           </h1>
 
