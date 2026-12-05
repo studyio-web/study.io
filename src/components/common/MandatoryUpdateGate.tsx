@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Download, ShieldAlert, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { isNativeAndroid } from '@/lib/timerNotificationPlugin';
 import { startApkDownload, LATEST_APK_CDN_URL } from '@/lib/apkDownload';
 import { isOlderVersion, fetchServerAppVersion, VersionData } from '@/lib/appVersion';
@@ -191,94 +191,79 @@ export function MandatoryUpdateGate() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-title"
-      className="fixed inset-0 z-[999999] flex flex-col items-center justify-center p-4 sm:p-6 bg-[#050507] text-white select-none overflow-y-auto"
+      className="fixed inset-0 z-[999999] flex flex-col items-center justify-center p-4 sm:p-6 bg-[#08090C] text-[var(--text)] select-none overflow-y-auto"
       style={{
         paddingTop: 'max(env(safe-area-inset-top, 0px), 1.5rem)',
         paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 1.5rem)',
       }}
     >
-      {/* Background glow effects */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-amber-500/10 blur-[100px] pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 translate-y-1/2 w-80 h-80 rounded-full bg-amber-600/5 blur-[120px] pointer-events-none" />
-
-      <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center">
-        {/* Brand Icon / Logo with pulse ring */}
-        <div className="relative mb-5 flex items-center justify-center">
-          <div className="absolute -inset-2 rounded-3xl bg-amber-500/20 blur-md animate-pulse" />
-          <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-[#1A1813] to-[#0D0C0A] border border-amber-500/40 flex items-center justify-center shadow-2xl">
-            <Logo className="w-8 h-8" />
+      <div className="w-full max-w-[380px] rounded-3xl bg-[#0F1117] border border-white/[0.08] p-6 shadow-2xl">
+        {/* Brand Header */}
+        <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center gap-2.5">
+            <Logo className="w-7 h-7" />
+            <span className="font-hud font-bold text-base tracking-tight text-white">
+              study.io
+            </span>
           </div>
+          <span className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono font-medium text-slate-300">
+            v{targetVersion}
+          </span>
         </div>
 
-        {/* Status Pill */}
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-300 font-hud text-[11px] font-bold uppercase tracking-wider mb-3">
-          <ShieldAlert className="w-3.5 h-3.5" />
-          <span>MANDATORY UPDATE REQUIRED</span>
-        </div>
-
-        {/* Title */}
-        <h1 id="update-title" className="font-hud font-extrabold text-2xl tracking-tight text-white mb-2">
-          Update Required
+        {/* Title & Message */}
+        <h1 id="update-title" className="text-xl font-bold tracking-tight text-white">
+          Update available
         </h1>
-
-        {/* Version comparison */}
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-mono text-zinc-400 mb-4">
-          <span>Installed: <strong className="text-zinc-300 font-semibold">{installedVersion ? `v${installedVersion}` : (installedBuild ? `Build ${installedBuild}` : 'v1.0')}</strong></span>
-          <span className="text-amber-400 font-bold">→</span>
-          <span>Latest: <strong className="text-amber-400 font-semibold">v{targetVersion}</strong></span>
-          {apkSize && <span className="text-zinc-500 text-[10px]">({apkSize})</span>}
-        </div>
-
-        {/* Description */}
-        <p className="text-xs sm:text-sm text-zinc-300/90 leading-relaxed mb-6 font-sans">
+        <p className="mt-2 text-xs sm:text-sm text-slate-400 leading-relaxed">
           {updateMessage}
         </p>
 
-        {/* Primary Action Button */}
+        {/* Version & Size Row */}
+        <div className="mt-4 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-black/35 border border-white/[0.07] text-xs font-mono">
+          <span className="text-slate-400">
+            {installedVersion ? `v${installedVersion}` : installedBuild ? `Build ${installedBuild}` : 'Old version'}
+            <span className="mx-2 text-slate-600">→</span>
+            <span className="text-white font-semibold">v{targetVersion}</span>
+          </span>
+          {apkSize && <span className="text-slate-500">{apkSize}</span>}
+        </div>
+
+        {/* Primary White CTA Button matching Study.io's UI */}
         <button
           type="button"
           onClick={handleDownload}
           disabled={isDownloading}
-          className="w-full flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400 hover:from-amber-300 hover:to-amber-400 text-black font-hud font-bold text-xs sm:text-sm tracking-wider uppercase transition-all shadow-lg shadow-amber-500/20 active:scale-95 cursor-pointer disabled:opacity-75"
+          className="mt-5 w-full h-12 flex items-center justify-center gap-2 px-5 rounded-xl bg-white hover:bg-neutral-200 text-black font-semibold text-sm transition-all active:scale-[0.98] cursor-pointer disabled:opacity-70"
         >
           <Download className={`w-4 h-4 ${isDownloading ? 'animate-bounce' : ''}`} />
-          <span>{isDownloading ? 'Starting Download...' : 'Download & Install Update'}</span>
+          <span>{isDownloading ? 'Starting download...' : 'Download update'}</span>
         </button>
 
-        {/* Verification Trust Indicator */}
-        <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] font-mono text-emerald-400/90">
-          <ShieldCheck className="w-3.5 h-3.5 stroke-[2] text-emerald-400" />
-          <span>Verified Safe &bull; 100% On-Device Protection</span>
-        </div>
-
-        {/* Installation Instructions */}
-        <div className="w-full mt-4 p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 text-left text-xs space-y-2 text-zinc-400">
-          <div className="font-hud font-bold text-zinc-200 text-[11px] uppercase tracking-wider mb-1 flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-            <span>How to update:</span>
+        {/* Install Steps */}
+        <div className="mt-4 pt-4 border-t border-white/[0.07] space-y-2 text-xs text-slate-400">
+          <div className="flex items-start gap-2.5">
+            <span className="font-mono text-slate-500 shrink-0">1.</span>
+            <span>Tap <span className="text-slate-200 font-medium">Download update</span> above.</span>
           </div>
-          <div className="flex items-start gap-2">
-            <span className="font-mono text-amber-400 font-bold shrink-0">1.</span>
-            <span>Tap <strong>Download & Install Update</strong> above.</span>
+          <div className="flex items-start gap-2.5">
+            <span className="font-mono text-slate-500 shrink-0">2.</span>
+            <span>Open <span className="text-slate-200 font-medium">studyio.apk</span> from your downloads.</span>
           </div>
-          <div className="flex items-start gap-2">
-            <span className="font-mono text-amber-400 font-bold shrink-0">2.</span>
-            <span>When finished, open <strong>studyio.apk</strong> from notifications.</span>
-          </div>
-          <div className="flex items-start gap-2">
-            <span className="font-mono text-amber-400 font-bold shrink-0">3.</span>
-            <span>Tap <strong>Update</strong> when asked, then reopen Study.io.</span>
+          <div className="flex items-start gap-2.5">
+            <span className="font-mono text-slate-500 shrink-0">3.</span>
+            <span>Tap <span className="text-slate-200 font-medium">Update</span>, then reopen study.io.</span>
           </div>
         </div>
 
-        {/* Refresh check button */}
+        {/* Refresh action */}
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-4 text-xs font-medium text-zinc-500 hover:text-zinc-300 transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95 py-2"
+          className="mt-4 w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Already installed? Tap to refresh</span>
+          <span>Already updated? Refresh</span>
         </button>
       </div>
     </div>
