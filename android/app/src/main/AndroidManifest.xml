@@ -106,6 +106,7 @@
                 <action android:name="com.studyio.app.ACTION_TIMER_RESUME" />
                 <action android:name="com.studyio.app.ACTION_TIMER_STOP" />
                 <action android:name="com.studyio.app.ACTION_NOTIFICATION_DELETED" />
+                <action android:name="com.studyio.app.ACTION_RECOVER_SERVICE" />
                 <action android:name="com.studyio.app.ACTION_TIMER_EXACT_FINISH" />
             </intent-filter>
         </receiver>

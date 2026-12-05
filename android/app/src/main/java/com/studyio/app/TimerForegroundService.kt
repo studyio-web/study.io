@@ -31,7 +31,7 @@ class TimerForegroundService : Service() {
 
     companion object {
         private const val TAG = "TimerForegroundService"
-        const val CHANNEL_ID_RUNNING = "timer_running"
+        const val CHANNEL_ID_RUNNING = "timer_running_live"
         const val CHANNEL_ID_ALERTS = "timer_alerts"
         const val NOTIFICATION_ID_RUNNING = 1001
         const val NOTIFICATION_ID_FINISHED = 1002
@@ -105,6 +105,7 @@ class TimerForegroundService : Service() {
         const val ACTION_PAUSE = "com.studyio.app.ACTION_TIMER_PAUSE"
         const val ACTION_RESUME = "com.studyio.app.ACTION_TIMER_RESUME"
         const val ACTION_STOP = "com.studyio.app.ACTION_TIMER_STOP"
+        const val ACTION_RECOVER_NOTIFICATION = "com.studyio.app.ACTION_RECOVER_NOTIFICATION"
         const val ACTION_ALARM_TARGET_REACHED = "com.studyio.app.ACTION_ALARM_TARGET_REACHED"
 
         const val EXTRA_MODE = "mode" // "stopwatch" | "countdown" | "pomodoro"
@@ -285,12 +286,19 @@ class TimerForegroundService : Service() {
 
         fun recoverNotification(context: Context) {
             val inst = instance
-            if (inst != null && isServiceRunning && inst.isRunning && !inst.isPaused) {
-                Log.d(TAG, "Re-anchoring dismissed notification for active running timer...")
+            if (inst != null && (inst.isRunning || inst.isPaused) && !inst.hasCompletedCurrentTarget) {
+                Log.d(TAG, "Re-anchoring dismissed notification for active timer (running=${inst.isRunning}, paused=${inst.isPaused})...")
                 inst.reanchorNotification()
-            } else if (isServiceRunning) {
+                return
+            }
+
+            val prefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+            val wasRunning = prefs.getBoolean("is_running", false)
+            val wasPaused = prefs.getBoolean("is_paused", false)
+            val wasCompleted = prefs.getBoolean("is_completed", false)
+            if ((wasRunning || wasPaused) && !wasCompleted) {
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
-                    action = ACTION_UPDATE
+                    action = ACTION_RECOVER_NOTIFICATION
                 }
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -333,7 +341,89 @@ class TimerForegroundService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var finishRunnable: Runnable? = null
+    private var watchdogRunnable: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun startNotificationWatchdog() {
+        stopNotificationWatchdog()
+        if ((!isRunning && !isPaused) || hasCompletedCurrentTarget) return
+        val runnable = object : Runnable {
+            override fun run() {
+                if ((!isRunning && !isPaused) || hasCompletedCurrentTarget) {
+                    watchdogRunnable = null
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try {
+                        val nm = getSystemService(NotificationManager::class.java)
+                        val isVisible = nm?.activeNotifications?.any { it.id == NOTIFICATION_ID_RUNNING } ?: true
+                        if (!isVisible) {
+                            Log.w(TAG, "Watchdog: timer notification disappeared while active (running=$isRunning, paused=$isPaused). Re-anchoring!")
+                            reanchorNotification()
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Watchdog check failed", e)
+                    }
+                }
+                mainHandler.postDelayed(this, 15_000L)
+            }
+        }
+        watchdogRunnable = runnable
+        mainHandler.postDelayed(runnable, 15_000L)
+    }
+
+    private fun stopNotificationWatchdog() {
+        watchdogRunnable?.let {
+            mainHandler.removeCallbacks(it)
+            watchdogRunnable = null
+        }
+    }
+
+    private fun restoreFromPersistedPrefs(): Int {
+        val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+        val wasRunning = prefs.getBoolean("is_running", false)
+        val wasPaused = prefs.getBoolean("is_paused", false)
+        val wasCompleted = prefs.getBoolean("is_completed", false)
+        if ((wasRunning || wasPaused) && !wasCompleted) {
+            reloadStrictConfig()
+            hasCompletedCurrentTarget = false
+            isRunning = wasRunning || wasPaused
+            isPaused = wasPaused
+            mode = prefs.getString("mode", "stopwatch") ?: "stopwatch"
+            phase = prefs.getString("phase", "work") ?: "work"
+            startedAtMs = prefs.getLong("start_time", System.currentTimeMillis())
+            startedElapsedRealtime = 0L // Fall back cleanly to wall-clock delta across service restart
+            baseElapsedSeconds = prefs.getInt("elapsed_seconds", 0)
+            targetSeconds = prefs.getInt("target_seconds", 0)
+            subject = prefs.getString("subject", "") ?: ""
+
+            val notification = buildTimerNotification()
+            startInForeground(notification)
+            startNotificationWatchdog()
+            if (!isPaused) {
+                acquireWakeLock()
+                scheduleFinishCheckIfNeeded()
+                startStrictMonitoring()
+            } else if (isStrictActive) {
+                acquireWakeLock()
+                startStrictMonitoring()
+            }
+            return START_STICKY
+        } else if (wasCompleted) {
+            mode = prefs.getString("mode", "countdown") ?: "countdown"
+            phase = prefs.getString("phase", "work") ?: "work"
+            targetSeconds = prefs.getInt("target_seconds", 0)
+            baseElapsedSeconds = targetSeconds
+            subject = prefs.getString("subject", "") ?: ""
+            val completedNotification = buildCompletedNotification()
+            val notificationManager = NotificationManagerCompat.from(this)
+            notificationManager.notify(NOTIFICATION_ID_RUNNING, completedNotification)
+            return START_NOT_STICKY
+        } else {
+            handleStop()
+            return START_NOT_STICKY
+        }
+    }
 
     @Volatile
     private var isStrictActive: Boolean = false
@@ -655,53 +745,18 @@ class TimerForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
             Log.d(TAG, "onStartCommand with null intent (system restart). Checking persisted state...")
-            val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
-            val wasRunning = prefs.getBoolean("is_running", false)
-            val wasCompleted = prefs.getBoolean("is_completed", false)
-            if (wasRunning) {
-                reloadStrictConfig()
-                hasCompletedCurrentTarget = false
-                isRunning = true
-                isPaused = prefs.getBoolean("is_paused", false)
-                mode = prefs.getString("mode", "stopwatch") ?: "stopwatch"
-                phase = prefs.getString("phase", "work") ?: "work"
-                startedAtMs = prefs.getLong("start_time", System.currentTimeMillis())
-                startedElapsedRealtime = 0L // Fall back cleanly to wall-clock delta across service restart
-                baseElapsedSeconds = prefs.getInt("elapsed_seconds", 0)
-                targetSeconds = prefs.getInt("target_seconds", 0)
-                subject = prefs.getString("subject", "") ?: ""
-
-                val notification = buildTimerNotification()
-                startInForeground(notification)
-                if (!isPaused) {
-                    acquireWakeLock()
-                    scheduleFinishCheckIfNeeded()
-                    startStrictMonitoring()
-                } else if (isStrictActive) {
-                    acquireWakeLock()
-                    startStrictMonitoring()
-                }
-                return START_STICKY
-            } else if (wasCompleted) {
-                mode = prefs.getString("mode", "countdown") ?: "countdown"
-                phase = prefs.getString("phase", "work") ?: "work"
-                targetSeconds = prefs.getInt("target_seconds", 0)
-                baseElapsedSeconds = targetSeconds
-                subject = prefs.getString("subject", "") ?: ""
-                val completedNotification = buildCompletedNotification()
-                val notificationManager = NotificationManagerCompat.from(this)
-                notificationManager.notify(NOTIFICATION_ID_RUNNING, completedNotification)
-                return START_NOT_STICKY
-            } else {
-                handleStop()
-                return START_NOT_STICKY
-            }
+            return restoreFromPersistedPrefs()
         }
 
         val action = intent.action ?: ACTION_START
         Log.d(TAG, "onStartCommand action: $action")
 
         when (action) {
+            ACTION_RECOVER_NOTIFICATION -> {
+                Log.d(TAG, "onStartCommand: ACTION_RECOVER_NOTIFICATION restoring persisted active timer")
+                return restoreFromPersistedPrefs()
+            }
+
             ACTION_START -> {
                 parseIntentExtras(intent)
                 hasCompletedCurrentTarget = false
@@ -711,6 +766,7 @@ class TimerForegroundService : Service() {
                 savePersistedState()
                 val notification = buildTimerNotification()
                 startInForeground(notification)
+                startNotificationWatchdog()
                 scheduleFinishCheckIfNeeded()
                 startStrictMonitoring()
             }
@@ -722,9 +778,15 @@ class TimerForegroundService : Service() {
                 if (phase != prevPhase || targetSeconds != prevTarget) {
                     hasCompletedCurrentTarget = false
                 }
+                if (!isRunning && !isPaused) {
+                    val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+                    isRunning = prefs.getBoolean("is_running", false)
+                    isPaused = prefs.getBoolean("is_paused", false)
+                }
                 savePersistedState()
                 val notification = buildTimerNotification()
                 startInForeground(notification)
+                startNotificationWatchdog()
                 if (isRunning && !isPaused) {
                     acquireWakeLock()
                     scheduleFinishCheckIfNeeded()
@@ -849,6 +911,7 @@ class TimerForegroundService : Service() {
         savePersistedState()
         val notification = buildTimerNotification()
         startInForeground(notification)
+        startNotificationWatchdog()
         scheduleFinishCheckIfNeeded()
         startStrictMonitoring()
         Log.d(TAG, "Timer resumed at base elapsed: $baseElapsedSeconds seconds")
@@ -857,6 +920,7 @@ class TimerForegroundService : Service() {
     private fun handleStop() {
         Log.d(TAG, "Stopping TimerForegroundService")
         hasCompletedCurrentTarget = false
+        stopNotificationWatchdog()
         cancelScheduledFinishCheck()
         releaseWakeLock()
         stopStrictMonitoring()
@@ -922,7 +986,7 @@ class TimerForegroundService : Service() {
             .setOngoing(isRunning || isPaused)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSilent(true)
@@ -1102,7 +1166,7 @@ class TimerForegroundService : Service() {
             .setCustomBigContentView(expandedView)
 
         val notification = builder.build()
-        if (isTimerActivelyRunning) {
+        if (isRunning || isPaused) {
             notification.flags = notification.flags or
                 Notification.FLAG_ONGOING_EVENT or
                 Notification.FLAG_NO_CLEAR or
@@ -1312,6 +1376,7 @@ class TimerForegroundService : Service() {
 
         if (mode == "pomodoro" || mode == "countdown") {
             Log.d(TAG, "$mode ($phase) completed: preserving completed state and updating notification")
+            stopNotificationWatchdog()
             baseElapsedSeconds = targetSeconds
             isPaused = true
             isRunning = false
@@ -1480,11 +1545,11 @@ class TimerForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = getSystemService(NotificationManager::class.java) ?: return
 
-            // Channel 1: timer_running (LOW importance, no beep on tick)
+            // Channel 1: timer_running_live (DEFAULT importance with sound/vibration disabled so status bar icon stays visible without interrupting)
             val runningChannel = NotificationChannel(
                 CHANNEL_ID_RUNNING,
                 "Running Timer",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Shows live ongoing focus timer in the notification shade"
                 setShowBadge(false)
@@ -1535,11 +1600,41 @@ class TimerForegroundService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopNotificationWatchdog()
         cancelScheduledFinishCheck()
         releaseWakeLock()
         stopStrictMonitoring()
         instance = null
         isServiceRunning = false
+
+        // If the OS/OEM killed this service while a timer is still active, schedule immediate recovery
+        try {
+            val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+            val stillActive = (prefs.getBoolean("is_running", false) || prefs.getBoolean("is_paused", false)) &&
+                !prefs.getBoolean("is_completed", false)
+            if (stillActive && !hasCompletedCurrentTarget) {
+                Log.w(TAG, "TimerForegroundService destroyed unexpectedly while timer active — scheduling recovery")
+                val recoverIntent = Intent(this, TimerNotificationReceiver::class.java).apply {
+                    action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
+                }
+                val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                val pending = PendingIntent.getBroadcast(
+                    this,
+                    890,
+                    recoverIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val triggerAt = SystemClock.elapsedRealtime() + 1000L
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                } else {
+                    alarmManager?.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to schedule service recovery in onDestroy", e)
+        }
+
         Log.d(TAG, "TimerForegroundService destroyed")
     }
 }

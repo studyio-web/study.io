@@ -15,6 +15,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
         const val ACTION_TIMER_RESUME = "com.studyio.app.ACTION_TIMER_RESUME"
         const val ACTION_TIMER_STOP = "com.studyio.app.ACTION_TIMER_STOP"
         const val ACTION_NOTIFICATION_DELETED = "com.studyio.app.ACTION_NOTIFICATION_DELETED"
+        const val ACTION_RECOVER_SERVICE = "com.studyio.app.ACTION_RECOVER_SERVICE"
         const val ACTION_TIMER_EXACT_FINISH = "com.studyio.app.ACTION_TIMER_EXACT_FINISH"
         const val ACTION_STILL_STUDYING_ALERT = "com.studyio.app.ACTION_STILL_STUDYING_ALERT"
         const val ACTION_CONFIRM_STILL_STUDYING = "com.studyio.app.ACTION_CONFIRM_STILL_STUDYING"
@@ -72,9 +73,8 @@ class TimerNotificationReceiver : BroadcastReceiver() {
                 }
             }
 
-            ACTION_NOTIFICATION_DELETED -> {
-                Log.d(TAG, "Notification dismissed by user. Checking recovery status...")
-                // If service is running, re-post the ongoing notification (Android 14 dismissal recovery)
+            ACTION_NOTIFICATION_DELETED, ACTION_RECOVER_SERVICE -> {
+                Log.d(TAG, "Notification recovery triggered ($action). Ensuring ongoing notification is active...")
                 TimerForegroundService.recoverNotification(context)
             }
         }
