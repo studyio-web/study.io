@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { UserProfile, StudyMode } from '../types';
-import { INITIAL_USER, cleanupLegacyDemoData, calculateStreak, getCachedStreak, setCachedStreak, clearCachedStreak } from '../lib/mockData';
+import { INITIAL_USER, cleanupLegacyDemoData, calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak, clearCachedStreak } from '../lib/mockData';
 import { clearRankCache } from './RankContext';
 import { getSupabase } from '../lib/supabase';
 import { isStrictModeSupported } from '../lib/strictModePlugin';
@@ -208,7 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .eq('id', authUser.id)
           .maybeSingle(),
         queryStudySessionsWithCreditedFallback(
-          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', authUser.id),
+          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', authUser.id).order('started_at', { ascending: false }).limit(5000),
           'id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode',
           'id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode'
         ),
@@ -335,10 +335,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const mappedDbSessions = (dbSessions || []).map((s: any) => ({
         id: s.id,
         startTime: s.started_at,
+        endTime: s.ended_at,
         durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
       })) as any;
       const computedStreak = calculateStreak(mappedDbSessions);
-      setCachedStreak(computedStreak);
+      const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions);
+      setCachedStreak(computedStreak, lastStreakStudyDate, authUser.id);
 
       const dbStreak = Number(profile?.streak_days ?? 0);
       if (computedStreak !== dbStreak || (isWrenUser && profile?.level !== 15)) {
@@ -405,7 +407,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setUser(prev => {
           const finalStreak = computedStreak;
-          setCachedStreak(finalStreak);
+          setCachedStreak(finalStreak, lastStreakStudyDate, authUser.id);
           const rawMetaFull = (authUser.user_metadata?.full_name || authUser.user_metadata?.name || '') as string;
           const cleanHandle = resolveScholarHandle({
             username: profile.username || prev.username,
@@ -632,9 +634,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .eq('id', user.id)
           .maybeSingle(),
         queryStudySessionsWithCreditedFallback(
-          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', user.id),
-          'id, user_id, credited_seconds, duration_seconds, started_at',
-          'id, user_id, duration_seconds, started_at'
+          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', user.id).order('started_at', { ascending: false }).limit(5000),
+          'id, user_id, credited_seconds, duration_seconds, started_at, ended_at',
+          'id, user_id, duration_seconds, started_at, ended_at'
         ),
       ]);
 
@@ -660,10 +662,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const mappedSess = (dbSessions || []).map((s: any) => ({
           id: s.id,
           startTime: s.started_at,
+          endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         })) as any;
         const computedStreak = calculateStreak(mappedSess);
-        setCachedStreak(computedStreak);
+        const lastStreakStudyDate = getLastStreakStudyDate(mappedSess);
+        setCachedStreak(computedStreak, lastStreakStudyDate, user.id);
         if (Number(data.streak_days ?? 0) !== computedStreak) {
           data.streak_days = computedStreak;
           try {
@@ -717,7 +721,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setUser(prev => {
           const finalStreak = computedStreak;
-          setCachedStreak(finalStreak);
+          setCachedStreak(finalStreak, lastStreakStudyDate, user.id);
 
           const isWrenUser = data.username === 'wren' || user.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
           const resolvedLifetimeXP = isWrenUser ? 35500 : Math.max(

@@ -4,6 +4,9 @@ import {
   parseMessageContent,
   formatReplyPayload,
   extractMentions,
+  formatMessageDateDivider,
+  formatMessageTimestamp,
+  groupRoomChatMessages,
 } from '../src/components/rooms/ActiveRoom';
 
 describe('Room Chat Replies and Mentions Specification', () => {
@@ -375,5 +378,45 @@ describe('Room Chat Replies and Mentions Specification', () => {
     // Unmuting room-1
     toggleMute('room-1');
     assert.deepEqual(mutedRooms, ['room-2']);
+  });
+
+  it('formats room message date dividers and timestamps with calendar dates', () => {
+    const now = new Date(2026, 11, 6, 10, 30, 0); // Dec 6, 2026 local
+    const todayMsg = new Date(2026, 11, 6, 0, 15, 0);
+    const yesterdayMsg = new Date(2026, 11, 5, 22, 10, 0);
+    const olderSameYearMsg = new Date(2026, 11, 3, 14, 5, 0);
+    const priorYearMsg = new Date(2025, 10, 28, 9, 0, 0);
+
+    assert.equal(formatMessageDateDivider(todayMsg, now), 'Today · Dec 6');
+    assert.equal(formatMessageDateDivider(yesterdayMsg, now), 'Yesterday · Dec 5');
+    assert.equal(formatMessageDateDivider(olderSameYearMsg, now), 'Thu, Dec 3');
+    assert.equal(formatMessageDateDivider(priorYearMsg, now), 'Fri, Nov 28, 2025');
+    assert.equal(formatMessageDateDivider('invalid-date', now), '');
+
+    assert.equal(formatMessageTimestamp(todayMsg, now).startsWith('Dec 6, '), true);
+    assert.equal(formatMessageTimestamp(priorYearMsg, now).startsWith('Nov 28, 2025, '), true);
+    assert.equal(formatMessageTimestamp('', now), '');
+  });
+
+  it('splits consecutive messages from the same user when crossing local calendar days', () => {
+    const dec4Late = new Date(2026, 11, 4, 23, 50, 0).toISOString();
+    const dec5EarlySameUser = new Date(2026, 11, 5, 0, 5, 0).toISOString();
+    const dec5MorningSameUser = new Date(2026, 11, 5, 8, 30, 0).toISOString();
+    const dec5OtherUser = new Date(2026, 11, 5, 8, 35, 0).toISOString();
+
+    const grouped = groupRoomChatMessages([
+      { id: '1', user_id: 'u1', created_at: dec4Late },
+      { id: '2', user_id: 'u1', created_at: dec5EarlySameUser },
+      { id: '3', user_id: 'u1', created_at: dec5MorningSameUser },
+      { id: '4', user_id: 'u2', created_at: dec5OtherUser },
+    ]);
+
+    assert.equal(grouped.length, 3);
+    assert.equal(grouped[0].showDateDivider, true);
+    assert.deepEqual(grouped[0].messages.map((m) => m.id), ['1']);
+    assert.equal(grouped[1].showDateDivider, true);
+    assert.deepEqual(grouped[1].messages.map((m) => m.id), ['2', '3']);
+    assert.equal(grouped[2].showDateDivider, false);
+    assert.deepEqual(grouped[2].messages.map((m) => m.id), ['4']);
   });
 });

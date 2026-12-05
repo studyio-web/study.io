@@ -78,12 +78,14 @@ export async function queryUserStudySessionsDetailed(
     return join ? `${base}, subjects(name, color)` : base;
   };
 
-  const runQuery = (cols: string) =>
-    supabase
+  const runQuery = (cols: string) => {
+    const ordered = supabase
       .from('study_sessions')
       .select(cols)
       .eq('user_id', userId)
       .order('started_at', { ascending: false });
+    return typeof ordered?.limit === 'function' ? ordered.limit(5000) : ordered;
+  };
 
   let { data, error } = await runQuery(buildCols(tryCredited, tryJoin));
 

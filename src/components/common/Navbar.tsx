@@ -35,7 +35,7 @@ import { resolveScholarName, resolveScholarHandle } from '@/lib/scholarIdentity'
 import { HelpFeedbackModal } from './HelpFeedbackModal';
 
 import { Logo } from '../Logo';
-import { calculateStreak, getCachedStreak, setCachedStreak } from '../../lib/mockData';
+import { calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak } from '../../lib/mockData';
 import { useRank } from '../../context/RankContext';
 import { getTierBadge, getLevelTitle } from '../../lib/gamification';
 import { useRankTheme } from '../../hooks/useRankTheme';
@@ -221,23 +221,39 @@ export function Navbar({
     setActiveTab(tab);
   };
 
-  const displayStreak = useMemo(() => {
+  const { streak: displayStreak, lastStudyDate: displayStreakLastDate, hasLiveSessions } = useMemo(() => {
     // 1. If sessions are available and belong to current user, calculate the live streak
     if (Array.isArray(sessions) && sessions.length > 0) {
       const validSessions = sessions.filter(s => !s.userId || !user?.id || s.userId === user.id);
       if (validSessions.length > 0) {
-        const s = calculateStreak(validSessions);
-        setCachedStreak(s, undefined, user?.id);
-        return s;
+        return {
+          streak: calculateStreak(validSessions),
+          lastStudyDate: getLastStreakStudyDate(validSessions),
+          hasLiveSessions: true,
+        };
       }
     }
     // 2. Fall back to user profile streak if available
     if (user?.streakDays !== undefined && user.streakDays !== null) {
-      return Math.max(0, user.streakDays);
+      return {
+        streak: Math.max(0, user.streakDays),
+        lastStudyDate: undefined,
+        hasLiveSessions: false,
+      };
     }
     // 3. Fall back to validated non-expired cached streak strictly for this user
-    return getCachedStreak(user?.id);
+    return {
+      streak: getCachedStreak(user?.id),
+      lastStudyDate: undefined,
+      hasLiveSessions: false,
+    };
   }, [sessions, user?.streakDays, user?.id]);
+
+  useEffect(() => {
+    if (hasLiveSessions) {
+      setCachedStreak(displayStreak, displayStreakLastDate, user?.id);
+    }
+  }, [hasLiveSessions, displayStreak, displayStreakLastDate, user?.id]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent | TouchEvent) {

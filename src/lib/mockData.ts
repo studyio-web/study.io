@@ -124,9 +124,8 @@ export function generateInitialSessions(_userId = 'user-scholar-1'): StudySessio
   return [];
 }
 
-export function getTodayDateString(offsetDays = 0): string {
-  const d = new Date();
-  d.setHours(12, 0, 0, 0); // Noon prevents any daylight saving clock-shift day rollbacks
+export function getTodayDateString(offsetDays = 0, baseDate: Date = new Date()): string {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 12, 0, 0, 0); // Noon prevents any daylight saving clock-shift day rollbacks
   if (offsetDays !== 0) {
     d.setDate(d.getDate() + offsetDays);
   }
@@ -136,41 +135,110 @@ export function getTodayDateString(offsetDays = 0): string {
   return `${year}-${month}-${day}`;
 }
 
+export const LATE_NIGHT_GRACE_HOUR = 4; // Sessions starting 00:00–03:59 local can bridge an immediately prior missed day when maintaining an active streak
+
+function shiftLocalDateKey(dateKey: string, offsetDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+  dt.setDate(dt.getDate() + offsetDays);
+  return getTodayDateString(0, dt);
+}
+
+/**
+ * Resolves the effective set of credited local study dates for streak tracking.
+ * Applies a 4:00 AM late-night grace bridge: if a user had an active study day on D-2,
+ * missed logging before midnight on D-1, and studied during [00:00, 04:00) local time on D,
+ * that late-night session credits D-1 so their active streak does not drop to 1.
+ */
+export function getEffectiveStreakStudyDates(sessions: StudySession[] | any[]): Set<string> {
+  const creditedDays = new Set<string>();
+  if (!sessions || sessions.length === 0) return creditedDays;
+
+  const segments = expandSessionsByLocalDay(sessions).filter(
+    (seg) => Boolean(seg.dateKey) && (seg.segmentSeconds || 0) > 0
+  );
+  if (segments.length === 0) return creditedDays;
+
+  const dayMeta = new Map<string, { hasGrace: boolean; hasDaytime: boolean }>();
+  for (const seg of segments) {
+    const startMs = typeof seg.segmentStartMs === 'number' && !isNaN(seg.segmentStartMs)
+      ? seg.segmentStartMs
+      : null;
+    const isGraceSegment = startMs !== null && new Date(startMs).getHours() < LATE_NIGHT_GRACE_HOUR;
+    const existing = dayMeta.get(seg.dateKey) || { hasGrace: false, hasDaytime: false };
+    if (isGraceSegment) {
+      existing.hasGrace = true;
+    } else {
+      existing.hasDaytime = true;
+    }
+    dayMeta.set(seg.dateKey, existing);
+  }
+
+  const sortedDays = Array.from(dayMeta.keys()).sort();
+  for (const dKey of sortedDays) {
+    const meta = dayMeta.get(dKey)!;
+    const prevKey = shiftLocalDateKey(dKey, -1);
+    const prev2Key = shiftLocalDateKey(dKey, -2);
+
+    if (meta.hasGrace && !creditedDays.has(prevKey) && creditedDays.has(prev2Key)) {
+      creditedDays.add(prevKey);
+      if (meta.hasDaytime) {
+        creditedDays.add(dKey);
+      }
+    } else {
+      creditedDays.add(dKey);
+    }
+  }
+
+  return creditedDays;
+}
+
+/**
+ * Returns the latest local study date string ('YYYY-MM-DD') credited toward the user's streak,
+ * or undefined when no valid study sessions exist.
+ */
+export function getLastStreakStudyDate(sessions: StudySession[] | any[]): string | undefined {
+  const studyDates = getEffectiveStreakStudyDates(sessions);
+  if (studyDates.size === 0) return undefined;
+  let latest: string | undefined;
+  for (const d of studyDates) {
+    if (!latest || d > latest) latest = d;
+  }
+  return latest;
+}
+
 // Empty initial todos - user plans their own real daily tasks
 export const INITIAL_TODOS: TodoItem[] = [];
 
 /**
  * Calculates continuous study streak based on actual logged sessions.
- * A streak is active if the user has studied today (counts today) OR
- * yesterday (streak is preserved pending today's study session).
- * If neither today nor yesterday has a valid study session, the streak is 0.
+ * A streak is active if the user has studied today (counts today), yesterday (streak is
+ * preserved pending today's study session), or within the 00:00–03:59 late-night grace window
+ * when day-before-yesterday was studied.
  */
-export function calculateStreak(sessions: StudySession[] | any[]): number {
-  if (!sessions || sessions.length === 0) return 0;
-
-  const studyDates = new Set<string>();
-  const segments = expandSessionsByLocalDay(sessions);
-  segments.forEach(seg => {
-    if (seg.dateKey && (seg.segmentSeconds || 0) > 0) {
-      studyDates.add(seg.dateKey);
-    }
-  });
-
+export function calculateStreak(sessions: StudySession[] | any[], now: Date = new Date()): number {
+  const studyDates = getEffectiveStreakStudyDates(sessions);
   if (studyDates.size === 0) return 0;
 
-  const todayStr = getTodayDateString(0);
-  const yesterdayStr = getTodayDateString(-1);
+  const todayStr = getTodayDateString(0, now);
+  const yesterdayStr = getTodayDateString(-1, now);
+  const dayBeforeYesterdayStr = getTodayDateString(-2, now);
+  const inLateNightGrace = now.getHours() < LATE_NIGHT_GRACE_HOUR;
 
-  // If user hasn't studied today and also didn't study yesterday, streak is broken
-  if (!studyDates.has(todayStr) && !studyDates.has(yesterdayStr)) {
+  let offset: number;
+  if (studyDates.has(todayStr)) {
+    offset = 0;
+  } else if (studyDates.has(yesterdayStr)) {
+    offset = -1;
+  } else if (inLateNightGrace && studyDates.has(dayBeforeYesterdayStr)) {
+    offset = -2;
+  } else {
     return 0;
   }
 
   let streak = 0;
-  let offset = studyDates.has(todayStr) ? 0 : -1;
-
   while (offset >= -3650) {
-    const dStr = getTodayDateString(offset);
+    const dStr = getTodayDateString(offset, now);
     if (studyDates.has(dStr)) {
       streak += 1;
       offset -= 1;

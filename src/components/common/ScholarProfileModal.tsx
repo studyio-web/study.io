@@ -11,6 +11,7 @@ import { getRankTier, calculateSeasonRp, RANKS, RankTier, RankTierName, RankDivi
 import { getTierColor, formatTierTitle } from '../leaderboard/LeaderboardRow';
 import { FlairFrame, fetchFlairMap } from '../../lib/flair';
 import { calculateStreak } from '../../lib/mockData';
+import { expandSessionsByLocalDay } from '../../lib/nonOverlappingTime';
 import { resolveAppAvatar, resolveAvatarImage, isAppAvatar } from '@/lib/avatars';
 import { ClassicNudgeButton } from '../rooms/ClassicNudgeButton';
 import { getLevelFromLifetimeXP } from '../../lib/gamification';
@@ -139,9 +140,9 @@ export function ScholarProfileModal({
             const sumSecs = currentUserSessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0);
             const liveStreak = calculateStreak(currentUserSessions);
             const dateSet = new Set(
-              currentUserSessions
-                .map((s) => (s.startTime ? new Date(s.startTime).toISOString().slice(0, 10) : ''))
-                .filter(Boolean)
+              expandSessionsByLocalDay(currentUserSessions)
+                .filter((seg) => (seg.segmentSeconds || 0) > 0 && Boolean(seg.dateKey))
+                .map((seg) => seg.dateKey)
             );
             const days = Math.max(1, dateSet.size);
             if (active) {
@@ -163,8 +164,10 @@ export function ScholarProfileModal({
             .maybeSingle(),
           supabase
             .from('study_sessions')
-            .select('credited_seconds, duration_seconds, started_at')
-            .eq('user_id', uid),
+            .select('credited_seconds, duration_seconds, started_at, ended_at')
+            .eq('user_id', uid)
+            .order('started_at', { ascending: false })
+            .limit(5000),
         ]);
 
         if (!active) return;
@@ -173,8 +176,10 @@ export function ScholarProfileModal({
         if (sessRes.error && (sessRes.error.code === '42703' || sessRes.error.message?.toLowerCase().includes('credited_seconds'))) {
           const fallback = await supabase
             .from('study_sessions')
-            .select('duration_seconds, started_at')
-            .eq('user_id', uid);
+            .select('duration_seconds, started_at, ended_at')
+            .eq('user_id', uid)
+            .order('started_at', { ascending: false })
+            .limit(5000);
           if (fallback.data) {
             sessions = fallback.data.map((r: any) => ({
               ...r,
@@ -184,6 +189,7 @@ export function ScholarProfileModal({
         }
         const mappedSessions = sessions.map((s: any) => ({
           startTime: s.started_at,
+          endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         }));
         const liveStreak = calculateStreak(mappedSessions);
@@ -202,9 +208,9 @@ export function ScholarProfileModal({
         const sumSecs = sessions.reduce((acc, s) => acc + (Number(s.credited_seconds ?? s.duration_seconds) || 0), 0);
 
         const dateSet = new Set(
-          sessions
-            .map((s) => (s.started_at ? String(s.started_at).slice(0, 10) : ''))
-            .filter(Boolean)
+          expandSessionsByLocalDay(mappedSessions)
+            .filter((seg) => (seg.segmentSeconds || 0) > 0 && Boolean(seg.dateKey))
+            .map((seg) => seg.dateKey)
         );
         const days = Math.max(1, dateSet.size);
         const avg = dateSet.size > 0 ? Math.round(sumSecs / days) : 0;

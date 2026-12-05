@@ -75,6 +75,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useStudy } from '../../context/StudyContext';
 import { notify } from '../../lib/notifications';
+import { getLocalDateString } from '../../lib/dateUtils';
 
 export interface ParsedMessage {
   replyTo: {
@@ -127,6 +128,119 @@ export function extractMentions(text: string): string[] {
   if (!text) return [];
   const matches = text.match(/@[a-zA-Z0-9_\-\.]+/g) || [];
   return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase())));
+}
+
+/**
+ * Parses a room message timestamp safely, returning null for missing or invalid values.
+ */
+function parseValidMessageDate(createdAt?: string | number | Date | null): Date | null {
+  if (!createdAt) return null;
+  const d = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Returns the local calendar YYYY-MM-DD key for a room message timestamp.
+ */
+export function getMessageDateKey(createdAt?: string | number | Date | null): string {
+  const d = parseValidMessageDate(createdAt);
+  return d ? getLocalDateString(d) : '';
+}
+
+/**
+ * Formats the centered calendar-day separator pill shown above each day's room messages.
+ */
+export function formatMessageDateDivider(
+  createdAt?: string | number | Date | null,
+  now: Date = new Date()
+): string {
+  const d = parseValidMessageDate(createdAt);
+  if (!d) return '';
+
+  const msgKey = getLocalDateString(d);
+  const todayKey = getLocalDateString(now, 0);
+  const yesterdayKey = getLocalDateString(now, -1);
+  const sameYear = d.getFullYear() === now.getFullYear();
+
+  const datePart = d.toLocaleDateString(
+    'en-US',
+    sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }
+  );
+
+  if (msgKey === todayKey) return `Today · ${datePart}`;
+  if (msgKey === yesterdayKey) return `Yesterday · ${datePart}`;
+
+  const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+  return `${weekday}, ${datePart}`;
+}
+
+/**
+ * Formats a room message group header timestamp with both calendar date and local time.
+ */
+export function formatMessageTimestamp(
+  createdAt?: string | number | Date | null,
+  now: Date = new Date()
+): string {
+  const d = parseValidMessageDate(createdAt);
+  if (!d) return '';
+
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const datePart = d.toLocaleDateString(
+    'en-US',
+    sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }
+  );
+  const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${datePart}, ${timePart}`;
+}
+
+export interface RoomChatMessageGroup<T> {
+  dateKey: string;
+  showDateDivider: boolean;
+  messages: T[];
+}
+
+/**
+ * Groups consecutive messages from the same sender only within the same local calendar day,
+ * marking day boundaries so date dividers sit cleanly between messages from different days.
+ */
+export function groupRoomChatMessages<
+  T extends { id?: string; user_id?: string; created_at?: string | null }
+>(chatMessages: T[]): RoomChatMessageGroup<T>[] {
+  const groups: RoomChatMessageGroup<T>[] = [];
+  let currentGroup: T[] = [];
+  let currentDateKey = '';
+
+  for (const msg of chatMessages) {
+    const msgDateKey = getMessageDateKey(msg.created_at);
+    const sameSender = currentGroup.length > 0 && currentGroup[0].user_id === msg.user_id;
+    const sameDay = currentDateKey === msgDateKey;
+
+    if (sameSender && sameDay) {
+      currentGroup.push(msg);
+    } else {
+      if (currentGroup.length > 0) {
+        const prevDateKey = groups.length > 0 ? groups[groups.length - 1].dateKey : '';
+        groups.push({
+          dateKey: currentDateKey,
+          showDateDivider: Boolean(currentDateKey && currentDateKey !== prevDateKey),
+          messages: currentGroup,
+        });
+      }
+      currentGroup = [msg];
+      currentDateKey = msgDateKey;
+    }
+  }
+
+  if (currentGroup.length > 0) {
+    const prevDateKey = groups.length > 0 ? groups[groups.length - 1].dateKey : '';
+    groups.push({
+      dateKey: currentDateKey,
+      showDateDivider: Boolean(currentDateKey && currentDateKey !== prevDateKey),
+      messages: currentGroup,
+    });
+  }
+
+  return groups;
 }
 
 export function renderFormattedMessage(text: string, currentUsername?: string) {
@@ -3512,24 +3626,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                     );
                   }
 
-                  const groups: any[][] = [];
-                  let currentGroup: any[] = [];
+                  const groups = groupRoomChatMessages(chatMessages);
 
-                  for (const msg of chatMessages) {
-                    if (currentGroup.length > 0 && currentGroup[0].user_id === msg.user_id) {
-                      currentGroup.push(msg);
-                    } else {
-                      if (currentGroup.length > 0) {
-                        groups.push(currentGroup);
-                      }
-                      currentGroup = [msg];
-                    }
-                  }
-                  if (currentGroup.length > 0) {
-                    groups.push(currentGroup);
-                  }
-
-                  return groups.map((group) => {
+                  return groups.map((groupItem) => {
+                      const group = groupItem.messages;
                       const firstMsg = group[0];
                       const lastMsg = group[group.length - 1];
                       const isMe = firstMsg.user_id === user?.id;
@@ -3537,7 +3637,13 @@ CREATE POLICY "Hosts can update their own study rooms"
                       const cachedUser = getCachedMemberProfile(firstMsg.user_id);
                       const isStudying = senderMember?.is_studying;
                       const isHostUser = senderMember?.is_host;
-                      const timeString = new Date(lastMsg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                      const timeString = formatMessageTimestamp(lastMsg.created_at);
+                      const fullTimestampTitle = lastMsg.created_at
+                        ? new Date(lastMsg.created_at).toLocaleString()
+                        : undefined;
+                      const dateDividerLabel = groupItem.showDateDivider
+                        ? formatMessageDateDivider(firstMsg.created_at)
+                        : '';
 
                       const rawProfile = Array.isArray(firstMsg.profiles) ? firstMsg.profiles[0] : firstMsg.profiles;
                       const rawUsername = rawProfile?.username || rawProfile?.name;
@@ -3552,12 +3658,25 @@ CREATE POLICY "Hosts can update their own study rooms"
                         : (rawAvatar || senderMember?.avatar_url || cachedUser?.avatar_url || null);
 
                       return (
-                        <div
-                          key={`group-${firstMsg.id}`}
-                          className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}
-                        >
-                          {/* Meta header: name, host badge, focusing status, timestamp, ban action */}
-                          <div className={`flex items-center gap-2 mb-1.5 ${isMe ? 'mr-1 flex-row-reverse' : 'ml-1'}`}>
+                        <React.Fragment key={`group-${firstMsg.id}`}>
+                          {groupItem.showDateDivider && dateDividerLabel && (
+                            <div
+                              role="separator"
+                              aria-label={dateDividerLabel}
+                              className="flex items-center gap-3 py-2 select-none"
+                            >
+                              <div className="flex-1 h-px bg-white/[0.08]" />
+                              <span className="px-3 py-1 rounded-full text-[10px] font-hud-mono font-semibold uppercase tracking-wider text-neutral-400 bg-white/[0.04] border border-white/[0.08] shadow-sm">
+                                {dateDividerLabel}
+                              </span>
+                              <div className="flex-1 h-px bg-white/[0.08]" />
+                            </div>
+                          )}
+                          <div
+                            className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}
+                          >
+                            {/* Meta header: name, host badge, focusing status, timestamp, ban action */}
+                            <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5 ${isMe ? 'mr-1 flex-row-reverse' : 'ml-1'}`}>
                             <div className="inline-flex items-center gap-1 min-w-0">
                               <span
                                 onClick={() => !isMe && handleMentionUser(username)}
@@ -3582,7 +3701,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 <Flame className="w-3 h-3 fill-amber-400" /> FOCUSING
                               </span>
                             )}
-                            <span className="text-[10px] font-hud-mono text-neutral-500">
+                            <span
+                              className="text-[10px] font-hud-mono text-neutral-500"
+                              title={fullTimestampTitle}
+                            >
                               {timeString}
                             </span>
                             {isHost && !isMe && !isHostUser && (
@@ -3704,9 +3826,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                                   </SwipeableChatMessage>
                                 );
                               })}
+                              </div>
                             </div>
                           </div>
-                        </div>
+                        </React.Fragment>
                       );
                     });
                   })()}
