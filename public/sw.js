@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v6';
-const STATIC_CACHE_NAME = 'studyio-static-v6';
-const API_CACHE_NAME    = 'studyio-api-v6';
+const SHELL_CACHE_NAME  = 'studyio-shell-v7';
+const STATIC_CACHE_NAME = 'studyio-static-v7';
+const API_CACHE_NAME    = 'studyio-api-v7';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -18,8 +18,7 @@ const BADGE     = '/icon-192.png';
 
 const PRECACHE_SHELL = [
   '/',
-  '/offline.html',
-  '/manifest.webmanifest',
+  '/dashboard',
   '/manifest.json',
   '/favicon.ico',
   '/favicon.svg',
@@ -362,20 +361,24 @@ self.addEventListener('fetch', function(event) {
         .then(function(networkResponse) {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
+            const rootClone = networkResponse.clone();
             caches.open(SHELL_CACHE_NAME).then(function(cache) {
-              cache.put('/', responseClone);
+              cache.put(event.request, responseClone);
+              if (url.pathname === '/' || url.pathname === '/dashboard') {
+                cache.put('/', rootClone);
+              }
             });
           }
           return networkResponse;
         })
         .catch(function() {
-          // Network failed (offline / airplane mode): return cached app shell, or fallback to offline.html
+          // Network failed (offline / airplane mode): return cached app shell
           return caches.open(SHELL_CACHE_NAME).then(function(cache) {
-            return cache.match('/', { ignoreSearch: true }).then(function(cachedShell) {
-              if (cachedShell) return cachedShell;
-              return cache.match(event.request, { ignoreSearch: true }).then(function(reqMatch) {
-                if (reqMatch) return reqMatch;
-                return cache.match('/offline.html');
+            return cache.match(event.request, { ignoreSearch: true }).then(function(reqMatch) {
+              if (reqMatch) return reqMatch;
+              return cache.match('/', { ignoreSearch: true }).then(function(cachedShell) {
+                if (cachedShell) return cachedShell;
+                return cache.match('/dashboard', { ignoreSearch: true });
               });
             });
           });

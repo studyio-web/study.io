@@ -32,9 +32,6 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -46,7 +43,6 @@ public class MainActivity extends BridgeActivity {
 
     private boolean isImmersiveFullscreen = false;
     private volatile boolean isWebLoaded = false;
-    private volatile boolean isShowingOfflineFallback = false;
     private String pendingAlarmScript = null;
     private long appLaunchTime = 0;
 
@@ -70,23 +66,6 @@ public class MainActivity extends BridgeActivity {
             }
         } catch (Exception e) {
             return false;
-        }
-    }
-
-    private String getOfflineHtml() {
-        try {
-            InputStream is = getAssets().open("public/offline.html");
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is, "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                sb.append(line).append("\n");
-            }
-            reader.close();
-            return sb.toString();
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to load offline.html from assets", e);
-            return "<!DOCTYPE html><html class='dark'><head><meta name='viewport' content='width=device-width, initial-scale=1'><style>body{background:#050507;color:#fff;font-family:sans-serif;text-align:center;padding:50px 20px;}</style></head><body><h2>study.io - Offline Mode</h2><p>Working offline. Connect to internet to sync live rooms.</p><button onclick='window.location.reload()' style='background:#10B981;color:#000;border:none;padding:12px 24px;border-radius:12px;font-weight:bold;margin-top:20px;cursor:pointer;'>Retry</button></body></html>";
         }
     }
 
@@ -246,11 +225,6 @@ public class MainActivity extends BridgeActivity {
                                     if (getBridge() != null && getBridge().getWebView() != null) {
                                         WebView wv = getBridge().getWebView();
                                         wv.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-                                        if (isShowingOfflineFallback) {
-                                            isShowingOfflineFallback = false;
-                                            Log.i(TAG, "Internet connection restored; reloading live app");
-                                            wv.loadUrl("https://studyio-web.vercel.app");
-                                        }
                                     }
                                 });
                             }
@@ -307,9 +281,11 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
 
-                    // Neither network nor cache could satisfy the main frame; render Study.io offline app shell
-                    isShowingOfflineFallback = true;
-                    view.loadDataWithBaseURL("https://studyio-web.vercel.app/", getOfflineHtml(), "text/html", "UTF-8", null);
+                    // Already retried from cache; try root shell from cache if a sub-route failed, otherwise keep current UI
+                    view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+                    if (url != null && !url.equals("https://studyio-web.vercel.app") && !url.equals("https://studyio-web.vercel.app/")) {
+                        view.loadUrl("https://studyio-web.vercel.app");
+                    }
                 }
 
                 @Override
@@ -317,7 +293,6 @@ public class MainActivity extends BridgeActivity {
                     super.onPageFinished(view, url);
                     if (url != null && !url.startsWith("data:text/html") && isNetworkAvailable()) {
                         hasRetriedFromCache = false;
-                        isShowingOfflineFallback = false;
                     }
                     flushCookiesAsync();
                 }

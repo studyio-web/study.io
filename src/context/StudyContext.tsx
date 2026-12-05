@@ -173,6 +173,7 @@ interface StudyContextType {
     notes?: string;
     mode?: TimerMode;
   }) => Promise<boolean>;
+  freezeTimerAt: (seconds: number) => void;
   resetTimer: () => void;
   recordLocalStop: (sessionId?: string | null) => void;
   restoreTimerSession: (
@@ -4202,6 +4203,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     pauseTimerRef.current = pauseTimer;
   }, [pauseTimer]);
 
+  // Freeze timer immediately when Stop is clicked so the dial stops ticking while save buffers
+  const freezeTimerAt = useCallback((frozenSeconds: number) => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    const safeSec = Math.max(0, Math.floor(frozenSeconds || 0));
+    try {
+      const enginePause = timerEngineRef.current.pauseTimer({ serverNow: getServerNow() });
+      sessionVersionRef.current = enginePause.version;
+    } catch { }
+    lastLocalActionRef.current = { status: 'paused', timestamp: Date.now() };
+    startTimeRef.current = null;
+    isPausedRef.current = true;
+    accumulatedSecondsRef.current = safeSec;
+    setElapsedSeconds(safeSec);
+    setIsPaused(true);
+    soundFx.pauseAmbient();
+  }, []);
+
 
   // Resume Timer - recalculate startTimeRef.current = Date.now() - (accumulatedSeconds * 1000) and sync to Supabase
   const resumeTimer = useCallback(() => {
@@ -4886,6 +4907,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
     }
+
+    // Freeze timer immediately before async save buffers so dial stops ticking
+    freezeTimerAt(seconds);
 
     const activeSub = subjectOverride || activeSubjectRef.current || selectedSubject;
     if (!activeSub || !activeSub.id || (activeSub.name || '').trim().toLowerCase() === 'unassigned') {
@@ -5725,6 +5749,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         resumeTimer,
         stopTimer,
         completeTimer,
+        freezeTimerAt,
         resetTimer,
         recordLocalStop,
         restoreTimerSession,

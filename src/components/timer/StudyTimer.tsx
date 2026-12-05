@@ -40,10 +40,8 @@ import {
   ChevronUp,
   Loader2,
   Settings,
-  WifiOff,
   Shield,
   Lock,
-  CloudOff,
   AlertTriangle,
   Bell,
   BellOff,
@@ -151,6 +149,7 @@ export function StudyTimer() {
     pauseTimer,
     resumeTimer,
     stopTimer,
+    freezeTimerAt,
     resetTimer,
     recordLocalStop,
     restoreTimerSession,
@@ -172,7 +171,6 @@ export function StudyTimer() {
     isUltraStrict,
     setIsUltraStrict,
     syncTimerMode,
-    hasPendingSync,
     isStillStudyingPromptOpen,
     stillStudyingPromptTime,
     confirmStillStudying,
@@ -752,44 +750,6 @@ export function StudyTimer() {
   }, [isStudying, isPaused, syncTimerWithServerTime]);
   const [overviewView, setOverviewView] = useState<'today' | 'yesterday'>('today');
   const [isSaving, setIsSaving] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() => {
-    if (typeof navigator !== 'undefined') {
-      return navigator.onLine;
-    }
-    return true;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const handleOnline = () => {
-      setIsOnline(true);
-      toast.success('Internet connected. Session can be stopped & saved.', {
-        id: 'online-toast',
-        duration: 3000,
-      });
-    };
-
-    const handleOffline = () => {
-      setIsOnline(false);
-      toast.error('Network disconnected. Internet connection required to stop & save.', {
-        id: 'offline-toast',
-        duration: 4000,
-      });
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    if (typeof navigator !== 'undefined') {
-      setIsOnline(navigator.onLine);
-    }
-
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   const [subjectWarning, setSubjectWarning] = useState(false);
   const [isCountdownCompleted, setIsCountdownCompleted] = useState<boolean>(() => {
@@ -924,12 +884,6 @@ export function StudyTimer() {
     setSubjectWarning(false);
 
     // Warning confirmation prompt before starting Countdown with Strict Mode / Ultra Strict Mode
-    if (isUltraStrict && typeof navigator !== 'undefined' && !navigator.onLine) {
-      triggerHaptic('warning');
-      toast('Needs internet for Ultra Strict session', { icon: '⚠️' });
-      return;
-    }
-
     if (isAndroid && (isStrictMode || isUltraStrict) && timerMode === 'countdown') {
       pendingStartSubjectIdRef.current = activeSub.id;
       hapticMedium();
@@ -960,12 +914,6 @@ export function StudyTimer() {
   }, [isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
 
   const handleConfirmStrictCountdown = useCallback(async () => {
-    if (isUltraStrict && typeof navigator !== 'undefined' && !navigator.onLine) {
-      triggerHaptic('warning');
-      toast('Needs internet for Ultra Strict session', { icon: '⚠️' });
-      setIsStrictWarningModalOpen(false);
-      return;
-    }
     const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
     setIsStrictWarningModalOpen(false);
     if (!subId) return;
@@ -1051,6 +999,22 @@ export function StudyTimer() {
     setIsSaving(true);
 
     try {
+      // 1. Capture exact real-time duration & freeze timer IMMEDIATELY before any async work or buffering
+      const rawSeconds = isRunning && startTimeRef?.current
+        ? Math.max(elapsedSeconds, Math.floor((Date.now() - startTimeRef.current) / 1000))
+        : elapsedSeconds;
+
+      const seconds = typeof durationOverride === 'number'
+        ? durationOverride
+        : (isCountdownCompleted && countdownTarget > 0 ? countdownTarget : rawSeconds);
+
+      if (isStudying) {
+        freezeTimerAt(seconds);
+      }
+      if (clientSessionIdRef?.current) {
+        recordLocalStop(clientSessionIdRef.current);
+      }
+
       const preSessionKnownRp = getAuthoritativeKnownSeasonRp(user, rankContextState?.seasonRp);
       // Immediately silence & disarm any active timer alarm + native foreground service
       hasCountdownCompletedFiredRef.current = false;
@@ -1073,15 +1037,6 @@ export function StudyTimer() {
         localStorage.removeItem('studyio_timer_countdown_halfway_notified');
         localStorage.removeItem('studyio_timer_pomodoro_completed');
       } catch { }
-
-      // 1. Prevent race conditions: Capture exact real-time duration BEFORE mutating any state or resetting timer display
-      const rawSeconds = isRunning && startTimeRef?.current
-        ? Math.max(elapsedSeconds, Math.floor((Date.now() - startTimeRef.current) / 1000))
-        : elapsedSeconds;
-
-      const seconds = typeof durationOverride === 'number'
-        ? durationOverride
-        : (isCountdownCompleted && countdownTarget > 0 ? countdownTarget : rawSeconds);
 
       // Direct, fresh capture of active subject via ref and state/storage
       let activeSubject =
@@ -1635,6 +1590,7 @@ export function StudyTimer() {
     addSessions,
     soundFx,
     sessions,
+    freezeTimerAt,
     resetTimer,
     recordLocalStop,
     setPomodoroCompletedPhase,
@@ -2614,22 +2570,6 @@ export function StudyTimer() {
             </button>
           </div>
         )}
-
-        {/* Network & Outbox Sync Status Indicators */}
-        <div className="flex items-center gap-2 mb-2">
-          {!isOnline && (
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-amber-400 font-mono py-0.5 px-2.5 rounded-full bg-amber-500/10 border border-amber-500/20 select-none animate-in fade-in duration-200">
-              <WifiOff className="w-3 h-3 shrink-0" />
-              <span>Offline</span>
-            </div>
-          )}
-          {hasPendingSync && (
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-amber-300 font-mono py-0.5 px-2.5 rounded-full bg-amber-500/10 border border-amber-500/20 select-none animate-in fade-in duration-200">
-              <CloudOff className="w-3 h-3 shrink-0" />
-              <span>Not synced</span>
-            </div>
-          )}
-        </div>
 
         {/* Timer Alarm Toggle Button (Mobile: positioned between Dial and Primary Button Stack with static height reservation) */}
         <div className="flex sm:hidden items-center justify-center h-9 mb-1.5 z-10">

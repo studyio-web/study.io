@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { getSupabase } from '../../lib/supabase';
 import { db } from '../../lib/db';
 import { enqueueSyncEvent } from '../../lib/syncOutbox';
@@ -121,6 +122,23 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   const [undoStack, setUndoStack] = useState<TodoUndoAction[]>([]);
   const undoStackRef = useRef<TodoUndoAction[]>([]);
   undoStackRef.current = undoStack;
+  const [undoBanner, setUndoBanner] = useState<{ label: string; action: TodoUndoAction } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showUndoBanner = (label: string, action: TodoUndoAction) => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoBanner({ label, action });
+    undoTimerRef.current = setTimeout(() => {
+      setUndoBanner(null);
+      undoTimerRef.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    };
+  }, []);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleItemDrop = (targetId: string) => {
@@ -645,24 +663,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     if (deletedItem) {
       const entry: TodoUndoAction = { type: 'delete', items: [{ todo: deletedItem, index: deletedIndex }] };
       setUndoStack(prev => [...prev.slice(-19), entry]);
-      toast(
-        (t) => (
-          <div className="flex items-center gap-3 text-xs">
-            <span>Task deleted</span>
-            <button
-              type="button"
-              onClick={() => {
-                toast.dismiss(t.id);
-                void handleUndo(entry);
-              }}
-              className="px-2 py-1 rounded-md bg-white text-black font-bold uppercase tracking-wider text-[10px] cursor-pointer"
-            >
-              Undo
-            </button>
-          </div>
-        ),
-        { id: 'todo-undo-toast', duration: 4000 }
-      );
+      showUndoBanner('Task deleted', entry);
     }
 
     hapticWarning();
@@ -747,24 +748,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
     const undoEntry: TodoUndoAction = { type: 'delete', items: clearedItems };
     setUndoStack(prev => [...prev.slice(-19), undoEntry]);
-    toast(
-      (t) => (
-        <div className="flex items-center gap-3 text-xs">
-          <span>Cleared {clearedItems.length} completed</span>
-          <button
-            type="button"
-            onClick={() => {
-              toast.dismiss(t.id);
-              void handleUndo(undoEntry);
-            }}
-            className="px-2 py-1 rounded-md bg-white text-black font-bold uppercase tracking-wider text-[10px] cursor-pointer"
-          >
-            Undo
-          </button>
-        </div>
-      ),
-      { id: 'todo-undo-toast', duration: 4500 }
-    );
+    showUndoBanner(`Cleared ${clearedItems.length} completed`, undoEntry);
 
     hapticWarning();
     inFlightOpsRef.current += 1;
@@ -956,19 +940,8 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
           </div>
         </div>
 
-        {/* Filter Chips & Undo */}
+        {/* Filter Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-          {undoStack.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleUndo()}
-              title="Undo last action"
-              className="px-2.5 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer shadow-card bg-[var(--surface)] border border-white/20 text-white hover:bg-white/10 flex items-center gap-1 active:scale-95"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Undo</span>
-            </button>
-          )}
           {(['all', 'active', 'completed', 'high'] as const).map(f => (
             <button
               type="button"
@@ -1559,6 +1532,41 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
       {/* Bottom Floating Nav Clearance Spacer (Ensures the last task never hides behind the mobile bottom bar) */}
       <div className="h-36 sm:h-40 md:h-12 w-full shrink-0 pointer-events-none" aria-hidden="true" />
+
+      {/* Bottom Floating Undo Bar (auto-dismisses after 3s) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {undoBanner && (
+              <motion.div
+                initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+88px)] md:bottom-6 left-1/2 -translate-x-1/2 z-[140] flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#141417]/95 backdrop-blur-md border border-white/15 shadow-2xl text-xs text-white whitespace-nowrap"
+              >
+                <span className="text-white/85 font-medium">{undoBanner.label}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (undoTimerRef.current) {
+                      clearTimeout(undoTimerRef.current);
+                      undoTimerRef.current = null;
+                    }
+                    const actionToRun = undoBanner.action;
+                    setUndoBanner(null);
+                    void handleUndo(actionToRun);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-200 text-black font-hud font-bold uppercase tracking-wider text-[10px] flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Undo</span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

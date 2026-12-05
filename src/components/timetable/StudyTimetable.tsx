@@ -95,11 +95,7 @@ export function StudyTimetable() {
             }`}
           />
           <span>
-            {syncStatus === 'synced'
-              ? 'Timetable synced'
-              : syncStatus === 'saving'
-              ? 'Saving changes...'
-              : 'Offline mode (saved locally)'}
+            {syncStatus === 'saving' ? 'Saving changes...' : 'Timetable synced'}
           </span>
         </span>
 
