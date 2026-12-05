@@ -6,16 +6,16 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.6',
-    buildCode: 3,
-    minRequiredVersion: '2.6',
-    minRequiredBuild: 3,
-    releaseDate: '2026-12-04',
-    title: 'Study.io v2.6 Required Update',
-    message: 'A required update is available with mobile login persistence, Pomodoro save reliability, faster Rooms loading, and rank accuracy fixes. Please update to continue using Study.io.',
+    version: '2.7',
+    buildCode: 4,
+    minRequiredVersion: '2.7',
+    minRequiredBuild: 4,
+    releaseDate: '2026-12-06',
+    title: 'Study.io v2.7 Required Update',
+    message: 'Study.io v2.7 introduces full Offline Mode — keep studying with Stopwatch, Pomodoro, or Countdown even without internet, and your sessions will sync automatically when you reconnect. Includes streak & late-night grace fixes and a 75% smaller app.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
-    apkSize: '106 MB',
+    apkSize: '25 MB',
     mandatory: true,
   };
 

@@ -58,18 +58,19 @@ describe('Mandatory App Update & Version Gate Specification', () => {
       assert.equal(response.status, 200);
 
       const data = await response.json();
-      assert.equal(data.version, '2.6');
-      assert.equal(data.minRequiredBuild, 3);
-      assert.equal(data.minRequiredVersion, '2.6');
+      assert.equal(data.version, '2.7');
+      assert.equal(data.minRequiredBuild, 4);
+      assert.equal(data.minRequiredVersion, '2.7');
       assert.equal(data.mandatory, true);
       assert.ok(data.downloadUrl.includes('studyio.apk'));
       assert.ok(data.apkSize.includes('MB'));
       assert.equal(response.headers.get('Cache-Control'), 'no-cache, no-store, must-revalidate');
 
-      // Ensure existing v2.5 (build 2) and v1.0 (build 1) users are blocked while v2.6 (build 3) passes
+      // Ensure existing v2.6 (build 3), v2.5 (build 2), and v1.0 (build 1) users are blocked while v2.7 (build 4) passes
+      assert.equal(isOlderVersion('2.6', '3', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.5', '2', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('1.0', '1', data.minRequiredVersion, data.minRequiredBuild), true);
-      assert.equal(isOlderVersion('2.6', '3', data.minRequiredVersion, data.minRequiredBuild), false);
+      assert.equal(isOlderVersion('2.7', '4', data.minRequiredVersion, data.minRequiredBuild), false);
     });
   });
 });

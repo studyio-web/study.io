@@ -21,13 +21,13 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.6');
+  const [targetVersion, setTargetVersion] = useState<string>('2.7');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'A critical update is required to continue using Study.io. This release fixes mobile login persistence, session saving, faster Rooms loading, and rank accuracy.'
+    'Study.io v2.7 introduces full Offline Mode — keep studying with Stopwatch, Pomodoro, or Countdown even without internet, and your sessions will sync automatically when you reconnect. Includes streak & late-night grace fixes and a 75% smaller app.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [apkSize, setApkSize] = useState<string>('106 MB');
+  const [apkSize, setApkSize] = useState<string>('25 MB');
   const hasMountedRef = useRef(false);
   const lastCheckAtRef = useRef<number>(0);
 
@@ -98,8 +98,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.6',
-            cachedMinBuild || '3'
+            cachedMinVersion || '2.7',
+            cachedMinBuild || '4'
           );
           if (requiresUpdate) {
             setIsUpdateRequired(true);
