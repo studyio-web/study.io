@@ -279,6 +279,25 @@ export function StudyTimer() {
 
   const STRICT_MODE_TOAST_ID = 'strict-mode-toggle-toast';
   const ULTRA_STRICT_TOAST_ID = 'ultra-strict-toggle-toast';
+  const pendingStrictModeTargetRef = useRef<'strict' | 'ultra' | null>(null);
+
+  const verifyAllStrictPermissions = useCallback(async () => {
+    try {
+      const [{ granted: usageGranted }, { granted: overlayGranted }] = await Promise.all([
+        StrictMode.hasUsagePermission(),
+        StrictMode.hasOverlayPermission(),
+      ]);
+      setHasUsagePerm(usageGranted);
+      setHasOverlayPerm(overlayGranted);
+      return {
+        usageGranted,
+        overlayGranted,
+        allGranted: Boolean(usageGranted && overlayGranted),
+      };
+    } catch {
+      return { usageGranted: false, overlayGranted: false, allGranted: false };
+    }
+  }, []);
 
   useEffect(() => {
     const supported = isStrictModeSupported();
@@ -300,8 +319,16 @@ export function StudyTimer() {
   // When a session is running remotely from desktop (isRemoteSession), Strict Mode is safely bypassed on the phone!
   useEffect(() => {
     if (isAndroid) {
-      StrictMode.hasUsagePermission().then(({ granted }) => setHasUsagePerm(granted)).catch(() => { });
-      StrictMode.hasOverlayPermission().then(({ granted }) => setHasOverlayPerm(granted)).catch(() => { });
+      verifyAllStrictPermissions().then(({ allGranted }) => {
+        if (!allGranted && !isStudyingRef.current && (loadStrictModeEnabled() || loadUltraStrictEnabled())) {
+          setIsStrictMode(false);
+          saveStrictModeEnabled(false);
+          setIsUltraStrict(false);
+          saveUltraStrictEnabled(false);
+          saveUninstallProtectionEnabled(false);
+          setIsDeviceAdminActive(false);
+        }
+      }).catch(() => { });
       StrictMode.isDeviceAdminActive().then(({ active }) => {
         if (!isUltraStrict) {
           setIsDeviceAdminActive(false);
@@ -413,21 +440,22 @@ export function StudyTimer() {
         toast('Strict Mode disabled', { id: STRICT_MODE_TOAST_ID });
       } else {
         triggerHaptic('medium');
-        try {
-          const { granted } = await StrictMode.hasUsagePermission();
-          if (!granted) {
-            setIsPermissionModalOpen(true);
-          } else {
-            setIsStrictMode(true);
-            saveStrictModeEnabled(true);
-            const currentAllowed = loadAllowedApps();
-            if (currentAllowed.length === 0) {
-              setIsAllowedAppsModalOpen(true);
-            }
-            toast.success('Strict Mode enabled', { id: STRICT_MODE_TOAST_ID, icon: '🛡️' });
-          }
-        } catch (e) {
+        const { allGranted } = await verifyAllStrictPermissions();
+        if (!allGranted) {
+          pendingStrictModeTargetRef.current = 'strict';
           setIsPermissionModalOpen(true);
+          toast('Grant all required Android permissions to enable Strict Mode', {
+            id: STRICT_MODE_TOAST_ID,
+            icon: '🛡️',
+          });
+        } else {
+          setIsStrictMode(true);
+          saveStrictModeEnabled(true);
+          const currentAllowed = loadAllowedApps();
+          if (currentAllowed.length === 0) {
+            setIsAllowedAppsModalOpen(true);
+          }
+          toast.success('Strict Mode enabled', { id: STRICT_MODE_TOAST_ID, icon: '🛡️' });
         }
       }
     } finally {
@@ -455,21 +483,27 @@ export function StudyTimer() {
         return;
       }
       const nextUltra = !isUltraStrict;
-      setIsUltraStrict(nextUltra);
-      saveUltraStrictEnabled(nextUltra);
       if (nextUltra) {
+        const { allGranted } = await verifyAllStrictPermissions();
+        if (!allGranted) {
+          pendingStrictModeTargetRef.current = 'ultra';
+          setIsPermissionModalOpen(true);
+          toast('Grant all required Android permissions to enable Ultra Strict Mode', {
+            id: ULTRA_STRICT_TOAST_ID,
+            icon: '🛡️',
+          });
+          return;
+        }
+        setIsUltraStrict(true);
+        saveUltraStrictEnabled(true);
         setIsStrictMode(true);
         saveStrictModeEnabled(true);
         setTimerMode('countdown');
         syncTimerMode('countdown', true, countdownTarget);
-        try {
-          const { granted } = await StrictMode.hasUsagePermission();
-          if (!granted) {
-            setIsPermissionModalOpen(true);
-          }
-        } catch { }
         toast.success('Ultra Strict enabled: Countdown mode only', { id: ULTRA_STRICT_TOAST_ID, icon: '⚡' });
       } else {
+        setIsUltraStrict(false);
+        saveUltraStrictEnabled(false);
         syncTimerMode(timerMode, false);
         saveUninstallProtectionEnabled(false);
         setIsDeviceAdminActive(false);
@@ -541,10 +575,7 @@ export function StudyTimer() {
     if (!isAndroid) return;
     const checkAllPermissions = async () => {
       try {
-        const { granted: usageGranted } = await StrictMode.hasUsagePermission();
-        setHasUsagePerm(usageGranted);
-        const { granted: overlayGranted } = await StrictMode.hasOverlayPermission();
-        setHasOverlayPerm(overlayGranted);
+        const { allGranted } = await verifyAllStrictPermissions();
         const { active: adminActive } = await StrictMode.isDeviceAdminActive();
         if (!isUltraStrictRef.current) {
           setIsDeviceAdminActive(false);
@@ -567,11 +598,26 @@ export function StudyTimer() {
           }
         }
 
-        if (!isStrictModeRef.current && usageGranted && isPermissionModalOpen) {
+        if (!allGranted && !isStudyingRef.current && (isStrictModeRef.current || isUltraStrictRef.current)) {
+          setIsStrictMode(false);
+          saveStrictModeEnabled(false);
+          setIsUltraStrict(false);
+          saveUltraStrictEnabled(false);
+          saveUninstallProtectionEnabled(false);
+          setIsDeviceAdminActive(false);
+        } else if (allGranted && isPermissionModalOpen) {
+          const pendingTarget = pendingStrictModeTargetRef.current;
+          pendingStrictModeTargetRef.current = null;
           setIsPermissionModalOpen(false);
           setIsStrictMode(true);
           saveStrictModeEnabled(true);
-          if (allowedAppsRef.current.length === 0) {
+          if (pendingTarget === 'ultra') {
+            setIsUltraStrict(true);
+            saveUltraStrictEnabled(true);
+            setTimerMode('countdown');
+            syncTimerMode('countdown', true, countdownTarget);
+            toast.success('Ultra Strict enabled: Countdown mode only', { id: ULTRA_STRICT_TOAST_ID, icon: '⚡' });
+          } else if (allowedAppsRef.current.length === 0) {
             setIsAllowedAppsModalOpen(true);
           }
         }
@@ -919,13 +965,16 @@ export function StudyTimer() {
     if (!subId) return;
 
     if (isAndroid) {
-      try {
-        const { granted } = await StrictMode.hasUsagePermission();
-        if (!granted) {
-          setIsPermissionModalOpen(true);
-          return;
-        }
-      } catch { }
+      const { allGranted } = await verifyAllStrictPermissions();
+      if (!allGranted) {
+        pendingStrictModeTargetRef.current = isUltraStrict ? 'ultra' : 'strict';
+        setIsPermissionModalOpen(true);
+        toast('Grant all required Android permissions before starting', {
+          id: STRICT_MODE_TOAST_ID,
+          icon: '🛡️',
+        });
+        return;
+      }
 
       StrictMode.syncStrictConfig({
         enabled: isStrictMode,
@@ -3042,8 +3091,14 @@ export function StudyTimer() {
       {isAndroid && isPermissionModalOpen && (
         <StrictModePermissionModal
           isOpen={isPermissionModalOpen}
-          onClose={() => setIsPermissionModalOpen(false)}
+          onClose={() => {
+            pendingStrictModeTargetRef.current = null;
+            setIsPermissionModalOpen(false);
+          }}
           onRequestPermission={handleRequestPermission}
+          hasUsagePermission={hasUsagePerm}
+          hasOverlayPermission={hasOverlayPerm}
+          onRequestOverlayPermission={handleRequestOverlayPermission}
         />
       )}
 

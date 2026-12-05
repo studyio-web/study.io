@@ -1289,8 +1289,8 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                   </div>
                 </div>
 
-                {/* Action Menu (Hover) */}
-                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity pl-2">
+                {/* Action Menu */}
+                <div className="opacity-100 flex items-center gap-1 transition-opacity pl-2 flex-shrink-0">
                   <button
                     type="button"
                     onClick={() => handleFocusTask(item.subject_id)}
@@ -1365,7 +1365,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                       type="button"
                       onClick={() => handleDeleteTask(item.id)}
                       title="Delete item"
-                      className="opacity-0 group-hover:opacity-100 text-[var(--text-faint)] hover:text-rose-500 p-1.5 transition-all cursor-pointer flex-shrink-0 rounded-lg hover:bg-rose-500/10 z-10"
+                      className="opacity-80 group-hover:opacity-100 text-[var(--text-faint)] hover:text-rose-500 p-1.5 transition-all cursor-pointer flex-shrink-0 rounded-lg hover:bg-rose-500/10 z-10"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

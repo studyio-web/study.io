@@ -332,12 +332,18 @@ interface PermissionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRequestPermission: () => void;
+  hasUsagePermission?: boolean;
+  hasOverlayPermission?: boolean;
+  onRequestOverlayPermission?: () => void;
 }
 
 export function StrictModePermissionModal({
   isOpen,
   onClose,
   onRequestPermission,
+  hasUsagePermission = false,
+  hasOverlayPermission = false,
+  onRequestOverlayPermission,
 }: PermissionModalProps) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -346,6 +352,14 @@ export function StrictModePermissionModal({
 
   if (!isOpen || !mounted || typeof document === 'undefined') return null;
 
+  const missingBoth = !hasUsagePermission && !hasOverlayPermission;
+  const primaryAction = !hasUsagePermission
+    ? onRequestPermission
+    : (onRequestOverlayPermission || onRequestPermission);
+  const primaryLabel = !hasUsagePermission
+    ? 'Grant Usage Access'
+    : 'Grant Display Over Apps';
+
   return createPortal(
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div className="relative w-full max-w-md rounded-3xl bg-[var(--surface,#121214)] border border-[var(--border,rgba(255,255,255,0.12))] p-6 shadow-2xl text-[var(--text,#fff)] text-center">
@@ -353,33 +367,72 @@ export function StrictModePermissionModal({
           <ShieldAlert className="w-7 h-7" />
         </div>
         <h3 className="font-hud text-lg font-bold text-white tracking-wide">
-          Usage Access Required
+          Permissions Required
         </h3>
         <p className="mt-2 text-xs text-white/60 leading-relaxed">
-          Strict Mode blocks distracting apps during your focus sessions. To detect which app is active on your screen, Android requires you to grant <strong>Usage Access</strong> permission.
+          {missingBoth
+            ? 'Grant both Android permissions below before enabling Strict Mode or Ultra Strict Mode.'
+            : 'All required Android permissions must be granted before Strict Mode or Ultra Strict Mode can be turned on.'}
         </p>
 
-        <div className="mt-4 p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06] text-[11px] text-white/60 text-left flex items-start gap-2.5">
+        <div className="mt-4 p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2.5 text-left">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-white/80">1. Usage Access (Detect apps)</span>
+            {hasUsagePermission ? (
+              <span className="text-emerald-400 font-mono text-[11px] font-bold shrink-0">✓ Granted</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onRequestPermission();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[10px] uppercase tracking-wider shrink-0 cursor-pointer"
+              >
+                Grant
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-white/80">2. Display Over Apps (Block screen)</span>
+            {hasOverlayPermission ? (
+              <span className="text-emerald-400 font-mono text-[11px] font-bold shrink-0">✓ Granted</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  (onRequestOverlayPermission || onRequestPermission)();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[10px] uppercase tracking-wider shrink-0 cursor-pointer"
+              >
+                Grant
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-3 p-3 rounded-2xl bg-white/[0.02] border border-white/[0.06] text-[11px] text-white/60 text-left flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <span><strong className="text-white/90">On-Device Privacy:</strong> App usage is checked strictly on your phone to keep you focused. Zero personal or screen data is ever uploaded or shared.</span>
         </div>
 
-        <div className="mt-6 flex flex-col gap-2.5">
+        <div className="mt-5 flex flex-col gap-2.5">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('medium');
-              onRequestPermission();
+              primaryAction();
             }}
-            className="w-full py-3 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white hover:bg-zinc-200 text-black transition-all shadow-md flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white hover:bg-zinc-200 text-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
           >
             <Settings className="w-4 h-4" />
-            <span>Grant in Android Settings</span>
+            <span>{primaryLabel}</span>
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="w-full py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             Cancel
           </button>
