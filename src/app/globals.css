@@ -1252,18 +1252,18 @@ html.light ::selection,
 /* Diagonal Sheen Sweep: moves across metal using ONLY transform: translateX */
 @keyframes badgeSheenSweep {
   0% {
-    transform: translateX(0);
+    transform: translateX(-120%);
     opacity: 0;
   }
   6% {
     opacity: 1;
   }
   38% {
-    transform: translateX(420%);
+    transform: translateX(450%);
     opacity: 1;
   }
   44%, 100% {
-    transform: translateX(420%);
+    transform: translateX(450%);
     opacity: 0;
   }
 }

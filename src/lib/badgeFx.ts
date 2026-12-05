@@ -282,10 +282,6 @@ export function getTierDivisionFx(
   const base = BASE_TIER_FX[tierKey] || BASE_TIER_FX.bronze;
   const { num: divNum, factor: divFactor } = getDivisionFactor(division);
 
-  // Glow opacity boosted up to +10% by division
-  const glowMaxOpacity = Math.min(0.9, base.glowMaxOpacity * (1 + 0.1 * divFactor));
-  const glowMinOpacity = base.glowMinOpacity * (1 + 0.08 * divFactor);
-
   // Sheen period shortened up to 15% by division
   const sheenPeriod = Math.max(2.5, base.sheenPeriod * (1 - 0.15 * divFactor));
 
@@ -374,10 +370,10 @@ export function getTierDivisionFx(
   }
 
   return {
-    glowColor: base.glowColor,
-    glowMinOpacity,
-    glowMaxOpacity,
-    glowPeriod: base.glowPeriod,
+    glowColor: BASE_TIER_FX.bronze.glowColor,
+    glowMinOpacity: BASE_TIER_FX.bronze.glowMinOpacity,
+    glowMaxOpacity: BASE_TIER_FX.bronze.glowMaxOpacity,
+    glowPeriod: BASE_TIER_FX.bronze.glowPeriod,
     sheenColor: base.sheenColor,
     sheenWidth: base.sheenWidth,
     sheenPeriod,

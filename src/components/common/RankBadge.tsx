@@ -410,7 +410,7 @@ export function RankBadge({
                 <div
                   className="absolute top-0 bottom-0 sheen-bar"
                   style={{
-                    left: '-100%',
+                    left: '0',
                     width: `${fx.sheenWidth}%`,
                     background: `linear-gradient(105deg, transparent 0%, ${fx.sheenColor} 50%, transparent 100%)`,
                     animation: isPaused
