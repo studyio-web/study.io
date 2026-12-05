@@ -91,9 +91,26 @@ export function Navbar({
     isUltraStrict ||
     (isStrictModeSupported() && typeof window !== 'undefined' && localStorage.getItem('studyio_ultra_strict_enabled') === 'true')
   );
-  const isSignOutBlocked = isUltra || isStudying;
-
   const [showPersonaMenu, setShowPersonaMenu] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    setIsOnline(navigator.onLine);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const isOffline = !isOnline;
+  const isSignOutBlocked = isUltra || isStudying || isOffline;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isKeyboardActive, setIsKeyboardActive] = useState(false);
@@ -788,7 +805,13 @@ export function Navbar({
                   ) : (
                     <div className="w-full px-3 py-2 rounded-xl text-[11px] font-hud font-semibold tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2 select-none">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isUltra ? 'LOCKDOWN ACTIVE' : 'FOCUS IN PROGRESS'}</span>
+                      <span>
+                        {isUltra
+                          ? 'LOCKDOWN ACTIVE'
+                          : isStudying
+                          ? 'FOCUS IN PROGRESS'
+                          : 'OFFLINE — SIGN OUT DISABLED'}
+                      </span>
                     </div>
                   )}
                 </div>

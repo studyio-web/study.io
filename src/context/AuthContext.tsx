@@ -1439,14 +1439,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    // Prevent logging out if Ultra Strict Mode is enabled or timer is actively running
+    // Prevent logging out if Ultra Strict Mode is enabled, timer is actively running, or device is offline
     if (typeof window !== 'undefined') {
       const isUltra = isStrictModeSupported() && localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
       const isTimerActive =
         localStorage.getItem('timer-is-active') === 'true' ||
         localStorage.getItem('studyio_timer_seconds') !== null;
-      if (isUltra || isTimerActive) {
-        console.warn('[AuthContext] Sign out blocked: Ultra Strict Mode or focus timer is active.');
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isUltra || isTimerActive || isOffline) {
+        console.warn('[AuthContext] Sign out blocked: Ultra Strict Mode, focus timer, or offline mode is active.');
         return;
       }
     }
