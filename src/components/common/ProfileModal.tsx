@@ -203,8 +203,40 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
 
       const finalAvatarUrl = resolveAvatarImage(avatarUrl) || avatarUrl || '';
       const goalMinutes = Math.max(15, Math.round(Number(dailyGoalHours || 4) * 60));
+      const trimmedName = displayName.trim();
+
+      // Short-circuit immediately if no profile fields actually changed
+      const currentName = (user?.name || user?.displayName || '').trim();
+      const currentGoal = Number(user?.dailyGoalHours ?? 4);
+      const currentAvatar = resolveAvatarImage(user?.avatarUrl || '') || user?.avatarUrl || '';
+      if (
+        trimmedName === currentName &&
+        cleanedHandle === existingHandle &&
+        finalAvatarUrl === currentAvatar &&
+        Number(dailyGoalHours || 4) === currentGoal
+      ) {
+        onClose();
+        return;
+      }
+
+      // Offline fast-path: update local state immediately without hanging on network calls
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await updateProfile({
+          name: trimmedName,
+          displayName: trimmedName,
+          username: cleanedHandle,
+          dailyGoalHours: Number(dailyGoalHours || 4),
+          avatarUrl: finalAvatarUrl || undefined,
+          is_onboarded: true,
+          ...(usernameChanged ? { username_updated_at: new Date().toISOString() } : {}),
+        });
+        toast.success('Profile saved locally (offline)');
+        onClose();
+        return;
+      }
+
       const payload = {
-        name: displayName.trim(),
+        name: trimmedName,
         username: cleanedHandle,
         avatar_url: finalAvatarUrl,
         daily_goal_minutes: goalMinutes,
@@ -213,7 +245,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
       let saveRes: { success: boolean; error?: string } | null = null;
       const supabase = getSupabase();
 
-      // 1. Prefer Bearer-authenticated API route (works reliably inside Android/iOS WebViews)
+      // 1. Prefer Bearer-authenticated API route with 8s timeout (prevents hanging UI)
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (supabase) {
@@ -228,24 +260,39 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
           }
         }
 
-        let apiRes = await fetch('/api/profile/update', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        let apiRes: Response;
+        try {
+          apiRes = await fetch('/api/profile/update', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeoutId);
+        }
 
         if (apiRes.status === 401 && supabase) {
           const { data: refreshed } = await supabase.auth.refreshSession();
           const newToken = refreshed?.session?.access_token;
           if (newToken) {
-            apiRes = await fetch('/api/profile/update', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${newToken}`,
-              },
-              body: JSON.stringify(payload),
-            });
+            const retryCtrl = new AbortController();
+            const retryTid = setTimeout(() => retryCtrl.abort(), 8000);
+            try {
+              apiRes = await fetch('/api/profile/update', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${newToken}`,
+                },
+                body: JSON.stringify(payload),
+                signal: retryCtrl.signal,
+              });
+            } finally {
+              clearTimeout(retryTid);
+            }
           }
         }
 
@@ -268,8 +315,8 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
 
       // Refresh profile & rank contexts immediately without reloading the mobile WebView
       await updateProfile({
-        name: displayName.trim(),
-        displayName: displayName.trim(),
+        name: trimmedName,
+        displayName: trimmedName,
         username: cleanedHandle,
         dailyGoalHours: Number(dailyGoalHours || 4),
         avatarUrl: finalAvatarUrl || undefined,

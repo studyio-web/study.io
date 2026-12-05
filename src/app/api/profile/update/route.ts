@@ -15,11 +15,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createClient();
     let user: any = null;
-    let dbClient = supabase;
+    let dbClient: any = null;
 
-    // 1. Prefer Bearer JWT header when provided (mobile WebView / post-PKCE reliability)
+    // 1. Prefer Bearer JWT header when provided (skips unnecessary cookie SSR roundtrip)
     const authHeader = req.headers.get('authorization');
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.substring(7).trim();
@@ -29,30 +28,30 @@ export async function POST(req: NextRequest) {
           const { data: tokenData } = await admin.auth.getUser(token);
           if (tokenData?.user) {
             user = tokenData.user;
+            dbClient = admin;
           }
         } catch {
-          try {
-            const { data: tokenData } = await supabase.auth.getUser(token);
+          const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+          const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+          if (url && key) {
+            const scoped = createSupabaseClient(url, key, {
+              global: { headers: { Authorization: `Bearer ${token}` } },
+              auth: { persistSession: false, autoRefreshToken: false },
+            });
+            const { data: tokenData } = await scoped.auth.getUser(token);
             if (tokenData?.user) {
               user = tokenData.user;
-              const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-              const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
-              if (url && key) {
-                dbClient = createSupabaseClient(url, key, {
-                  global: { headers: { Authorization: `Bearer ${token}` } },
-                  auth: { persistSession: false, autoRefreshToken: false },
-                });
-              }
+              dbClient = scoped;
             }
-          } catch {
-            // Fallback to cookie auth
           }
         }
       }
     }
 
-    // 2. Fallback to SSR cookies
+    // 2. Fallback to SSR cookies only when Bearer token was absent or invalid
     if (!user) {
+      const supabase = await createClient();
+      dbClient = supabase;
       const {
         data: { user: cookieUser },
       } = await supabase.auth.getUser();

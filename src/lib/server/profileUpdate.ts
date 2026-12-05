@@ -60,11 +60,19 @@ export async function applyScholarProfileUpdate(
       };
     }
 
-    const { data: currentProfile } = await dbClient
-      .from('profiles')
-      .select('username, username_updated_at, is_onboarded')
-      .eq('id', user.id)
-      .maybeSingle();
+    const [{ data: currentProfile }, { data: existing }] = await Promise.all([
+      dbClient
+        .from('profiles')
+        .select('username, username_updated_at, is_onboarded')
+        .eq('id', user.id)
+        .maybeSingle(),
+      dbClient
+        .from('profiles')
+        .select('id')
+        .eq('username', cleanHandle)
+        .neq('id', user.id)
+        .maybeSingle(),
+    ]);
 
     const prevHandle = (currentProfile?.username || '').trim().toLowerCase();
     const isPrevPlaceholder = !prevHandle || prevHandle === 'scholar';
@@ -82,15 +90,7 @@ export async function applyScholarProfileUpdate(
       }
     }
 
-    // Check username uniqueness against other scholars
-    const { data: existing } = await dbClient
-      .from('profiles')
-      .select('id')
-      .eq('username', cleanHandle)
-      .neq('id', user.id)
-      .maybeSingle();
-
-    if (existing) {
+    if (existing && (isUsernameChanging || isPrevPlaceholder)) {
       return { success: false, error: 'Handle already claimed. Try another.' };
     }
 
