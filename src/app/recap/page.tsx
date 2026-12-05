@@ -150,10 +150,10 @@ export default async function RecapPage(props: {
     const [sessionsRes, subjectsRes, todosRes] = await Promise.all([
       supabase
         .from('study_sessions')
-        .select('credited_seconds, duration_seconds, subject_id, started_at')
+        .select('credited_seconds, duration_seconds, subject_id, started_at, ended_at')
         .eq('user_id', user.id)
-        .gte('started_at', startIso)
-        .lt('started_at', endIso),
+        .lt('started_at', endIso)
+        .gt('ended_at', startIso),
       supabase
         .from('subjects')
         .select('id, name')
@@ -171,10 +171,10 @@ export default async function RecapPage(props: {
     if (sessionsRes.error && (sessionsRes.error.code === '42703' || sessionsRes.error.message?.toLowerCase().includes('credited_seconds'))) {
       const fb = await supabase
         .from('study_sessions')
-        .select('duration_seconds, subject_id, started_at')
+        .select('duration_seconds, subject_id, started_at, ended_at')
         .eq('user_id', user.id)
-        .gte('started_at', startIso)
-        .lt('started_at', endIso);
+        .lt('started_at', endIso)
+        .gt('ended_at', startIso);
       if (fb.data) {
         sessions = fb.data.map((r: any) => ({
           ...r,
@@ -185,14 +185,31 @@ export default async function RecapPage(props: {
     const subjects = subjectsRes.data || [];
     completedTasks = todosRes.data?.length || 0;
 
-    totalSeconds = sessions.reduce((sum, s) => sum + (Number(s.credited_seconds ?? s.duration_seconds) || 0), 0);
+    const rangeStartMs = new Date(startIso).getTime();
+    const rangeEndMs = new Date(endIso).getTime();
+    const clippedRows = sessions.map((s: any) => {
+      if (s.started_at && s.ended_at) {
+        const sMs = Math.max(rangeStartMs, new Date(s.started_at).getTime());
+        const eMs = Math.min(rangeEndMs, new Date(s.ended_at).getTime());
+        const clippedSec = Math.max(0, Math.floor((eMs - sMs) / 1000));
+        return {
+          ...s,
+          started_at: new Date(sMs).toISOString(),
+          credited_seconds: clippedSec,
+          duration_seconds: clippedSec,
+        };
+      }
+      return s;
+    }).filter((s: any) => (Number(s.credited_seconds ?? s.duration_seconds) || 0) > 0);
+
+    totalSeconds = clippedRows.reduce((sum, s) => sum + (Number(s.credited_seconds ?? s.duration_seconds) || 0), 0);
 
     const subjectMap = new Map<string, number>();
     const activeDates = new Set<string>();
     const weekdaySeconds: Record<string, number> = {};
     const hourCounts: Record<number, number> = {};
 
-    sessions.forEach((s) => {
+    clippedRows.forEach((s) => {
       const dur = Number(s.credited_seconds ?? s.duration_seconds) || 0;
       if (s.subject_id) {
         subjectMap.set(s.subject_id, (subjectMap.get(s.subject_id) || 0) + dur);

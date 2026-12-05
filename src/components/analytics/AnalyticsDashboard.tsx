@@ -15,7 +15,11 @@ import {
   getLocalDateString,
   parseLocalDateString,
 } from '../../lib/utils';
-import { calculateNonOverlappingSeconds } from '../../lib/nonOverlappingTime';
+import {
+  calculateNonOverlappingSeconds,
+  calculateNonOverlappingSecondsInRange,
+  expandSessionsByLocalDay,
+} from '../../lib/nonOverlappingTime';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -108,88 +112,65 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
   const dailyGoalSeconds = dailyGoalHours * 3600;
 
   // -------------------------------------------------------------
-  // Helper: Precalculate date-keyed map for sessions
+  // Helper: Expand valid sessions at local midnight boundaries & index by date
   // -------------------------------------------------------------
-  const sessionsByDateMap = useMemo(() => {
-
-    const map: Record<string, { totalSeconds: number; count: number; sessions: typeof sessions }> = {};
-    sessions.forEach(s => {
+  const validLocalSegments = useMemo(() => {
+    const valid = sessions.filter(s => {
       const rawName = ((s as any).subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
       const duration = Number((s as any).credited_seconds ?? (s as any).creditedSeconds ?? s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? (s as any).seconds ?? 0);
-      if (rawName === 'unassigned' || duration <= 0) {
-        return;
-      }
-      const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      if (!sessionDateStr) return;
-      const dateKey = getLocalDateString(new Date(sessionDateStr));
+      return rawName !== 'unassigned' && duration > 0;
+    });
+    return expandSessionsByLocalDay(valid);
+  }, [sessions]);
+
+  const sessionsByDateMap = useMemo(() => {
+    const map: Record<string, { totalSeconds: number; count: number; sessions: typeof validLocalSegments }> = {};
+    validLocalSegments.forEach(seg => {
+      const dateKey = seg.dateKey;
+      if (!dateKey || seg.segmentSeconds <= 0) return;
       if (!map[dateKey]) {
         map[dateKey] = { totalSeconds: 0, count: 0, sessions: [] };
       }
-      map[dateKey].sessions.push(s);
+      map[dateKey].sessions.push(seg);
       map[dateKey].totalSeconds = calculateNonOverlappingSeconds(map[dateKey].sessions);
       map[dateKey].count += 1;
     });
     return map;
-  }, [sessions]);
+  }, [validLocalSegments]);
 
   // -------------------------------------------------------------
   // Top Row: 3 Focus Time Metrics
   // -------------------------------------------------------------
   const topMetrics = useMemo(() => {
     const now = new Date();
-    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const validSegments = validLocalSegments.filter(seg => {
+      const rawName = ((seg as any).subject_name || seg.subjectName || (seg as any).subject?.name || (seg as any).subject || '').trim().toLowerCase();
+      return Boolean(rawName) && rawName !== 'unassigned' && seg.segmentSeconds > 0;
+    });
 
-    // Current Week Bounds (Monday - Sunday)
+    // 1. Focus Time of This Month (local calendar month clipped cleanly at boundaries)
+    const startOfMonthMs = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).getTime();
+    const endOfMonthExclusiveMs = new Date(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
+    const thisMonthFocusSec = calculateNonOverlappingSecondsInRange(validSegments, startOfMonthMs, endOfMonthExclusiveMs);
+
+    // 2. Focus Time of This Week (Monday 00:00 - next Monday 00:00 local)
     const dayOfWeek = now.getDay();
     const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const currentWeekMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
-    const currentWeekSun = new Date(currentWeekMon.getFullYear(), currentWeekMon.getMonth(), currentWeekMon.getDate() + 6);
-    const weekMonStr = getLocalDateString(currentWeekMon);
-    const weekSunStr = getLocalDateString(currentWeekSun);
+    const currentWeekMonStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon, 0, 0, 0, 0);
+    const nextWeekMonStart = new Date(currentWeekMonStart.getFullYear(), currentWeekMonStart.getMonth(), currentWeekMonStart.getDate() + 7, 0, 0, 0, 0);
+    const thisWeekFocusSec = calculateNonOverlappingSecondsInRange(validSegments, currentWeekMonStart.getTime(), nextWeekMonStart.getTime());
 
-    const validSessions = sessions.filter(s => {
-      const rawName = ((s as any).subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
-      const duration = Number((s as any).credited_seconds ?? (s as any).creditedSeconds ?? s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? (s as any).seconds ?? 0);
-      const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      return rawName && rawName !== 'unassigned' && duration > 0 && Boolean(sessionDateStr);
-    });
-
-    const nowUTC = new Date();
-    const startOfCurrentMonthUTC = new Date(Date.UTC(nowUTC.getUTCFullYear(), nowUTC.getUTCMonth(), 1)).getTime();
-    const endOfCurrentMonthUTC = new Date(Date.UTC(nowUTC.getUTCFullYear(), nowUTC.getUTCMonth() + 1, 0, 23, 59, 59, 999)).getTime();
-
-    // 1. Focus Time of This Month (strictly merging overlapping sessions)
-    const thisMonthSessions = validSessions.filter(s => {
-      const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      const sessionTime = new Date(sessionDateStr).getTime();
-      return sessionTime >= startOfCurrentMonthUTC && sessionTime <= endOfCurrentMonthUTC;
-    });
-    const thisMonthFocusSec = calculateNonOverlappingSeconds(thisMonthSessions);
-
-    // 2. Focus Time of This Week (strictly merging overlapping sessions)
-    const thisWeekSessions = validSessions.filter(s => {
-      const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      const dStr = getLocalDateString(new Date(sessionDateStr));
-      return dStr >= weekMonStr && dStr <= weekSunStr;
-    });
-    const thisWeekFocusSec = calculateNonOverlappingSeconds(thisWeekSessions);
-
-    // 3. Focus Time of Today (strictly merging overlapping sessions)
-    const todayLocalDate = new Date().toLocaleDateString();
-    const todaySessionsList = validSessions.filter(s => {
-      const sessionDate = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      if (!sessionDate) return false;
-      const d = new Date(sessionDate);
-      return d.toLocaleDateString() === todayLocalDate || getLocalDateString(d) === todayStr;
-    });
-    const todayFocusSec = calculateNonOverlappingSeconds(todaySessionsList);
+    // 3. Focus Time of Today (00:00 local today - 00:00 local tomorrow)
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+    const todayFocusSec = calculateNonOverlappingSecondsInRange(validSegments, todayStart.getTime(), tomorrowStart.getTime());
 
     return {
       thisMonthFocusSec,
       thisWeekFocusSec,
       todayFocusSec,
     };
-  }, [sessions, todayStr]);
+  }, [validLocalSegments]);
 
   // -------------------------------------------------------------
   // Distribution Card: Range Calculation & Data Filtering
@@ -249,40 +230,31 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
     };
   }, [distTimeframe, distAnchorDate, todayStr]);
 
-  // Distribution Sessions & Subject Breakdown
+  // Distribution Sessions & Subject Breakdown (clipped cleanly per local day/range)
   const distSessions = useMemo(() => {
     const startTime = distRange.start.getTime();
     const endTime = distRange.end.getTime();
-    const anchorDate = parseLocalDateString(distAnchorDate);
-    const anchorLocalDate = anchorDate.toLocaleDateString();
 
-    return sessions.filter(s => {
-      // Exclude stray unassigned/dummy test sessions so donut chart resets cleanly
-      const rawName = ((s as any).subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
-      const duration = Number((s as any).credited_seconds ?? (s as any).creditedSeconds ?? s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? (s as any).seconds ?? 0);
-      if (rawName === 'unassigned' || duration <= 0) {
-        return false;
-      }
-      const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-      if (!sessionDateStr) return false;
-      const d = new Date(sessionDateStr);
-      const t = d.getTime();
-
+    return validLocalSegments.filter(seg => {
+      if (seg.segmentSeconds <= 0) return false;
       if (distTimeframe === 'daily') {
-        return getLocalDateString(d) === distAnchorDate;
+        return seg.dateKey === distAnchorDate;
       }
       if (distTimeframe === 'monthly') {
         const anchor = parseLocalDateString(distAnchorDate);
-        return d.getMonth() === anchor.getMonth() && d.getFullYear() === anchor.getFullYear();
+        const [sy, sm] = seg.dateKey.split('-').map(Number);
+        return sy === anchor.getFullYear() && sm === anchor.getMonth() + 1;
       }
       if (distTimeframe === 'yearly') {
         const anchor = parseLocalDateString(distAnchorDate);
-        return d.getFullYear() === anchor.getFullYear();
+        const [sy] = seg.dateKey.split('-').map(Number);
+        return sy === anchor.getFullYear();
       }
-
-      return t >= startTime && t <= endTime;
+      const startStr = getLocalDateString(new Date(startTime));
+      const endStr = getLocalDateString(new Date(endTime));
+      return seg.dateKey >= startStr && seg.dateKey <= endStr;
     });
-  }, [sessions, distRange, distTimeframe, distAnchorDate]);
+  }, [validLocalSegments, distRange, distTimeframe, distAnchorDate]);
 
   const distTotalSeconds = useMemo(() => {
     return calculateNonOverlappingSeconds(distSessions);
@@ -614,13 +586,10 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
         const startStr = getLocalDateString(startD);
         const endStr = getLocalDateString(endD);
 
-        const weekSessions = sessions.filter(s => {
-          const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-          if (!sessionDateStr) return false;
-          const dStr = getLocalDateString(new Date(sessionDateStr));
-          return dStr >= startStr && dStr <= endStr;
-        });
-        const sec = calculateNonOverlappingSeconds(weekSessions);
+        const weekSegments = validLocalSegments.filter(
+          seg => seg.dateKey >= startStr && seg.dateKey <= endStr
+        );
+        const sec = calculateNonOverlappingSeconds(weekSegments);
 
         data.push({
           label: `W${w}`,
@@ -635,13 +604,9 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
       for (let m = 0; m < 12; m++) {
         const mDate = new Date(year, m, 1);
         const monthShort = mDate.toLocaleDateString('en-US', { month: 'short' });
-        const monthSessions = sessions.filter(s => {
-          const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-          if (!sessionDateStr) return false;
-          const d = new Date(sessionDateStr);
-          return d.getFullYear() === year && d.getMonth() === m;
-        });
-        const sec = calculateNonOverlappingSeconds(monthSessions);
+        const monthPrefix = `${year}-${String(m + 1).padStart(2, '0')}`;
+        const monthSegments = validLocalSegments.filter(seg => seg.dateKey.startsWith(monthPrefix));
+        const sec = calculateNonOverlappingSeconds(monthSegments);
 
         data.push({
           label: monthShort,
@@ -654,13 +619,9 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
       // Past 5 Years
       const curYear = anchor.getFullYear();
       for (let y = curYear - 4; y <= curYear; y++) {
-        const yearSessions = sessions.filter(s => {
-          const sessionDateStr = s.startTime || (s as any).started_at || s.createdAt || (s as any).created_at;
-          if (!sessionDateStr) return false;
-          const d = new Date(sessionDateStr);
-          return d.getFullYear() === y;
-        });
-        const sec = calculateNonOverlappingSeconds(yearSessions);
+        const yearPrefix = `${y}-`;
+        const yearSegments = validLocalSegments.filter(seg => seg.dateKey.startsWith(yearPrefix));
+        const sec = calculateNonOverlappingSeconds(yearSegments);
 
         data.push({
           label: `${y}`,
@@ -679,7 +640,7 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
       topFormatted: formatDurationWithSeconds(maxSec),
       avgFormatted: formatDurationWithSeconds(avgSec),
     };
-  }, [focusChartAnchorDate, focusChartTimeframe, sessionsByDateMap, dailyGoalHours, sessions]);
+  }, [focusChartAnchorDate, focusChartTimeframe, sessionsByDateMap, dailyGoalHours, validLocalSegments]);
 
   const handleFocusChartStep = (direction: 'prev' | 'next') => {
     if (!isPremium) {

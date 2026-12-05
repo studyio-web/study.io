@@ -5,13 +5,10 @@ import {
   Volume2,
   ShieldCheck,
   Sparkles,
-  Download,
   User,
   AlertTriangle,
   Loader2,
   Trash2,
-  Smartphone,
-  CheckCircle2,
   Trophy,
   Vibrate,
   ArrowUpRight,
@@ -21,8 +18,6 @@ import { isHapticsEnabled, setHapticsEnabled, hapticMedium } from '@/lib/haptics
 import { soundFx } from '../../lib/audio';
 import { useAuth } from '../../context/AuthContext';
 import { usePremium } from '../../context/PremiumContext';
-import { usePwaInstall } from '../../hooks/usePwaInstall';
-import { InstallInstructionModal } from './InstallInstructionModal';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { TierIcon } from './TierIcon';
 import { RankCrestBadge } from './RankCrestBadge';
@@ -33,7 +28,6 @@ import { SettingsStudyModeSection } from '../settings/SettingsStudyModeSection';
 export function SettingsTabContent() {
   const { user, deleteAccount } = useAuth();
   const { isPremium, refresh } = usePremium();
-  const { canInstall, isInstalled, isPrompting, deferredPrompt, triggerInstall } = usePwaInstall();
   const { theme, userRank, totalRP } = useRankTheme();
 
   // Refresh entitlements whenever settings tab is mounted
@@ -45,7 +39,6 @@ export function SettingsTabContent() {
   const [typedEmail, setTypedEmail] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const [showInstallInstructions, setShowInstallInstructions] = useState(false);
 
   const [hapticsActive, setHapticsActive] = useState<boolean>(() => isHapticsEnabled());
 
@@ -66,14 +59,6 @@ export function SettingsTabContent() {
     setHapticsEnabled(nextVal);
     if (nextVal) {
       hapticMedium();
-    }
-  };
-
-  const handleInstallClick = async () => {
-    if (deferredPrompt || canInstall) {
-      await triggerInstall();
-    } else {
-      setShowInstallInstructions(true);
     }
   };
 
@@ -185,64 +170,6 @@ export function SettingsTabContent() {
             <span>CLOUD SYNCHRONIZED</span>
           </span>
         </div>
-      </div>
-
-      {/* PWA / Device Installation */}
-      <div className="p-5 rounded-2xl hud-surface border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border border-[var(--border)] bg-[var(--accent-soft)]"
-            style={{
-              color: 'var(--accent)',
-            }}
-          >
-            <Smartphone className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-xs font-hud font-bold text-[var(--text)] tracking-wider uppercase">
-              STANDALONE CLIENT / PWA
-            </div>
-            <div className="text-[11px] text-[var(--text-dim)] mt-0.5">
-              Launch study.io directly from your home screen in distraction-free mode
-            </div>
-          </div>
-        </div>
-
-        {isInstalled ? (
-          <div
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--accent-soft)] text-xs font-hud font-bold tracking-wider self-start sm:self-auto"
-            style={{
-              color: 'var(--accent)',
-            }}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>INSTALLED</span>
-          </div>
-        ) : canInstall ? (
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            disabled={isPrompting}
-            className="px-4 py-2 rounded-xl text-slate-950 text-xs font-hud font-bold tracking-wider transition-all active:scale-95 flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50 flex-shrink-0 self-start sm:self-auto"
-            style={{ background: theme.gradient, boxShadow: `0 0 16px ${theme.glow}` }}
-          >
-            {isPrompting ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>INSTALL CLIENT</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--border)] text-xs font-hud font-bold tracking-wider text-slate-200 transition-all active:scale-95 flex items-center gap-2 cursor-pointer shadow-sm flex-shrink-0 self-start sm:self-auto"
-          >
-            <Smartphone className="w-3.5 h-3.5" style={{ color: theme.accent }} />
-            <span>ADD TO HOME SCREEN</span>
-          </button>
-        )}
       </div>
 
       {/* Touch Vibrations (Haptics) */}
@@ -373,11 +300,6 @@ export function SettingsTabContent() {
           </div>
         )}
       </div>
-
-      <InstallInstructionModal
-        isOpen={showInstallInstructions}
-        onClose={() => setShowInstallInstructions(false)}
-      />
     </div>
   );
 }

@@ -707,22 +707,6 @@ export function Navbar({
                       {gamification.xpRemaining} XP to Lv. {gamification.level + 1}
                     </span>
                   </div>
-
-                  {/* XP Sources Breakdown */}
-                  <div className="mt-2.5 pt-2 border-t border-fg/[0.06] grid grid-cols-3 gap-1.5 text-[9px] text-center font-mono">
-                    <div className="p-1.5 rounded-lg bg-fg/[0.02] border border-fg/[0.05]">
-                      <div className="text-[var(--text-dim)] text-[10px]">Focus</div>
-                      <div className="font-bold mt-0.5" style={{ color: theme.accent }}>+{gamification.focusXP}</div>
-                    </div>
-                    <div className="p-1.5 rounded-lg bg-fg/[0.02] border border-fg/[0.05]">
-                      <div className="text-[var(--text-dim)] text-[10px]">Tasks</div>
-                      <div className="text-cyan-400 font-bold mt-0.5">+{gamification.todoXP}</div>
-                    </div>
-                    <div className="p-1.5 rounded-lg bg-fg/[0.02] border border-fg/[0.05]">
-                      <div className="text-[var(--text-dim)] text-[10px]">Streak</div>
-                      <div className="text-amber-400 font-bold mt-0.5">+{gamification.streakXP}</div>
-                    </div>
-                  </div>
                 </div>
 
                 {/* Actions */}

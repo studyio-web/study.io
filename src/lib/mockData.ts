@@ -1,4 +1,5 @@
 import { Subject, StudySession, TodoItem, StudyRoom, RoomMember, UserProfile } from '../types';
+import { calculateNonOverlappingSeconds, expandSessionsByLocalDay } from './nonOverlappingTime';
 
 export const INITIAL_USER: UserProfile = {
   id: 'user-scholar-1',
@@ -148,18 +149,10 @@ export function calculateStreak(sessions: StudySession[] | any[]): number {
   if (!sessions || sessions.length === 0) return 0;
 
   const studyDates = new Set<string>();
-  sessions.forEach(s => {
-    if (!s) return;
-    const start = s.startTime || s.started_at;
-    const duration = Number(s.durationSeconds ?? s.duration_seconds ?? 0);
-    // Count any valid completed focus session
-    if (start && duration > 0) {
-      const localDate = new Date(start);
-      if (isNaN(localDate.getTime())) return;
-      const year = localDate.getFullYear();
-      const month = String(localDate.getMonth() + 1).padStart(2, '0');
-      const day = String(localDate.getDate()).padStart(2, '0');
-      studyDates.add(`${year}-${month}-${day}`);
+  const segments = expandSessionsByLocalDay(sessions);
+  segments.forEach(seg => {
+    if (seg.dateKey && (seg.segmentSeconds || 0) > 0) {
+      studyDates.add(seg.dateKey);
     }
   });
 
@@ -198,20 +191,16 @@ export function calculateStreak(sessions: StudySession[] | any[]): number {
 export function calculateGoalStreak(sessions: StudySession[] | any[], dailyGoalSeconds: number = 3600): number {
   if (!sessions || sessions.length === 0 || dailyGoalSeconds <= 0) return 0;
 
+  const segmentsByDate: Record<string, any[]> = {};
+  expandSessionsByLocalDay(sessions).forEach(seg => {
+    if (!seg.dateKey || (seg.segmentSeconds || 0) <= 0) return;
+    if (!segmentsByDate[seg.dateKey]) segmentsByDate[seg.dateKey] = [];
+    segmentsByDate[seg.dateKey].push(seg);
+  });
+
   const secondsByDate: Record<string, number> = {};
-  sessions.forEach(s => {
-    if (!s) return;
-    const start = s.startTime || s.started_at;
-    const duration = Number(s.durationSeconds ?? s.duration_seconds ?? 0);
-    if (start && duration > 0) {
-      const localDate = new Date(start);
-      if (isNaN(localDate.getTime())) return;
-      const year = localDate.getFullYear();
-      const month = String(localDate.getMonth() + 1).padStart(2, '0');
-      const day = String(localDate.getDate()).padStart(2, '0');
-      const dKey = `${year}-${month}-${day}`;
-      secondsByDate[dKey] = (secondsByDate[dKey] || 0) + duration;
-    }
+  Object.keys(segmentsByDate).forEach(dKey => {
+    secondsByDate[dKey] = calculateNonOverlappingSeconds(segmentsByDate[dKey]);
   });
 
   const todayStr = getTodayDateString(0);

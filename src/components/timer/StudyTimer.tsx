@@ -49,7 +49,12 @@ import {
   BellOff,
 } from 'lucide-react';
 import { loadTimerAlarmEnabled, saveTimerAlarmEnabled } from '../../lib/timerAlarm';
-import { calculateNonOverlappingSeconds } from '../../lib/nonOverlappingTime';
+import {
+  calculateNonOverlappingSeconds,
+  calculateNonOverlappingSecondsInRange,
+  expandSessionsByLocalDay,
+} from '../../lib/nonOverlappingTime';
+import { splitSessionAtMidnights, deriveSplitSessionId } from '../../lib/sessionSplitting';
 import { TimerAlarmModal } from './TimerAlarmModal';
 import { StillStudyingModal } from './StillStudyingModal';
 import { AlarmSetupModal } from './AlarmSetupModal';
@@ -88,7 +93,7 @@ import { StudySession, Subject, TimerMode, UserProfile, PomodoroCompletedPhase }
 import { calculateFocusXP, getLevelFromLifetimeXP, getScholarTitle } from '../../lib/gamification';
 import { calculateSessionRP, HARD_RESET_CAP_RP } from '../../lib/rankedSystem';
 import { getRankTier, getAuthoritativeKnownSeasonRp, resolveSettlementRpRange } from '../../lib/ranks';
-import { getLocalDateString, isSessionToday, isSessionYesterday } from '../../lib/dateUtils';
+import { getLocalDateString } from '../../lib/dateUtils';
 import { Skeleton } from '../common/Skeleton';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { useRank } from '../../context/RankContext';
@@ -153,6 +158,7 @@ export function StudyTimer() {
     sessions,
     refetchSessions,
     addSession,
+    addSessions,
     currentNotes,
     triggerXpEarned,
     triggerLevelUp,
@@ -1113,6 +1119,7 @@ export function StudyTimer() {
           }
         } catch { }
       }
+      completedMs = Math.floor(completedMs / 1000) * 1000;
       const now = new Date(completedMs);
       const endedAt = now.toISOString();
       const startedAt = new Date(now.getTime() - seconds * 1000).toISOString();
@@ -1177,6 +1184,63 @@ export function StudyTimer() {
         }
       }
 
+      // Guarantee a stable UUID client_session_id so server and client idempotency can catch duplicates
+      if (!clientSessionIdRef.current || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientSessionIdRef.current)) {
+        clientSessionIdRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : '00000000-0000-4000-8000-' + Math.random().toString(16).substring(2, 14).padEnd(12, '0');
+      }
+      const currentClientSessionId = clientSessionIdRef.current;
+
+      const splits = splitSessionAtMidnights(
+        new Date(startedAt),
+        new Date(endedAt),
+        {
+          userId: currentUserId || 'guest',
+          subjectId: subjectId || selectedSub?.id || undefined,
+          subjectName: selectedSub.name || 'General Study',
+          notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : undefined,
+        }
+      );
+
+      // Build deterministic split payloads per local calendar day (e.g. 11 PM - 12 AM today, 12 AM - 2 AM tomorrow)
+      const splitPayloads = (
+        splits.length > 0
+          ? splits.map((split, idx) => ({
+              client_session_id: deriveSplitSessionId(currentClientSessionId, idx),
+              user_id: currentUserId,
+              subject_id: subjectId,
+              fallback_subject_id: selectedSub?.id || null,
+              duration_seconds: split.durationSeconds,
+              started_at: split.startTime,
+              ended_at: split.endTime,
+              notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : null,
+              mode: currentMode || 'stopwatch',
+              insertedRecordId: null as string | null,
+              savedOnServer: false,
+              isDuplicateOrDiscarded: false,
+              discardReason: '' as string,
+            }))
+          : [
+              {
+                client_session_id: currentClientSessionId,
+                user_id: currentUserId,
+                subject_id: subjectId,
+                fallback_subject_id: selectedSub?.id || null,
+                duration_seconds: Math.min(seconds, 43200),
+                started_at: startedAt,
+                ended_at: endedAt,
+                notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : null,
+                mode: currentMode || 'stopwatch',
+                insertedRecordId: null as string | null,
+                savedOnServer: false,
+                isDuplicateOrDiscarded: false,
+                discardReason: '' as string,
+              },
+            ]
+      );
+
       const sessionPayload = {
         user_id: currentUserId,
         subject_id: subjectId || selectedSub?.id || null,
@@ -1187,21 +1251,13 @@ export function StudyTimer() {
         mode: currentMode || 'stopwatch',
       };
 
-      console.log("Saving focus session payload:", sessionPayload);
+      console.log("Saving focus session payloads (split by midnight):", splitPayloads);
       console.log('[Timer Write: StudyTimer handleStopAndSave]', {
         timestamp: new Date().toISOString(),
         final_duration_saved: seconds,
         sessionPayload,
+        splitCount: splitPayloads.length,
       });
-
-      // Guarantee a stable UUID client_session_id so server and client idempotency can catch duplicates
-      if (!clientSessionIdRef.current || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientSessionIdRef.current)) {
-        clientSessionIdRef.current =
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : '00000000-0000-4000-8000-' + Math.random().toString(16).substring(2, 14).padEnd(12, '0');
-      }
-      const currentClientSessionId = clientSessionIdRef.current;
 
       // Pre-flight check: if this session or an identical session in this exact time window was already saved locally
       const isAlreadyRecorded =
@@ -1258,140 +1314,151 @@ export function StudyTimer() {
       recordLocalStop(currentClientSessionId);
       savedSessionKeysRef.current.add(currentClientSessionId);
 
-      // 3. Save via server-side validation to enforce server-calculated duration and 12h/24h caps
-      let insertedRecordId: string | null = null;
+      // 3. Save each midnight-split chunk via server-side validation, queuing individual chunks offline if needed
       let isServerValidated = false;
-      let finalDurationSeconds = Math.min(seconds, 43200); // Strict 12-hour single session cap
-      let finalStartedAt = startedAt;
-      let finalEndedAt = endedAt;
+      const plannedDuration =
+        currentMode === 'countdown'
+          ? countdownTarget
+          : (currentMode === 'pomodoro' ? pomodoroWorkDuration : null);
 
       if (currentUserId) {
-        try {
-          const plannedDuration =
-            currentMode === 'countdown'
-              ? countdownTarget
-              : (currentMode === 'pomodoro' ? pomodoroWorkDuration : null);
-
-          const saveResult = await saveValidatedSession({
-            started_at: startedAt,
-            ended_at: endedAt,
-            subject_id: subjectId,
-            notes: notesToSave,
-            mode: currentMode,
-            planned_duration_seconds: plannedDuration,
-            client_session_id: currentClientSessionId || undefined,
-          });
-
-          if (saveResult.success) {
-            // Anti-Exploit: Check for idempotent duplicate save or completely overlapping session
-            if (
-              saveResult.isDuplicate ||
-              saveResult.discarded ||
-              saveResult.reason?.toLowerCase().includes('already recorded') ||
-              (typeof saveResult.calculatedSeconds === 'number' && saveResult.calculatedSeconds <= 0)
-            ) {
-              console.warn('[handleStopAndSave] Duplicate/overlapping session discarded by server:', saveResult);
-              toast(
-                saveResult.discarded ? 'Session overlaps an already saved session ✅' : 'Session was already saved ✅',
-                { id: 'session-already-saved', duration: 4000 }
-              );
-              resetAfterDuplicateOrSave();
-              void refetchSessions().catch(() => { });
-              return;
-            }
-
-            isServerValidated = true;
-            insertedRecordId = saveResult.session?.id || null;
-            if (typeof saveResult.calculatedSeconds === 'number') {
-              finalDurationSeconds = saveResult.calculatedSeconds;
-            }
-            if (saveResult.session?.started_at) {
-              finalStartedAt = saveResult.session.started_at;
-            }
-            if (saveResult.session?.ended_at) {
-              finalEndedAt = saveResult.session.ended_at;
-            }
-            console.log('Session validated and persisted via server:', saveResult);
-          } else {
-            console.warn('Server/fallback session validation returned error; queueing for sync:', saveResult.error);
-          }
-        } catch (err) {
-          console.error('Exception during Supabase study_sessions validated save:', err);
-        }
-      }
-
-      // Offline Stop & Save: Persist to Dexie and enqueue to outbox with device_id & timestamps
-      if (!isServerValidated && currentUserId) {
-        if (typeof window !== 'undefined' && db && db.sessions) {
+        for (const payload of splitPayloads) {
           try {
-            db.sessions.put({
-              id: currentClientSessionId,
-              user_id: currentUserId,
-              duration_seconds: finalDurationSeconds,
-              credited_seconds: finalDurationSeconds,
-              raw_seconds: finalDurationSeconds,
-              overlap_seconds_removed: 0,
-              overlap_adjusted: false,
-              started_at: finalStartedAt,
-              ended_at: finalEndedAt,
-              subject_id: subjectId,
-              mode: currentMode,
-              notes: notesToSave,
-              client_session_id: currentClientSessionId,
-              offline_synced: false,
-              created_at: new Date().toISOString(),
-            }).catch((err) => console.warn('[StudyTimer] Dexie local save error:', err));
-          } catch { }
-        }
+            const saveResult = await saveValidatedSession({
+              started_at: payload.started_at,
+              ended_at: payload.ended_at,
+              subject_id: payload.subject_id,
+              notes: payload.notes,
+              mode: payload.mode,
+              planned_duration_seconds: plannedDuration,
+              client_session_id: payload.client_session_id || undefined,
+            });
 
-        const devId = typeof window !== 'undefined' ? getDeviceId() : null;
-        enqueueSyncEvent(
-          'session',
-          'create',
-          {
-            user_id: currentUserId,
-            subject_id: subjectId,
-            duration_seconds: finalDurationSeconds,
-            started_at: finalStartedAt,
-            ended_at: finalEndedAt,
-            notes: notesToSave,
-            mode: currentMode,
-            device_id: devId,
-            client_session_id: currentClientSessionId,
-            session_id: currentClientSessionId,
-          },
-          currentClientSessionId,
-          finalEndedAt
-        ).catch((err) => console.warn('[StudyTimer] Outbox enqueue error:', err));
+            if (saveResult.success) {
+              if (
+                saveResult.isDuplicate ||
+                saveResult.discarded ||
+                saveResult.reason?.toLowerCase().includes('already recorded') ||
+                (typeof saveResult.calculatedSeconds === 'number' && saveResult.calculatedSeconds <= 0)
+              ) {
+                console.warn('[handleStopAndSave] Duplicate/overlapping chunk discarded by server:', saveResult);
+                payload.isDuplicateOrDiscarded = true;
+                payload.discardReason = saveResult.discarded
+                  ? 'Session overlaps an already saved session ✅'
+                  : 'Session was already saved ✅';
+                continue;
+              }
+
+              isServerValidated = true;
+              payload.savedOnServer = true;
+              payload.insertedRecordId = saveResult.session?.id || null;
+              if (typeof saveResult.calculatedSeconds === 'number') {
+                payload.duration_seconds = saveResult.calculatedSeconds;
+              }
+              if (saveResult.session?.started_at) {
+                payload.started_at = saveResult.session.started_at;
+              }
+              if (saveResult.session?.ended_at) {
+                payload.ended_at = saveResult.session.ended_at;
+              }
+              console.log('Session chunk validated and persisted via server:', saveResult);
+            } else {
+              console.warn('Server/fallback session chunk validation returned error; queueing for sync:', saveResult.error);
+            }
+          } catch (err) {
+            console.error('Exception during Supabase study_sessions validated chunk save:', err);
+          }
+
+          if (!payload.savedOnServer && !payload.isDuplicateOrDiscarded) {
+            if (typeof window !== 'undefined' && db && db.sessions) {
+              try {
+                db.sessions.put({
+                  id: payload.client_session_id,
+                  user_id: currentUserId,
+                  duration_seconds: payload.duration_seconds,
+                  credited_seconds: payload.duration_seconds,
+                  raw_seconds: payload.duration_seconds,
+                  overlap_seconds_removed: 0,
+                  overlap_adjusted: false,
+                  started_at: payload.started_at,
+                  ended_at: payload.ended_at,
+                  subject_id: payload.subject_id,
+                  mode: payload.mode,
+                  notes: payload.notes,
+                  client_session_id: payload.client_session_id,
+                  offline_synced: false,
+                  created_at: new Date().toISOString(),
+                }).catch((err) => console.warn('[StudyTimer] Dexie local save error:', err));
+              } catch { }
+            }
+
+            const devId = typeof window !== 'undefined' ? getDeviceId() : null;
+            enqueueSyncEvent(
+              'session',
+              'create',
+              {
+                user_id: currentUserId,
+                subject_id: payload.subject_id,
+                duration_seconds: payload.duration_seconds,
+                started_at: payload.started_at,
+                ended_at: payload.ended_at,
+                notes: payload.notes,
+                mode: payload.mode,
+                device_id: devId,
+                client_session_id: payload.client_session_id,
+                session_id: payload.client_session_id,
+              },
+              payload.client_session_id,
+              payload.ended_at
+            ).catch((err) => console.warn('[StudyTimer] Outbox enqueue error:', err));
+          }
+        }
       }
 
-      // 4. Immediately append the new session to local state so Project Time Distribution and stats update in real time
-      const newSession: StudySession = {
-        id: insertedRecordId || `sess-${Date.now()}`,
-        client_session_id: currentClientSessionId || undefined,
-        userId: sessionPayload.user_id || 'guest',
+      const activePayloads = splitPayloads.filter(p => !p.isDuplicateOrDiscarded && p.duration_seconds > 0);
+      if (activePayloads.length === 0) {
+        const msg = splitPayloads.find(p => p.discardReason)?.discardReason || 'Session was already saved ✅';
+        toast(msg, { id: 'session-already-saved', duration: 4000 });
+        resetAfterDuplicateOrSave();
+        void refetchSessions().catch(() => { });
+        return;
+      }
+
+      const finalDurationSeconds = activePayloads.reduce((sum, p) => sum + Math.max(0, p.duration_seconds), 0);
+
+      // 4. Build one StudySession entry per day chunk so Yesterday & Today both update in real time
+      const saveTimestamp = new Date().toISOString();
+      const newSessions: StudySession[] = activePayloads.map((payload, idx) => ({
+        id: payload.insertedRecordId || payload.client_session_id || `sess-${Date.now()}-${idx}`,
+        client_session_id: payload.client_session_id || undefined,
+        userId: payload.user_id || 'guest',
         userName: user?.displayName || 'Scholar',
         userAvatar: user?.avatarUrl,
-        subjectId: sessionPayload.subject_id || selectedSub.id,
+        subjectId: payload.subject_id || selectedSub.id,
         subjectName: selectedSub.name || 'General Study',
         subjectColor: selectedSub.color || '#10b981',
         subject_name: selectedSub.name || 'General Study',
-        startTime: finalStartedAt,
-        endTime: finalEndedAt,
-        durationSeconds: finalDurationSeconds,
+        startTime: payload.started_at,
+        endTime: payload.ended_at,
+        durationSeconds: payload.duration_seconds,
         notes: notesToSave || '',
         mode: currentMode,
-        createdAt: new Date().toISOString(),
-      };
+        createdAt: saveTimestamp,
+      }));
 
-      // 4. Immediately backup to localStorage cache and append to local state
+      // 4. Immediately backup all split chunks to localStorage cache and append to local state
       if (typeof window !== 'undefined') {
         try {
           const uid = sessionPayload.user_id || activeUser?.id || user?.id;
           if (uid) {
             const rawStored = localStorage.getItem(`study_io_sessions_${uid}`) || localStorage.getItem('studypulse_sessions');
             const parsedStored: StudySession[] = rawStored ? JSON.parse(rawStored) : [];
-            const updated = [newSession, ...parsedStored.filter(s => s.id !== newSession.id)];
+            const newIds = new Set(newSessions.map(s => s.id));
+            const newClientIds = new Set(newSessions.map(s => s.client_session_id).filter(Boolean));
+            const updated = [
+              ...newSessions,
+              ...parsedStored.filter(s => !newIds.has(s.id) && (!s.client_session_id || !newClientIds.has(s.client_session_id))),
+            ];
             localStorage.setItem(`study_io_sessions_${uid}`, JSON.stringify(updated));
             localStorage.setItem('studypulse_sessions', JSON.stringify(updated));
           }
@@ -1399,19 +1466,22 @@ export function StudyTimer() {
       }
 
       // Immediately update local Daily Overview and Analytics stats state
-      addSession(newSession);
+      addSessions(newSessions);
 
       const todayStart = getLocalStartOfDay(new Date());
-      const todayEnd = getLocalEndOfDay(new Date());
-      const allSessionsWithNew = [newSession, ...sessions.filter(s => s.id !== newSession.id)];
-      const todaySessions = allSessionsWithNew.filter(s => {
-        const t = new Date(s.startTime).getTime();
-        return t >= todayStart.getTime() && t <= todayEnd.getTime();
-      });
-      const totalToday = calculateNonOverlappingSeconds(todaySessions);
+      const todayNextMidnightMs = new Date(
+        todayStart.getFullYear(),
+        todayStart.getMonth(),
+        todayStart.getDate() + 1,
+        0, 0, 0, 0
+      ).getTime();
+      const newIdsSet = new Set(newSessions.map(s => s.id));
+      const allSessionsWithNew = [...newSessions, ...sessions.filter(s => !newIdsSet.has(s.id))];
+      const totalToday = calculateNonOverlappingSecondsInRange(allSessionsWithNew, todayStart.getTime(), todayNextMidnightMs);
+      const todayAddedSeconds = calculateNonOverlappingSecondsInRange(newSessions, todayStart.getTime(), todayNextMidnightMs);
 
       const dailyGoalSeconds = (user?.dailyGoalHours || 2) * 3600;
-      if (totalToday >= dailyGoalSeconds && totalToday - finalDurationSeconds < dailyGoalSeconds) {
+      if (totalToday >= dailyGoalSeconds && totalToday - todayAddedSeconds < dailyGoalSeconds) {
         confetti({
           particleCount: 120,
           spread: 80,
@@ -1539,7 +1609,7 @@ export function StudyTimer() {
           try {
             await refetchSessions();
             if (isPremium) {
-              checkGoalReached(finalDurationSeconds);
+              checkGoalReached(todayAddedSeconds);
               await refreshGoals();
             }
           } catch (refetchErr) {
@@ -1562,7 +1632,7 @@ export function StudyTimer() {
     timerMode,
     user,
     currentNotes,
-    addSession,
+    addSessions,
     soundFx,
     sessions,
     resetTimer,
@@ -1582,12 +1652,16 @@ export function StudyTimer() {
     rankContextState?.seasonRp,
   ]);
 
-  // Check if daily focus goal is reached while timer is running
+  // Check if daily focus goal is reached while timer is running (only counting post-midnight seconds for today)
   useEffect(() => {
     if (!isStudying || !isPremium || !goals.dailyMinutes || goals.dailyMinutes <= 0) return;
-    const currentTotalSecs = goals.todaySeconds + elapsedSeconds;
+    const now = new Date();
+    const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    const secondsSinceMidnight = Math.max(0, Math.floor((now.getTime() - todayStartMs) / 1000));
+    const todayElapsed = Math.min(elapsedSeconds, secondsSinceMidnight);
+    const currentTotalSecs = goals.todaySeconds + todayElapsed;
     if (currentTotalSecs >= goals.dailyMinutes * 60) {
-      checkGoalReached(elapsedSeconds);
+      checkGoalReached(todayElapsed);
     }
   }, [isStudying, isPremium, goals.dailyMinutes, goals.todaySeconds, elapsedSeconds, checkGoalReached]);
 
@@ -2106,27 +2180,26 @@ export function StudyTimer() {
     }
   }, [isAlarmEnabled, triggerHaptic, soundFx]);
 
-  // Filtered sessions for Today (browser-local timezone)
-  const todaySessions = useMemo(() => {
-    return sessions.filter(s => {
+  // Filtered sessions for Today & Yesterday (split cleanly at local midnight boundaries)
+  const localDaySegments = useMemo(() => {
+    const valid = sessions.filter(s => {
       const duration = Number(s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? 0);
       if (duration <= 0) return false;
       const rawName = (s.subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
-      if (rawName === 'unassigned') return false;
-      return isSessionToday(s);
+      return rawName !== 'unassigned';
     });
+    return expandSessionsByLocalDay(valid);
   }, [sessions]);
 
-  // Filtered sessions for Yesterday (browser-local timezone)
+  const todaySessions = useMemo(() => {
+    const todayStr = getLocalDateString(new Date(), 0);
+    return localDaySegments.filter(s => s.dateKey === todayStr);
+  }, [localDaySegments]);
+
   const yesterdaySessions = useMemo(() => {
-    return sessions.filter(s => {
-      const duration = Number(s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? 0);
-      if (duration <= 0) return false;
-      const rawName = (s.subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
-      if (rawName === 'unassigned') return false;
-      return isSessionYesterday(s);
-    });
-  }, [sessions]);
+    const yesterdayStr = getLocalDateString(new Date(), -1);
+    return localDaySegments.filter(s => s.dateKey === yesterdayStr);
+  }, [localDaySegments]);
 
   // Overview metrics (Today & Yesterday) - calculated strictly merging overlapping sessions to prevent 2x cheat
   const overviewTodaySeconds = useMemo(() => {

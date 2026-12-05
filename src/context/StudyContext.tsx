@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useRe
 import { Subject, StudySession, TodoItem, TimerMode, PomodoroPhase, PomodoroPreset, PomodoroCompletedPhase, RankSettlementData, SeasonRecapData, SeasonResetData, UserProfile, ActiveSession } from '../types';
 import { INITIAL_TODOS, getTodayDateString, calculateStreak, cleanupLegacyDemoData, setCachedStreak } from '../lib/mockData';
 import { getLocalStartOfDay, getLocalEndOfDay, getLocalDateString } from '../lib/dateUtils';
-import { splitSessionAtMidnights } from '../lib/sessionSplitting';
+import { splitSessionAtMidnights, deriveSplitSessionId } from '../lib/sessionSplitting';
 import { useAuth } from './AuthContext';
 import { useStudyMode } from './StudyModeContext';
 import { resolveDefaultSubjectId, DEFAULT_SUBJECT_NAME, DEFAULT_SUBJECT_COLOR } from '../lib/defaultSubjectResolver';
@@ -59,7 +59,7 @@ import {
 } from '../lib/timerOutbox';
 import { db } from '../lib/db';
 import { enqueueSyncEvent, subscribeSyncOutbox, flushSyncOutbox, registerAutoSync } from '../lib/syncOutbox';
-import { calculateNonOverlappingSeconds } from '../lib/nonOverlappingTime';
+import { calculateNonOverlappingSeconds, calculateNonOverlappingSecondsInRange } from '../lib/nonOverlappingTime';
 import { notify, initNotificationChannels, requestNotificationPermission as requestNotifyPermission } from '../lib/notifications';
 import { isNativeAndroid, TimerNotification } from '../lib/timerNotificationPlugin';
 import { isStrictModeSupported } from '../lib/strictModePlugin';
@@ -197,6 +197,7 @@ interface StudyContextType {
   fetchHistoricalSessions?: () => Promise<void>;
   querySessionsByRange: (startOfDay: Date, endOfDay: Date) => Promise<StudySession[]>;
   addSession: (session: StudySession) => void;
+  addSessions: (sessions: StudySession[]) => void;
   persistStudySession: (sessionData: {
     subjectId?: string;
     subjectName?: string;
@@ -1500,14 +1501,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   const getTodayTotalSeconds = useCallback(() => {
     const startOfToday = getLocalStartOfDay(new Date());
-    const endOfToday = getLocalEndOfDay(new Date());
-    const loggedTodaySessions = sessions.filter(s => {
-      const t = new Date(s.startTime).getTime();
-      return t >= startOfToday.getTime() && t <= endOfToday.getTime();
-    });
-    const loggedToday = calculateNonOverlappingSeconds(loggedTodaySessions);
+    const startMs = startOfToday.getTime();
+    const nextMidnightMs = new Date(
+      startOfToday.getFullYear(),
+      startOfToday.getMonth(),
+      startOfToday.getDate() + 1,
+      0, 0, 0, 0
+    ).getTime();
 
-    return loggedToday + (isStudying ? elapsedSeconds : 0);
+    if (isStudying && elapsedSeconds > 0) {
+      const nowMs = Date.now();
+      const activeSession = {
+        started_at: new Date(nowMs - elapsedSeconds * 1000).toISOString(),
+        ended_at: new Date(nowMs).toISOString(),
+        duration_seconds: elapsedSeconds,
+      };
+      return calculateNonOverlappingSecondsInRange([...sessions, activeSession], startMs, nextMidnightMs);
+    }
+
+    return calculateNonOverlappingSecondsInRange(sessions, startMs, nextMidnightMs);
   }, [sessions, isStudying, elapsedSeconds]);
 
   // BroadcastChannel for Single-Active-Tab Timer Locking and Leader Tab Coordination
@@ -4405,10 +4417,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     restoreTimerSessionRef.current = restoreTimerSession;
   }, [restoreTimerSession]);
 
-  // Instantly add a session and sync metrics, Daily Overview, and Analytics
-  const addSession = useCallback((newSession: StudySession) => {
+  // Instantly add one or more session chunks and sync metrics, Daily Overview, and Analytics
+  const addSessions = useCallback((incomingSessions: StudySession[]) => {
+    if (!Array.isArray(incomingSessions) || incomingSessions.length === 0) return;
     setSessions(prev => {
-      const updated = mergeAndDeduplicateSessions(prev, [newSession]);
+      const updated = mergeAndDeduplicateSessions(prev, incomingSessions);
       const uid = userRef.current?.id || user?.id;
       persistSessionsToLocalStorage(updated, uid);
 
@@ -4425,6 +4438,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return updated;
     });
   }, [updateProfile, user?.id]);
+
+  const addSession = useCallback((newSession: StudySession) => {
+    addSessions([newSession]);
+  }, [addSessions]);
 
   // Sync activeSubjectRef with current selectedSubject/subjects state
   useEffect(() => {
@@ -4503,9 +4520,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
         } catch { }
       }
+      completedMs = Math.floor(completedMs / 1000) * 1000;
       const now = new Date(completedMs);
       const endedAt = now.toISOString();
-      const startedAt = (sessionStartTimeRef.current || new Date(now.getTime() - duration * 1000)).toISOString();
+      const startedAt = new Date(now.getTime() - duration * 1000).toISOString();
       const subjectName = activeSubject.name;
       const subjectColor = activeSubject.color || '#10b981';
       const rawSubjectId = activeSubject.id;
@@ -4575,8 +4593,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
       );
 
+      const baseClientSessionId = activeClientSessionId || crypto.randomUUID();
       const sessionPayloads = splits.map((split, idx) => ({
-        client_session_id: idx === 0 ? (activeClientSessionId || crypto.randomUUID()) : crypto.randomUUID(),
+        client_session_id: deriveSplitSessionId(baseClientSessionId, idx),
         user_id: split.userId,
         subject_id: split.subjectId || null,
         duration_seconds: split.durationSeconds,
@@ -4584,6 +4603,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         ended_at: split.endTime,
         notes: split.notes || null,
         mode: currentMode || 'stopwatch',
+        serverRecordId: null as string | null,
+        isDuplicateOrDiscarded: false,
       }));
 
       console.log("Saving focus session payloads (split by midnight):", sessionPayloads);
@@ -4595,13 +4616,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         payloads: sessionPayloads,
       });
 
-      let insertedRecordIds: string[] = [];
       let isServerValidated = false;
-      let wasExplicitlyDeduplicated = false;
 
       if (activeUser?.id) {
-        try {
-          for (const payload of sessionPayloads) {
+        for (const payload of sessionPayloads) {
+          let chunkSavedOnServer = false;
+          try {
             const saveRes = await saveValidatedSession({
               started_at: payload.started_at,
               ended_at: payload.ended_at,
@@ -4613,64 +4633,52 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               client_session_id: payload.client_session_id,
             });
             if (saveRes.isDuplicate || saveRes.discarded || saveRes.reason?.toLowerCase().includes('already recorded')) {
-              console.warn('[StudyContext]: Duplicate/overlapping session detected, skipping duplicate save/award.', saveRes);
-              wasExplicitlyDeduplicated = true;
+              console.warn('[StudyContext]: Duplicate/overlapping session chunk detected, skipping duplicate save/award.', saveRes);
+              payload.isDuplicateOrDiscarded = true;
               continue;
             }
             if (saveRes.success && saveRes.session?.id) {
-              insertedRecordIds.push(saveRes.session.id);
+              payload.serverRecordId = saveRes.session.id;
               isServerValidated = true;
+              chunkSavedOnServer = true;
               if (typeof saveRes.calculatedSeconds === 'number') {
                 payload.duration_seconds = saveRes.calculatedSeconds;
               }
             }
+          } catch (err) {
+            console.error('StudyContext: Exception inserting validated session chunk, queueing fallback:', err);
           }
 
-          if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
-            recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
-            return false;
-          }
-
-          if (insertedRecordIds.length === 0 && sessionPayloads.length > 0) {
-            console.log('[StudyContext] Server save did not complete; preserving session in Dexie & sync outbox.');
-            for (const payload of sessionPayloads) {
-              if (typeof window !== 'undefined' && db && db.sessions) {
-                try {
-                  await db.sessions.put({
-                    id: payload.client_session_id,
-                    user_id: activeUser.id,
-                    duration_seconds: payload.duration_seconds,
-                    credited_seconds: payload.duration_seconds,
-                    raw_seconds: payload.duration_seconds,
-                    overlap_seconds_removed: 0,
-                    overlap_adjusted: false,
-                    started_at: payload.started_at,
-                    ended_at: payload.ended_at,
-                    subject_id: payload.subject_id,
-                    mode: payload.mode,
-                    notes: payload.notes,
-                    client_session_id: payload.client_session_id,
-                    offline_synced: false,
-                    created_at: new Date().toISOString(),
-                  });
-                } catch {}
-              }
-              await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at);
+          if (!chunkSavedOnServer && !payload.isDuplicateOrDiscarded) {
+            console.log('[StudyContext] Server save did not complete for chunk; preserving in Dexie & sync outbox.');
+            if (typeof window !== 'undefined' && db && db.sessions) {
+              try {
+                await db.sessions.put({
+                  id: payload.client_session_id,
+                  user_id: activeUser.id,
+                  duration_seconds: payload.duration_seconds,
+                  credited_seconds: payload.duration_seconds,
+                  raw_seconds: payload.duration_seconds,
+                  overlap_seconds_removed: 0,
+                  overlap_adjusted: false,
+                  started_at: payload.started_at,
+                  ended_at: payload.ended_at,
+                  subject_id: payload.subject_id,
+                  mode: payload.mode,
+                  notes: payload.notes,
+                  client_session_id: payload.client_session_id,
+                  offline_synced: false,
+                  created_at: new Date().toISOString(),
+                });
+              } catch {}
             }
-          }
-        } catch (err) {
-          console.error('StudyContext: Exception inserting validated session, queueing fallback:', err);
-          for (const payload of sessionPayloads) {
             await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at).catch(() => {});
           }
         }
-        if (insertedRecordIds.length === 0 && wasExplicitlyDeduplicated) {
-          recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
-          return false;
-        }
       }
 
-      const effectiveSeconds = sessionPayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
+      const activePayloads = sessionPayloads.filter(p => !p.isDuplicateOrDiscarded && (p.duration_seconds || 0) > 0);
+      const effectiveSeconds = activePayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
       if (effectiveSeconds <= 0) {
         recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
         return false;
@@ -4678,8 +4686,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
 
-      const newSessions: StudySession[] = sessionPayloads.map((payload, idx) => ({
-        id: insertedRecordIds[idx] || payload.client_session_id,
+      const newSessions: StudySession[] = activePayloads.map((payload) => ({
+        id: payload.serverRecordId || payload.client_session_id,
         client_session_id: payload.client_session_id,
         userId: payload.user_id || 'guest',
         userName: currentUser.displayName,
@@ -4696,22 +4704,24 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       }));
 
-      // Immediately append the new sessions to the current day's session array
-      newSessions.forEach(s => addSession(s));
+      // Immediately append all split chunks atomically
+      addSessions(newSessions);
 
       const todayStart = getLocalStartOfDay(new Date());
-      const todayEnd = getLocalEndOfDay(new Date());
+      const todayNextMidnightMs = new Date(
+        todayStart.getFullYear(),
+        todayStart.getMonth(),
+        todayStart.getDate() + 1,
+        0, 0, 0, 0
+      ).getTime();
 
       const newSessionIds = new Set(newSessions.map(s => s.id));
       const allSessionsNow = [...newSessions, ...sessions.filter(s => !newSessionIds.has(s.id))];
-      const todaySessions = allSessionsNow.filter(s => {
-        const t = new Date(s.startTime).getTime();
-        return t >= todayStart.getTime() && t <= todayEnd.getTime();
-      });
-      const totalToday = calculateNonOverlappingSeconds(todaySessions);
+      const totalToday = calculateNonOverlappingSecondsInRange(allSessionsNow, todayStart.getTime(), todayNextMidnightMs);
+      const todayAddedSeconds = calculateNonOverlappingSecondsInRange(newSessions, todayStart.getTime(), todayNextMidnightMs);
 
       const dailyGoalSeconds = (currentUser.dailyGoalHours || 4) * 3600;
-      if (totalToday >= dailyGoalSeconds && totalToday - secondsToSave < dailyGoalSeconds) {
+      if (totalToday >= dailyGoalSeconds && totalToday - todayAddedSeconds < dailyGoalSeconds) {
         confetti({
           particleCount: 120,
           spread: 80,
@@ -4840,7 +4850,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     currentNotes,
     timerMode,
     activeTaskId,
-    addSession,
+    addSessions,
     triggerXpEarned,
     sessions,
     updateProfile,
@@ -5732,6 +5742,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         fetchHistoricalSessions,
         querySessionsByRange,
         addSession,
+        addSessions,
         persistStudySession,
         saveSession,
       }}

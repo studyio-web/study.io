@@ -21,7 +21,8 @@ import {
 } from '../types/timetable';
 import { useAuth } from './AuthContext';
 import { useStudy } from './StudyContext';
-import { getLocalDateString, parseLocalDateString, isSessionToday } from '../lib/dateUtils';
+import { getLocalDateString, parseLocalDateString } from '../lib/dateUtils';
+import { splitSessionIntoLocalDaySegments, calculateNonOverlappingSeconds } from '../lib/nonOverlappingTime';
 import { getSupabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 import { soundFx } from '../lib/audio';
@@ -334,30 +335,21 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
     (item: TimetableItem, dateStr: string = todayDate): ItemProgress => {
       const isDateToday = dateStr === todayDate;
 
-      // Completed sessions on that date
-      const matchedSessions = sessions.filter(s => {
-        let matchesDate = false;
-        if (isDateToday) {
-          matchesDate = isSessionToday(s);
-        } else if (s.startTime) {
-          matchesDate = getLocalDateString(new Date(s.startTime)) === dateStr;
-        }
-
-        if (!matchesDate) return false;
-
-        // Match subject by id or normalized name
+      // Completed session segments falling on dateStr (splits cross-midnight sessions at 00:00 local)
+      const matchedSegments = sessions.flatMap(s => {
         const matchId = Boolean(item.subjectId && s.subjectId && item.subjectId === s.subjectId);
         const matchName = Boolean(
           s.subjectName &&
             item.subjectName &&
             s.subjectName.trim().toLowerCase() === item.subjectName.trim().toLowerCase()
         );
-        return matchId || matchName;
+        if (!matchId && !matchName) return [];
+        return splitSessionIntoLocalDaySegments(s).filter(seg => seg.dateKey === dateStr);
       });
 
-      const sessionsSeconds = matchedSessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0);
+      const sessionsSeconds = calculateNonOverlappingSeconds(matchedSegments);
 
-      // Active live timer if studying today
+      // Active live timer if studying today (only count post-midnight seconds for today)
       let activeSeconds = 0;
       if (isDateToday && isStudying && selectedSubject) {
         const matchActiveId = Boolean(item.subjectId && selectedSubject.id === item.subjectId);
@@ -367,7 +359,10 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
             selectedSubject.name.trim().toLowerCase() === item.subjectName.trim().toLowerCase()
         );
         if (matchActiveId || matchActiveName) {
-          activeSeconds = elapsedSeconds || 0;
+          const now = new Date();
+          const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+          const sinceMidnight = Math.max(0, Math.floor((now.getTime() - todayStartMs) / 1000));
+          activeSeconds = Math.min(elapsedSeconds || 0, sinceMidnight);
         }
       }
 

@@ -11,6 +11,7 @@ import {
   resolveAccountSeasonCarryover,
 } from './rankedSystem';
 import { getCachedUserState, isRealUserAccount } from './userCache';
+import { sessionToInterval, clipIntervalToRange } from './nonOverlappingTime';
 
 export interface RankTier {
   tier: RankTierName;
@@ -130,14 +131,21 @@ export function getCurrentMonthFocusSeconds(sessions: any[], referenceDate?: Dat
   if (!Array.isArray(sessions) || sessions.length === 0) return 0;
   const d = referenceDate || new Date();
   const startOfMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0);
-  const endOfMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0) - 1;
+  const endOfMonthExclusive = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0);
 
-  return sessions
-    .filter((s) => {
-      const t = getSessionTimestamp(s);
-      return t >= startOfMonth && t <= endOfMonth;
-    })
-    .reduce((sum, s) => sum + Math.max(0, Math.floor(getSessionDurationSeconds(s))), 0);
+  return sessions.reduce((sum, s) => {
+    const interval = sessionToInterval(s);
+    if (interval) {
+      const clipped = clipIntervalToRange(interval, startOfMonth, endOfMonthExclusive);
+      if (!clipped) return sum;
+      return sum + Math.max(0, Math.floor((clipped.endMs - clipped.startMs) / 1000));
+    }
+    const t = getSessionTimestamp(s);
+    if (t >= startOfMonth && t < endOfMonthExclusive) {
+      return sum + Math.max(0, Math.floor(getSessionDurationSeconds(s)));
+    }
+    return sum;
+  }, 0);
 }
 
 /**

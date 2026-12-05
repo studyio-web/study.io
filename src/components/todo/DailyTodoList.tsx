@@ -16,6 +16,7 @@ import {
   Flag,
   CircleDot,
   Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { useAuth } from '../../context/AuthContext';
@@ -36,6 +37,10 @@ export interface DailyTodo {
   user_id?: string;
   created_at?: string;
 }
+
+type TodoUndoAction =
+  | { type: 'delete'; items: Array<{ todo: DailyTodo; index: number }> }
+  | { type: 'toggle'; id: string; prevCompleted: boolean };
 
 function normalizeTodo(t: any): DailyTodo {
   return {
@@ -113,6 +118,9 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   const [dragOverPosition, setDragOverPosition] = useState<'above' | 'below'>('above');
 
   const inFlightOpsRef = useRef<number>(0);
+  const [undoStack, setUndoStack] = useState<TodoUndoAction[]>([]);
+  const undoStackRef = useRef<TodoUndoAction[]>([]);
+  undoStackRef.current = undoStack;
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleItemDrop = (targetId: string) => {
@@ -591,6 +599,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     }
 
     const opUid = activeUserIdRef.current;
+    setUndoStack(prev => [...prev.slice(-19), { type: 'toggle', id, prevCompleted: currentCompleted }]);
     inFlightOpsRef.current += 1;
 
     // Immediate local state update without lag
@@ -631,6 +640,31 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   // 5. Delete Task
   const handleDeleteTask = async (id: string) => {
     const opUid = activeUserIdRef.current;
+    const deletedIndex = todos.findIndex(t => t.id === id);
+    const deletedItem = deletedIndex >= 0 ? todos[deletedIndex] : null;
+    if (deletedItem) {
+      const entry: TodoUndoAction = { type: 'delete', items: [{ todo: deletedItem, index: deletedIndex }] };
+      setUndoStack(prev => [...prev.slice(-19), entry]);
+      toast(
+        (t) => (
+          <div className="flex items-center gap-3 text-xs">
+            <span>Task deleted</span>
+            <button
+              type="button"
+              onClick={() => {
+                toast.dismiss(t.id);
+                void handleUndo(entry);
+              }}
+              className="px-2 py-1 rounded-md bg-white text-black font-bold uppercase tracking-wider text-[10px] cursor-pointer"
+            >
+              Undo
+            </button>
+          </div>
+        ),
+        { id: 'todo-undo-toast', duration: 4000 }
+      );
+    }
+
     hapticWarning();
     inFlightOpsRef.current += 1;
 
@@ -706,12 +740,37 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   // 7. Clear All Completed Tasks
   const handleClearCompleted = async () => {
     const opUid = activeUserIdRef.current;
+    const clearedItems = todos
+      .map((t, index) => ({ todo: t, index }))
+      .filter(entry => entry.todo.is_completed);
+    if (clearedItems.length === 0) return;
+
+    const undoEntry: TodoUndoAction = { type: 'delete', items: clearedItems };
+    setUndoStack(prev => [...prev.slice(-19), undoEntry]);
+    toast(
+      (t) => (
+        <div className="flex items-center gap-3 text-xs">
+          <span>Cleared {clearedItems.length} completed</span>
+          <button
+            type="button"
+            onClick={() => {
+              toast.dismiss(t.id);
+              void handleUndo(undoEntry);
+            }}
+            className="px-2 py-1 rounded-md bg-white text-black font-bold uppercase tracking-wider text-[10px] cursor-pointer"
+          >
+            Undo
+          </button>
+        </div>
+      ),
+      { id: 'todo-undo-toast', duration: 4500 }
+    );
+
     hapticWarning();
     inFlightOpsRef.current += 1;
-    let completedIds: string[] = [];
+    const completedIds: string[] = clearedItems.map(c => c.todo.id);
 
     setTodos(prev => {
-      completedIds = prev.filter(t => t.is_completed).map(t => t.id);
       const active = prev.filter(t => !t.is_completed);
       saveLocal(active, opUid);
       return active;
@@ -751,6 +810,116 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
   };
 
+  // 8. Undo Last Todo Action (Delete, Clear Completed, or Toggle)
+  const handleUndo = async (specificAction?: TodoUndoAction) => {
+    const stack = undoStackRef.current;
+    const action = specificAction || stack[stack.length - 1];
+    if (!action) return;
+
+    hapticMedium();
+    setUndoStack(prev => {
+      if (specificAction) {
+        const idx = prev.lastIndexOf(specificAction);
+        if (idx >= 0) return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+        return prev;
+      }
+      return prev.slice(0, -1);
+    });
+
+    const opUid = activeUserIdRef.current;
+
+    if (action.type === 'toggle') {
+      inFlightOpsRef.current += 1;
+      setTodos(prev => {
+        const updated = prev.map(t => (t.id === action.id ? { ...t, is_completed: action.prevCompleted } : t));
+        saveLocal(updated, opUid);
+        return updated;
+      });
+      const updatedAt = new Date().toISOString();
+      const supabase = getSupabase();
+      if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        enqueueTaskFallback('update', { id: action.id, is_completed: action.prevCompleted }, action.id, updatedAt, opUid);
+      } else if (!action.id.startsWith('temp-') && !action.id.startsWith('local-')) {
+        try {
+          const { data: { user: authUser } } = await supabase.auth.getUser();
+          if (authUser && authUser.id === opUid) {
+            const { error } = await supabase
+              .from('todos')
+              .update({ is_completed: action.prevCompleted })
+              .eq('id', action.id)
+              .eq('user_id', authUser.id);
+            if (error) {
+              enqueueTaskFallback('update', { id: action.id, is_completed: action.prevCompleted }, action.id, updatedAt, opUid);
+            }
+          }
+        } catch {
+          enqueueTaskFallback('update', { id: action.id, is_completed: action.prevCompleted }, action.id, updatedAt, opUid);
+        }
+      }
+      inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
+      return;
+    }
+
+    // Restore deleted task(s) at their original positions
+    const restoredPairs = action.items.map(({ todo, index }) => ({
+      index,
+      tempId: `temp-undo-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      todo,
+    }));
+
+    setTodos(prev => {
+      const next = [...prev];
+      const sorted = [...restoredPairs].sort((a, b) => a.index - b.index);
+      for (const pair of sorted) {
+        const exists = next.some(t => t.id === pair.todo.id);
+        if (!exists) {
+          const insertAt = Math.min(Math.max(0, pair.index), next.length);
+          next.splice(insertAt, 0, { ...pair.todo, id: pair.tempId });
+        }
+      }
+      saveLocal(next, opUid);
+      return next;
+    });
+
+    inFlightOpsRef.current += 1;
+    const supabase = getSupabase();
+    for (const pair of restoredPairs) {
+      const payload = {
+        task: pair.todo.task,
+        is_completed: pair.todo.is_completed,
+        priority: pair.todo.priority || 'medium',
+        subject_id: pair.todo.subject_id || null,
+        created_at: pair.todo.created_at || new Date().toISOString(),
+      };
+      if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        enqueueTaskFallback('create', { ...pair.todo, id: pair.tempId }, pair.tempId, payload.created_at, opUid);
+        continue;
+      }
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser && authUser.id === opUid) {
+          const { data, error } = await supabase
+            .from('todos')
+            .insert({ ...payload, user_id: authUser.id })
+            .select()
+            .single();
+          if (error) {
+            enqueueTaskFallback('create', { ...pair.todo, id: pair.tempId }, pair.tempId, payload.created_at, opUid);
+          } else if (data && activeUserIdRef.current === authUser.id) {
+            setTodos(prev => {
+              const updated = prev.map(t => (t.id === pair.tempId ? normalizeTodo(data) : t));
+              saveLocal(updated, authUser.id);
+              return updated;
+            });
+          }
+        }
+      } catch {
+        enqueueTaskFallback('create', { ...pair.todo, id: pair.tempId }, pair.tempId, payload.created_at, opUid);
+      }
+    }
+    inFlightOpsRef.current = Math.max(0, inFlightOpsRef.current - 1);
+  };
+
   const completedTodos = todos.filter(t => t.is_completed);
   const progressPercent = todos.length > 0 ? Math.round((completedTodos.length / todos.length) * 100) : 0;
 
@@ -787,8 +956,19 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
           </div>
         </div>
 
-        {/* Filter Chips */}
+        {/* Filter Chips & Undo */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+          {undoStack.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleUndo()}
+              title="Undo last action"
+              className="px-2.5 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer shadow-card bg-[var(--surface)] border border-white/20 text-white hover:bg-white/10 flex items-center gap-1 active:scale-95"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Undo</span>
+            </button>
+          )}
           {(['all', 'active', 'completed', 'high'] as const).map(f => (
             <button
               type="button"
@@ -923,7 +1103,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                           setTaskPriority(p);
                           setIsPriorityDropdownOpen(false);
                         }}
-                        className={`w-full rounded-lg px-3 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-between text-left cursor-pointer ${
+                        className={`w-full rounded-lg px-3 py-2 text-xs tracking-wide transition-colors flex items-center justify-between text-left cursor-pointer ${
                           isSelected
                             ? p === 'high'
                               ? 'bg-rose-500/15 border border-rose-500/25 text-rose-200 font-semibold'
@@ -979,7 +1159,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                   setIsSubjectDropdownOpen(prev => !prev);
                   setIsPriorityDropdownOpen(false);
                 }}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium tracking-wider uppercase text-zinc-200 transition-all cursor-pointer select-none active:scale-95"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium tracking-wide text-zinc-200 transition-all cursor-pointer select-none active:scale-95"
                 aria-haspopup="listbox"
                 aria-expanded={isSubjectDropdownOpen}
                 title="Select study subject"
@@ -1024,7 +1204,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                           e.stopPropagation();
                           handleSelectSubject('none');
                         }}
-                        className={`w-full rounded-lg px-3 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-between text-left cursor-pointer ${
+                        className={`w-full rounded-lg px-3 py-2 text-xs tracking-wide transition-colors flex items-center justify-between text-left cursor-pointer ${
                           taskSubjectId === 'none'
                             ? 'bg-white/[0.1] text-white font-semibold'
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
@@ -1058,7 +1238,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                               e.stopPropagation();
                               handleSelectSubject(s.id);
                             }}
-                            className={`w-full rounded-lg px-3 py-2 text-xs uppercase tracking-wider transition-colors flex items-center justify-between text-left cursor-pointer ${
+                            className={`w-full rounded-lg px-3 py-2 text-xs tracking-wide transition-colors flex items-center justify-between text-left cursor-pointer ${
                               isSelected
                                 ? 'bg-white/[0.1] text-white font-semibold'
                                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
@@ -1269,7 +1449,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                   />
                   <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     {!isFocus && item.subject_id && subjects.find(s => s.id === item.subject_id) && (
-                      <span className="px-1.5 py-0.5 rounded bg-fg/10 text-fg/70 text-[9px] font-hud-mono tracking-wider uppercase border border-fg/5 truncate max-w-[120px]">
+                      <span className="px-1.5 py-0.5 rounded bg-fg/10 text-fg/70 text-[10px] font-hud-mono tracking-wide border border-fg/5 truncate max-w-[120px]">
                         {subjects.find(s => s.id === item.subject_id)?.name}
                       </span>
                     )}

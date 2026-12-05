@@ -4,6 +4,8 @@
  * rather than UTC day boundaries.
  */
 
+import { sessionToInterval, clipIntervalToRange } from './nonOverlappingTime';
+
 /**
  * Returns a Date representing 00:00:00.000 at the start of the specified day
  * in the user's local browser timezone.
@@ -72,7 +74,7 @@ export function isSessionInDateRange(
 }
 
 /**
- * Checks whether a session started on the specified local calendar day.
+ * Checks whether a session (or any portion of a cross-midnight session) falls on the specified local calendar day.
  */
 export function isSessionOnLocalDate(
   sessionStartTime: string | Date,
@@ -118,27 +120,40 @@ export function getSessionTimestamp(session: any): number | null {
 }
 
 /**
+ * Checks if any portion of a session overlaps a [dayStartMs, nextMidnightMs) window.
+ */
+function doesSessionOverlapDayWindow(session: any, dayStart: Date): boolean {
+  if (!session) return false;
+  const startMs = dayStart.getTime();
+  const nextMidnightMs = new Date(
+    dayStart.getFullYear(),
+    dayStart.getMonth(),
+    dayStart.getDate() + 1,
+    0, 0, 0, 0
+  ).getTime();
+
+  const interval = sessionToInterval(session);
+  if (interval) {
+    return clipIntervalToRange(interval, startMs, nextMidnightMs) !== null;
+  }
+
+  const time = getSessionTimestamp(session);
+  if (!time) return false;
+  return time >= startMs && time < nextMidnightMs;
+}
+
+/**
  * Checks if a session falls within local "Today" boundaries (using local timezone midnight).
  */
 export function isSessionToday(session: any): boolean {
-  const time = getSessionTimestamp(session);
-  if (!time) return false;
-  const { startOfDay, endOfDay } = getTodayRange();
-  return (
-    (time >= startOfDay.getTime() && time <= endOfDay.getTime()) ||
-    getLocalDateString(new Date(time)) === getLocalDateString(new Date(), 0)
-  );
+  return doesSessionOverlapDayWindow(session, getLocalStartOfDay(new Date()));
 }
 
 /**
  * Checks if a session falls within local "Yesterday" boundaries (using local timezone midnight).
  */
 export function isSessionYesterday(session: any): boolean {
-  const time = getSessionTimestamp(session);
-  if (!time) return false;
-  const { startOfDay, endOfDay } = getYesterdayRange();
-  return (
-    (time >= startOfDay.getTime() && time <= endOfDay.getTime()) ||
-    getLocalDateString(new Date(time)) === getLocalDateString(new Date(), -1)
-  );
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  return doesSessionOverlapDayWindow(session, getLocalStartOfDay(yesterday));
 }

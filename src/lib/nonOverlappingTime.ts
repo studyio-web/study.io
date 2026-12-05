@@ -166,3 +166,180 @@ export function calculateOverlappingSeconds(
   const totalOverlapMs = merged.reduce((acc, curr) => acc + (curr.endMs - curr.startMs), 0);
   return Math.floor(totalOverlapMs / 1000);
 }
+
+/**
+ * Clips a single [startMs, endMs] interval to [rangeStartMs, rangeEndMs].
+ * Returns null if there is no positive overlap.
+ */
+export function clipIntervalToRange(
+  interval: TimeInterval,
+  rangeStartMs: number,
+  rangeEndMs: number
+): TimeInterval | null {
+  if (!interval || rangeEndMs <= rangeStartMs) return null;
+  const startMs = Math.max(interval.startMs, rangeStartMs);
+  const endMs = Math.min(interval.endMs, rangeEndMs);
+  return endMs > startMs ? { startMs, endMs } : null;
+}
+
+/**
+ * Computes total non-overlapping focus time in seconds clipped strictly to [rangeStartMs, rangeEndMs].
+ * Cross-midnight and cross-boundary sessions only contribute the portion falling inside the target window.
+ */
+export function calculateNonOverlappingSecondsInRange(
+  sessions: SessionWithTime[],
+  rangeStartMs: number,
+  rangeEndMs: number
+): number {
+  if (!sessions || sessions.length === 0 || rangeEndMs <= rangeStartMs) return 0;
+
+  const clippedIntervals: TimeInterval[] = [];
+  let unanchoredSeconds = 0;
+
+  for (const s of sessions) {
+    if (!s) continue;
+    const interval = sessionToInterval(s);
+    if (interval) {
+      const clipped = clipIntervalToRange(interval, rangeStartMs, rangeEndMs);
+      if (clipped) {
+        clippedIntervals.push(clipped);
+      }
+    } else {
+      const dur = Math.max(
+        0,
+        Number(s?.credited_seconds ?? s?.creditedSeconds ?? s?.durationSeconds ?? s?.duration_seconds ?? s?.duration ?? s?.seconds ?? 0)
+      );
+      if (dur > 0) {
+        const anchorRaw = s.createdAt ?? s.created_at;
+        if (anchorRaw) {
+          const anchorMs = new Date(anchorRaw).getTime();
+          if (!isNaN(anchorMs) && anchorMs >= rangeStartMs && anchorMs < rangeEndMs) {
+            unanchoredSeconds += dur;
+          }
+        }
+      }
+    }
+  }
+
+  const merged = mergeIntervals(clippedIntervals);
+  const totalMergedMs = merged.reduce((acc, curr) => acc + (curr.endMs - curr.startMs), 0);
+  return Math.floor(totalMergedMs / 1000) + unanchoredSeconds;
+}
+
+export type LocalDaySessionSegment<T extends SessionWithTime> = T & {
+  dateKey: string;
+  segmentStartMs: number;
+  segmentEndMs: number;
+  segmentSeconds: number;
+};
+
+function toLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Splits a single session at local calendar midnights (00:00:00.000) so any cross-midnight
+ * session (even an unsplit legacy row) attributes the exact pre-midnight seconds to Day N
+ * and post-midnight seconds to Day N+1.
+ */
+export function splitSessionIntoLocalDaySegments<T extends SessionWithTime>(
+  session: T
+): LocalDaySessionSegment<T>[] {
+  if (!session) return [];
+
+  const interval = sessionToInterval(session);
+  if (!interval) {
+    const rawDuration = Math.floor(
+      Math.max(
+        0,
+        Number(
+          session.credited_seconds ??
+            session.creditedSeconds ??
+            session.durationSeconds ??
+            session.duration_seconds ??
+            session.duration ??
+            session.seconds ??
+            0
+        )
+      )
+    );
+    const anchorRaw = session.createdAt ?? session.created_at;
+    if (rawDuration > 0 && anchorRaw) {
+      const anchorDate = new Date(anchorRaw);
+      if (!isNaN(anchorDate.getTime())) {
+        return [
+          {
+            ...session,
+            durationSeconds: rawDuration,
+            duration_seconds: rawDuration,
+            credited_seconds: rawDuration,
+            dateKey: toLocalDateKey(anchorDate),
+            segmentStartMs: anchorDate.getTime(),
+            segmentEndMs: anchorDate.getTime(),
+            segmentSeconds: rawDuration,
+          },
+        ];
+      }
+    }
+    return [];
+  }
+
+  const segments: LocalDaySessionSegment<T>[] = [];
+  let cursorMs = interval.startMs;
+
+  while (cursorMs < interval.endMs) {
+    const cursorDate = new Date(cursorMs);
+    const nextMidnightMs = new Date(
+      cursorDate.getFullYear(),
+      cursorDate.getMonth(),
+      cursorDate.getDate() + 1,
+      0, 0, 0, 0
+    ).getTime();
+
+    const chunkEndMs = Math.min(nextMidnightMs, interval.endMs);
+    const chunkSeconds = Math.floor((chunkEndMs - cursorMs) / 1000);
+
+    if (chunkSeconds > 0) {
+      const startIso = new Date(cursorMs).toISOString();
+      const endIso = new Date(chunkEndMs).toISOString();
+      segments.push({
+        ...session,
+        startTime: startIso,
+        started_at: startIso,
+        endTime: endIso,
+        ended_at: endIso,
+        durationSeconds: chunkSeconds,
+        duration_seconds: chunkSeconds,
+        credited_seconds: chunkSeconds,
+        dateKey: toLocalDateKey(cursorDate),
+        segmentStartMs: cursorMs,
+        segmentEndMs: chunkEndMs,
+        segmentSeconds: chunkSeconds,
+      });
+    }
+
+    cursorMs = chunkEndMs;
+  }
+
+  return segments;
+}
+
+/**
+ * Expands an array of sessions across local calendar midnights.
+ */
+export function expandSessionsByLocalDay<T extends SessionWithTime>(
+  sessions: T[]
+): LocalDaySessionSegment<T>[] {
+  if (!Array.isArray(sessions) || sessions.length === 0) return [];
+  const result: LocalDaySessionSegment<T>[] = [];
+  for (const s of sessions) {
+    const segs = splitSessionIntoLocalDaySegments(s);
+    for (const seg of segs) {
+      result.push(seg);
+    }
+  }
+  return result;
+}

@@ -11,6 +11,7 @@ import {
 } from '@/lib/ranks';
 import { LeaderboardEntry } from '@/types';
 import { queryStudySessionsWithCreditedFallback } from '@/lib/studySessionQuery';
+import { sessionToInterval, clipIntervalToRange } from '@/lib/nonOverlappingTime';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,9 +40,19 @@ async function querySessionsSafely(
 ): Promise<{ data: any[] | null; error: any }> {
   return queryStudySessionsWithCreditedFallback(
     builderFn,
-    'user_id, credited_seconds, duration_seconds',
-    'user_id, duration_seconds'
+    'user_id, credited_seconds, duration_seconds, started_at, ended_at',
+    'user_id, duration_seconds, started_at, ended_at'
   );
+}
+
+function getClippedSessionSeconds(session: any, rangeStartMs: number, rangeEndMs: number): number {
+  const interval = sessionToInterval(session);
+  if (interval) {
+    const clipped = clipIntervalToRange(interval, rangeStartMs, rangeEndMs);
+    if (!clipped) return 0;
+    return Math.max(0, Math.floor((clipped.endMs - clipped.startMs) / 1000));
+  }
+  return Math.max(0, Number(session?.credited_seconds ?? session?.duration_seconds ?? 0));
 }
 
 async function resolveCurrentUserId(
@@ -113,6 +124,7 @@ export async function GET(req: NextRequest) {
     const timeframeStartISO = timeframeStartMs > 0 ? new Date(timeframeStartMs).toISOString() : null;
 
     // Fetch auth userId, profiles, month sessions, and timeframe sessions in parallel
+    const monthRangeEndExclusiveISO = new Date(currentMonthEndMs + 1).toISOString();
     const timeframeQueryPromise =
       timeframe === 'month'
         ? Promise.resolve({ data: null as any[] | null, error: null })
@@ -121,7 +133,7 @@ export async function GET(req: NextRequest) {
         : querySessionsSafely((cols) => {
             let q = supabase.from('study_sessions').select(cols);
             if (timeframeStartISO) {
-              q = q.gte('started_at', timeframeStartISO);
+              q = q.gt('ended_at', timeframeStartISO);
             }
             return q;
           });
@@ -140,8 +152,8 @@ export async function GET(req: NextRequest) {
         supabase
           .from('study_sessions')
           .select(cols)
-          .gte('started_at', currentMonthStartISO)
-          .lte('started_at', currentMonthEndISO)
+          .lt('started_at', monthRangeEndExclusiveISO)
+          .gt('ended_at', currentMonthStartISO)
       ),
       timeframeQueryPromise,
     ]);
@@ -158,18 +170,25 @@ export async function GET(req: NextRequest) {
     if (!monthErr && Array.isArray(monthSessions)) {
       for (const s of monthSessions) {
         if (!s?.user_id) continue;
-        const dur = Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
-        thisMonthSecondsByUser[s.user_id] = (thisMonthSecondsByUser[s.user_id] || 0) + dur;
+        const dur = getClippedSessionSeconds(s, currentMonthStartMs, currentMonthEndMs + 1);
+        if (dur > 0) {
+          thisMonthSecondsByUser[s.user_id] = (thisMonthSecondsByUser[s.user_id] || 0) + dur;
+        }
       }
     }
 
     if (timeframe === 'month') {
       Object.assign(timeframeSecondsByUser, thisMonthSecondsByUser);
     } else if (!timeframeResult.error && Array.isArray(timeframeResult.data)) {
+      const tfEndMs = timeframe === 'all' ? Number.MAX_SAFE_INTEGER : Date.now() + 60_000;
       for (const s of timeframeResult.data) {
         if (!s?.user_id) continue;
-        const dur = Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
-        timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
+        const dur = timeframe === 'all'
+          ? Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0))
+          : getClippedSessionSeconds(s, timeframeStartMs, tfEndMs);
+        if (dur > 0) {
+          timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
+        }
       }
     }
 

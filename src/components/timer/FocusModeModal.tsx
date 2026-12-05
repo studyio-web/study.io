@@ -160,35 +160,6 @@ export function FocusModeModal() {
     }
   }, [isFocusModeOpen]);
 
-  // Listen for native exit event (e.g. phone turned back upright to portrait)
-  useEffect(() => {
-    if (!isFocusModeOpen) return;
-
-    const handleExitFocus = () => {
-      setIsFocusModeOpen(false);
-      exitFullscreenSafely();
-    };
-
-    window.addEventListener('studyio:exit-focus-mode', handleExitFocus);
-
-    // Auto-exit if viewport media query turns portrait while in focus mode
-    const mql = window.matchMedia('(orientation: portrait)');
-    const handlePortrait = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        setIsFocusModeOpen(false);
-        exitFullscreenSafely();
-      }
-    };
-    if (mql.addEventListener) mql.addEventListener('change', handlePortrait);
-    else mql.addListener(handlePortrait);
-
-    return () => {
-      window.removeEventListener('studyio:exit-focus-mode', handleExitFocus);
-      if (mql.removeEventListener) mql.removeEventListener('change', handlePortrait);
-      else mql.removeListener(handlePortrait);
-    };
-  }, [isFocusModeOpen, setIsFocusModeOpen]);
-
   const handlePause = () => {
     pauseTimer();
   };
@@ -268,6 +239,7 @@ export function FocusModeModal() {
 
     window.addEventListener('mousemove', onPointerEvent, { passive: true });
     window.addEventListener('mousedown', onPointerEvent, { passive: true });
+    window.addEventListener('touchstart', onPointerEvent, { passive: true });
     window.addEventListener('keydown', onPointerEvent, { passive: true });
 
     handlePointerActivity();
@@ -275,6 +247,7 @@ export function FocusModeModal() {
     return () => {
       window.removeEventListener('mousemove', onPointerEvent);
       window.removeEventListener('mousedown', onPointerEvent);
+      window.removeEventListener('touchstart', onPointerEvent);
       window.removeEventListener('keydown', onPointerEvent);
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current);
@@ -295,8 +268,6 @@ export function FocusModeModal() {
           setIsPickerOpen(false);
           return;
         }
-        setIsFocusModeOpen(false);
-        exitFullscreenSafely();
         return;
       }
 
@@ -405,16 +376,7 @@ export function FocusModeModal() {
         />
       )}
 
-      {/* Invisible overlay that can be double-clicked to exit */}
-      <div
-        className="absolute inset-0 z-0 pointer-events-auto"
-        onDoubleClick={() => {
-          setIsFocusModeOpen(false);
-          exitFullscreenSafely();
-        }}
-      />
-
-      {/* Subtle Top-Right Exit Button */}
+      {/* Subtle Top-Right Exit Button (Only explicit way to exit Focus Mode) */}
       <button
         type="button"
         onClick={() => {
@@ -423,9 +385,9 @@ export function FocusModeModal() {
           exitFullscreenSafely();
         }}
         className={`absolute top-[max(env(safe-area-inset-top,0px)+12px,20px)] right-6 z-20 p-2 rounded-full bg-black/40 hover:bg-black/60 border border-white/10 text-white/60 hover:text-white transition-opacity duration-250 cursor-pointer ${
-          isIdle && !isPickerOpen && !isAtmosphereOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          isIdle && !isPickerOpen && !isAtmosphereOpen ? 'opacity-25' : 'opacity-100'
         }`}
-        title="Exit Fullscreen (ESC)"
+        title="Exit Fullscreen"
         aria-label="Exit Fullscreen"
       >
         <Minimize2 className="w-4 h-4" />
