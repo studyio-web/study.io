@@ -12,6 +12,7 @@ import React, {
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { PremiumModal } from '../components/premium/PremiumModal';
+import { PremiumWelcomeModal } from '../components/premium/PremiumWelcomeModal';
 import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '../lib/userCache';
 import { clearFlairCache } from '../lib/flair';
 
@@ -41,6 +42,11 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   const [cancelAtCycleEnd, setCancelAtCycleEnd] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isWelcomeOpen, setIsWelcomeOpen] = useState<boolean>(false);
+
+  const hasLoadedEntitlementsRef = useRef<boolean>(false);
+  const prevEntitlementRef = useRef<boolean>(false);
+  const hasShownWelcomeRef = useRef<boolean>(false);
 
   // Hydrate cached user state on client mount to guarantee zero SSR hydration mismatch
   useEffect(() => {
@@ -91,6 +97,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
             setStatus('none');
             setCancelAtCycleEnd(false);
             setLoading(false);
+            hasLoadedEntitlementsRef.current = false;
+            prevEntitlementRef.current = false;
+            hasShownWelcomeRef.current = false;
             lastEntitlementFetchRef.current = Date.now();
             return;
           }
@@ -145,6 +154,14 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
           mappedStatus,
           mappedCancelAtCycleEnd,
         });
+
+        if (hasLoadedEntitlementsRef.current && !prevEntitlementRef.current && isPrem && !hasShownWelcomeRef.current) {
+          hasShownWelcomeRef.current = true;
+          setIsModalOpen(false);
+          setIsWelcomeOpen(true);
+        }
+        hasLoadedEntitlementsRef.current = true;
+        prevEntitlementRef.current = isPrem;
 
         setRawIsPremium(isPrem);
         saveCachedUserState({ isPro: isPrem });
@@ -293,6 +310,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   }, [fetchEntitlements]);
 
   const setImmediatePremium = useCallback((newPlan: string, untilDateIso: string) => {
+    hasLoadedEntitlementsRef.current = true;
+    prevEntitlementRef.current = true;
+    hasShownWelcomeRef.current = true;
     setRawIsPremium(true);
     saveCachedUserState({ isPro: true });
     setPremiumUntilDate(new Date(untilDateIso));
@@ -300,6 +320,8 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     setStatus('active');
     setCancelAtCycleEnd(false);
     setLoading(false);
+    setIsModalOpen(false);
+    setIsWelcomeOpen(true);
   }, []);
 
   const openPremiumModal = useCallback(() => setIsModalOpen(true), []);
@@ -323,6 +345,11 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     <PremiumContext.Provider value={value}>
       {children}
       {isModalOpen && <PremiumModal isOpen={isModalOpen} onClose={closePremiumModal} />}
+      <PremiumWelcomeModal
+        isOpen={isWelcomeOpen}
+        onClose={() => setIsWelcomeOpen(false)}
+        plan={plan}
+      />
     </PremiumContext.Provider>
   );
 }

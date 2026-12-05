@@ -9,7 +9,6 @@ import {
   getSeasonUtcBoundaries,
   getSeasonDisplayName,
   calculateSeasonReset,
-  getOldRankTierFromRp,
 } from '../../lib/rankedSystem';
 import { calculateSeasonRp } from '../../lib/ranks';
 
@@ -57,11 +56,22 @@ export default async function RecapPage(props: {
         return <EmptyRecapFallback seasonDisplayName={seasonDisplayName} seasonKey={previousSeasonKey} />;
       }
       const prevRp = Number(payload.previousRP ?? calculateSeasonRp(0, payload.totalSeconds || 0));
+      const softReset = calculateSeasonReset(prevRp);
+      const expectedPrevRank = softReset.previousTier.fullTitle;
+      const expectedCurrRank = softReset.newTier.fullTitle;
+      const expectedStartRp = softReset.newRP;
 
-      // Season archives: show the saved rank name, never recompute the rank from archived RP.
-      // If an archive has no saved rank name, compute it once using OLD thresholds and store it.
-      if (!payload.previousRank) {
-        payload.previousRank = getOldRankTierFromRp(prevRp);
+      if (
+        payload.previousRank !== expectedPrevRank ||
+        payload.currentRank !== expectedCurrRank ||
+        payload.startingRP !== expectedStartRp ||
+        payload.previousRP !== prevRp
+      ) {
+        payload.previousRP = prevRp;
+        payload.previousRank = expectedPrevRank;
+        payload.currentRank = expectedCurrRank;
+        payload.startingRP = expectedStartRp;
+        payload.currentLiveRP = expectedStartRp;
         try {
           await supabase
             .from('season_recaps')
@@ -312,10 +322,8 @@ export default async function RecapPage(props: {
     previousRP = Number(profile.season_rp);
   }
 
-  // Season archives: show the saved rank name, never recompute the rank from archived RP.
-  // If an archive has no saved rank name, compute it once using OLD thresholds and store it.
-  const previousRank = history?.previous_rank || profile?.last_season_rank || getOldRankTierFromRp(previousRP);
   const softReset = calculateSeasonReset(previousRP);
+  const previousRank = softReset.previousTier.fullTitle;
   const startingRP = softReset.newRP;
   const currentRank = softReset.newTier.fullTitle;
   const currentLiveRP = startingRP;

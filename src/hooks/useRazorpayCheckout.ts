@@ -313,7 +313,7 @@ export function useRazorpayCheckout() {
               // Trigger background database sync
               refresh().catch(() => {});
 
-              toast.success('Welcome to study.io Pro! 🎉', { id: 'billing-verify' });
+              toast.success('Welcome to study.io Premium', { id: 'billing-verify' });
               setCheckoutSuccess(true);
               setIsProcessing(false);
               if (onSuccessCallback) onSuccessCallback();
