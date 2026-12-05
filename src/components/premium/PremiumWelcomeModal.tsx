@@ -88,8 +88,8 @@ export function PremiumWelcomeModal({
               <ProCrown size={24} variant="mono" />
             </div>
 
-            <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#E6C15A] mb-1.5">
-              study.io {planLabel}
+            <span className="text-[11px] font-mono tracking-[0.16em] text-[#E6C15A] mb-1.5">
+              study.io <span className="uppercase">{planLabel}</span>
             </span>
 
             <h2
