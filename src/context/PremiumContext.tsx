@@ -9,12 +9,15 @@ import React, {
   useRef,
   ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import { getSupabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { PremiumModal } from '../components/premium/PremiumModal';
 import { PremiumWelcomeModal } from '../components/premium/PremiumWelcomeModal';
 import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '../lib/userCache';
 import { clearFlairCache } from '../lib/flair';
+import { fetchServerProConfirmationSnapshot, ServerProSnapshot } from '../lib/proWelcome';
+import { useProWelcomeFlow } from '../hooks/useProWelcomeFlow';
 
 export interface PremiumContextType {
   isPremium: boolean;
@@ -33,7 +36,8 @@ export interface PremiumContextType {
 const PremiumContext = createContext<PremiumContextType | undefined>(undefined);
 
 export function PremiumProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, refetchProfile } = useAuth();
+  const router = useRouter();
 
   const [rawIsPremium, setRawIsPremium] = useState<boolean>(false);
   const [premiumUntilDate, setPremiumUntilDate] = useState<Date | null>(null);
@@ -42,11 +46,62 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   const [cancelAtCycleEnd, setCancelAtCycleEnd] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [isWelcomeOpen, setIsWelcomeOpen] = useState<boolean>(false);
 
   const hasLoadedEntitlementsRef = useRef<boolean>(false);
   const prevEntitlementRef = useRef<boolean>(false);
-  const hasShownWelcomeRef = useRef<boolean>(false);
+  const fetchEntitlementsRef = useRef<((isInitial?: boolean, force?: boolean) => Promise<void>) | null>(null);
+
+  const handleConfirmedLiveRefresh = useCallback(
+    async (snap: ServerProSnapshot) => {
+      const targetUid = isRealUserAccount(user?.id) ? user.id : undefined;
+      clearFlairCache(targetUid);
+      if (targetUid) {
+        saveCachedUserState({ userId: targetUid, isPro: true });
+      }
+      hasLoadedEntitlementsRef.current = true;
+      prevEntitlementRef.current = true;
+      setRawIsPremium(true);
+      if (snap.plan) setPlan(snap.plan);
+      if (snap.status) setStatus(snap.status);
+      setCancelAtCycleEnd(snap.cancelAtCycleEnd);
+      if (snap.premiumUntil) {
+        const d = new Date(snap.premiumUntil);
+        if (!isNaN(d.getTime())) {
+          setPremiumUntilDate(d);
+        }
+      }
+      setLoading(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('studyio:pro-confirmed', {
+            detail: { userId: targetUid, plan: snap.plan },
+          })
+        );
+      }
+      await Promise.allSettled([
+        refetchProfile(true),
+        fetchEntitlementsRef.current ? fetchEntitlementsRef.current(false, true) : Promise.resolve(),
+      ]);
+    },
+    [user?.id, refetchProfile]
+  );
+
+  const welcomeFlow = useProWelcomeFlow({
+    userId: user?.id,
+    isRealUser: isRealUserAccount(user?.id),
+    supabase: getSupabase(),
+    onConfirmedLiveRefresh: handleConfirmedLiveRefresh,
+  });
+
+  const {
+    notifyInitialServerEntitlement,
+    notifyServerProSnapshot,
+    beginCheckoutConfirmation,
+    dismiss: dismissWelcome,
+  } = welcomeFlow;
+
+  const welcomePhaseRef = useRef(welcomeFlow.phase);
+  welcomePhaseRef.current = welcomeFlow.phase;
 
   // Hydrate cached user state on client mount to guarantee zero SSR hydration mismatch
   useEffect(() => {
@@ -88,7 +143,8 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     const runFetch = (async () => {
       try {
         // Avoid calling authenticated RPC when there is no active session
-        if (!isRealUserAccount(user?.id)) {
+        let resolvedUid = isRealUserAccount(user?.id) ? user.id : '';
+        if (!resolvedUid) {
           const { data: sessData } = await supabase.auth.getSession();
           if (!sessData?.session?.user) {
             setRawIsPremium(false);
@@ -99,10 +155,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
             setLoading(false);
             hasLoadedEntitlementsRef.current = false;
             prevEntitlementRef.current = false;
-            hasShownWelcomeRef.current = false;
             lastEntitlementFetchRef.current = Date.now();
             return;
           }
+          resolvedUid = sessData.session.user.id;
         }
 
         lastEntitlementFetchRef.current = Date.now();
@@ -155,23 +211,34 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
           mappedCancelAtCycleEnd,
         });
 
-        if (hasLoadedEntitlementsRef.current && !prevEntitlementRef.current && isPrem && !hasShownWelcomeRef.current) {
-          hasShownWelcomeRef.current = true;
-          setIsModalOpen(false);
-          setIsWelcomeOpen(true);
+        const wasLoaded = hasLoadedEntitlementsRef.current;
+        const prevIsPrem = prevEntitlementRef.current;
+        if (!wasLoaded) {
+          notifyInitialServerEntitlement(isPrem);
         }
         hasLoadedEntitlementsRef.current = true;
         prevEntitlementRef.current = isPrem;
 
         setRawIsPremium(isPrem);
-        saveCachedUserState({ isPro: isPrem });
+        saveCachedUserState({ userId: resolvedUid || undefined, isPro: isPrem });
         if (!isPrem) {
-          clearFlairCache();
+          clearFlairCache(resolvedUid || undefined);
         }
         setPremiumUntilDate(isValidDate ? parsedUntil : null);
         setPlan(mappedPlan);
         setStatus(mappedStatus);
         setCancelAtCycleEnd(mappedCancelAtCycleEnd);
+
+        // If Pro confirmed cleanly during an active session (transition from free -> Pro or while confirming), check Welcome eligibility
+        if (
+          isPrem &&
+          resolvedUid &&
+          ((wasLoaded && !prevIsPrem) || welcomePhaseRef.current === 'confirming')
+        ) {
+          fetchServerProConfirmationSnapshot(supabase, resolvedUid)
+            .then((snap) => notifyServerProSnapshot(snap, false))
+            .catch(() => {});
+        }
       }
     } catch (err) {
       if (!hasLoggedErrorRef.current) {
@@ -192,7 +259,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         inFlightEntitlementRef.current = null;
       }
     }
-  }, [user?.id]);
+  }, [user?.id, notifyInitialServerEntitlement, notifyServerProSnapshot]);
+
+  fetchEntitlementsRef.current = fetchEntitlements;
 
   // Initial fetch on mount & auth state subscription
   useEffect(() => {
@@ -219,7 +288,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         setStatus('none');
         setCancelAtCycleEnd(false);
         setLoading(false);
-        saveCachedUserState({ isPro: false });
+        hasLoadedEntitlementsRef.current = false;
+        prevEntitlementRef.current = false;
+        saveCachedUserState({ userId: isRealUserAccount(user?.id) ? user.id : undefined, isPro: false });
         clearFlairCache();
       }
     });
@@ -309,20 +380,56 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     await fetchEntitlements(false, true);
   }, [fetchEntitlements]);
 
-  const setImmediatePremium = useCallback((newPlan: string, untilDateIso: string) => {
-    hasLoadedEntitlementsRef.current = true;
-    prevEntitlementRef.current = true;
-    hasShownWelcomeRef.current = true;
-    setRawIsPremium(true);
-    saveCachedUserState({ isPro: true });
-    setPremiumUntilDate(new Date(untilDateIso));
-    setPlan(newPlan);
-    setStatus('active');
-    setCancelAtCycleEnd(false);
-    setLoading(false);
-    setIsModalOpen(false);
-    setIsWelcomeOpen(true);
-  }, []);
+  const setImmediatePremium = useCallback(
+    (newPlan: string, untilDateIso: string) => {
+      const targetUid = isRealUserAccount(user?.id) ? user.id : undefined;
+      setRawIsPremium(true);
+      saveCachedUserState({ userId: targetUid, isPro: true });
+      clearFlairCache(targetUid);
+      setPremiumUntilDate(new Date(untilDateIso));
+      setPlan(newPlan);
+      setStatus('active');
+      setCancelAtCycleEnd(false);
+      setLoading(false);
+      setIsModalOpen(false);
+      beginCheckoutConfirmation();
+    },
+    [user?.id, beginCheckoutConfirmation]
+  );
+
+  const handleCloseWelcome = useCallback(() => {
+    void dismissWelcome();
+  }, [dismissWelcome]);
+
+  const handleStartStudying = useCallback(() => {
+    void dismissWelcome();
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname !== '/dashboard' && window.location.pathname !== '/') {
+        router.push('/dashboard');
+      }
+      window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: 'timer' } }));
+    }
+  }, [dismissWelcome, router]);
+
+  const handlePickPremiumTheme = useCallback(() => {
+    void dismissWelcome();
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname !== '/dashboard' && window.location.pathname !== '/') {
+        router.push('/dashboard?tab=settings&picker=themes');
+      } else {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('tab', 'settings');
+          url.searchParams.set('picker', 'themes');
+          window.history.replaceState({ tab: 'settings' }, '', url.toString());
+        } catch {}
+        window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: 'settings' } }));
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('studyio:open-premium-themes'));
+        }, 80);
+      }
+    }
+  }, [dismissWelcome, router]);
 
   const openPremiumModal = useCallback(() => setIsModalOpen(true), []);
   const closePremiumModal = useCallback(() => setIsModalOpen(false), []);
@@ -346,9 +453,19 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
       {children}
       {isModalOpen && <PremiumModal isOpen={isModalOpen} onClose={closePremiumModal} />}
       <PremiumWelcomeModal
-        isOpen={isWelcomeOpen}
-        onClose={() => setIsWelcomeOpen(false)}
-        plan={plan}
+        phase={welcomeFlow.phase}
+        displayName={welcomeFlow.snapshot?.profileDisplayName || user?.displayName || user?.name}
+        plan={welcomeFlow.snapshot?.plan || (plan === 'monthly' || plan === 'yearly' ? plan : null)}
+        plansData={welcomeFlow.plansData}
+        premiumUntil={welcomeFlow.snapshot?.premiumUntil || (premiumUntilDate ? premiumUntilDate.toISOString() : null)}
+        provider={welcomeFlow.snapshot?.provider}
+        providerSubscriptionId={welcomeFlow.snapshot?.providerSubscriptionId}
+        cancelAtCycleEnd={welcomeFlow.snapshot?.cancelAtCycleEnd ?? cancelAtCycleEnd}
+        isManualRefreshing={welcomeFlow.isManualRefreshing}
+        onManualRefresh={welcomeFlow.manualRefresh}
+        onClose={handleCloseWelcome}
+        onStartStudying={handleStartStudying}
+        onPickPremiumTheme={handlePickPremiumTheme}
       />
     </PremiumContext.Provider>
   );

@@ -16,6 +16,31 @@ export function ThemePicker() {
 
   const freeCardRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const premiumCardRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const premiumSectionRef = useRef<HTMLElement | null>(null);
+
+  // Open Premium Themes automatically when routed from Pro Welcome CTA
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const expandAndScroll = () => {
+      setIsPremiumExpanded(true);
+      setTimeout(() => {
+        premiumSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 100);
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('picker') === 'themes') {
+        expandAndScroll();
+        const url = new URL(window.location.href);
+        url.searchParams.delete('picker');
+        window.history.replaceState(window.history.state, '', url.toString());
+      }
+    } catch {}
+
+    window.addEventListener('studyio:open-premium-themes', expandAndScroll);
+    return () => window.removeEventListener('studyio:open-premium-themes', expandAndScroll);
+  }, []);
 
   const currentTheme = useMemo(() => {
     return themes.find((t) => t.id === theme) || themes[0];
@@ -337,7 +362,7 @@ export function ThemePicker() {
       </section>
 
       {/* ─── SECTION 2: PREMIUM THEMES ────────────────────────── */}
-      <section aria-labelledby="premium-themes-heading" className="w-full">
+      <section ref={premiumSectionRef} aria-labelledby="premium-themes-heading" className="w-full">
         <div
           className={`p-5 sm:p-6 rounded-2xl hud-surface border border-[var(--border)] relative overflow-hidden transition-all duration-200 ${
             isPremiumExpanded ? 'space-y-5' : ''
