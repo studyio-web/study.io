@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.9.5',
-    buildCode: 11,
-    minRequiredVersion: '2.9.5',
-    minRequiredBuild: 11,
+    version: '2.9.6',
+    buildCode: 12,
+    minRequiredVersion: '2.9.6',
+    minRequiredBuild: 12,
     releaseDate: '2026-12-06',
-    title: 'Study.io v2.9.5 Required Update',
-    message: 'Study.io v2.9.5 fixes background foreground-service re-anchoring, checks muted notification channels & background restrictions, and explicitly guides Vivo/OEM users through Autostart & High Background Power permissions.',
+    title: 'Study.io v2.9.6 Required Update',
+    message: 'Study.io v2.9.6 introduces the redesigned Study.io Chrono HUD timer notification with dark obsidian card styling, status pills, monospace tabular readout, and live countdown progress bar.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '25 MB',
