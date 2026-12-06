@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v9';
-const STATIC_CACHE_NAME = 'studyio-static-v9';
-const API_CACHE_NAME    = 'studyio-api-v9';
+const SHELL_CACHE_NAME  = 'studyio-shell-v10';
+const STATIC_CACHE_NAME = 'studyio-static-v10';
+const API_CACHE_NAME    = 'studyio-api-v10';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -177,14 +177,20 @@ self.addEventListener('install', function(event) {
   self.skipWaiting();
   event.waitUntil(
     (async function() {
-      // 1. Precache App Shell
+      // 1. Precache App Shell (unwrap redirects cleanly so cache.put never rejects)
       try {
         const shellCache = await caches.open(SHELL_CACHE_NAME);
         await Promise.allSettled(
           PRECACHE_SHELL.map(function(url) {
-            return shellCache.add(url).catch(function(err) {
-              console.warn('[SW Precache] Shell item skipped:', url, err);
-            });
+            return fetch(url, { credentials: 'include' })
+              .then(function(res) {
+                if (res && res.status === 200) {
+                  return shellCache.put(url, toCacheableResponse(res));
+                }
+              })
+              .catch(function(err) {
+                console.warn('[SW Precache] Shell item skipped:', url, err);
+              });
           })
         );
       } catch (err) {
@@ -405,7 +411,7 @@ self.addEventListener('notificationclose', function(event) {
 
 // ─── Fetch Handling: Cache Strategies ───────────────────────────────────────
 
-const STATIC_ASSET_REGEX = /\.(js|css|woff|woff2|ttf|otf|png|jpg|jpeg|gif|svg|webp|ico)$/i;
+const STATIC_ASSET_REGEX = /\.(js|css|woff|woff2|ttf|otf|png|jpg|jpeg|gif|svg|webp|ico|mp3|ogg|wav|json)$/i;
 
 self.addEventListener('fetch', function(event) {
   // Only intercept GET requests
@@ -457,6 +463,30 @@ self.addEventListener('fetch', function(event) {
                   return rootMatch || buildOfflineFallbackResponse();
                 });
               });
+            });
+          });
+        })
+    );
+    return;
+  }
+
+  // 1b. Next.js App Router RSC payloads (Network-First with Cache Fallback)
+  if (url.origin === self.location.origin && (url.searchParams.has('_rsc') || event.request.headers.get('RSC') === '1')) {
+    event.respondWith(
+      fetchWithTimeout(event.request, 3500)
+        .then(function(networkResponse) {
+          if (networkResponse && networkResponse.status === 200) {
+            var rscCopy = toCacheableResponse(networkResponse);
+            caches.open(SHELL_CACHE_NAME).then(function(cache) {
+              cache.put(event.request, rscCopy);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(function() {
+          return caches.open(SHELL_CACHE_NAME).then(function(cache) {
+            return cache.match(event.request).then(function(hit) {
+              return hit || new Response('', { status: 200, headers: { 'Content-Type': 'text/x-component' } });
             });
           });
         })

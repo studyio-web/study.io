@@ -28,6 +28,29 @@ export function useServiceWorker(onMessage?: SWCallback) {
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
+    let delayedCacheTimer: ReturnType<typeof setTimeout> | null = null;
+    const syncLoadedAssetsToSW = (reg: ServiceWorkerRegistration) => {
+      try {
+        const entries = (typeof performance !== 'undefined' && performance.getEntriesByType)
+          ? performance.getEntriesByType('resource')
+          : [];
+        const urls = entries
+          .map((e) => e.name)
+          .filter((u) =>
+            u.includes('/_next/static/') ||
+            u.includes('/audio/') ||
+            u.includes('fonts.googleapis.com') ||
+            u.includes('fonts.gstatic.com')
+          );
+        const sw = navigator.serviceWorker.controller || reg.active;
+        sw?.postMessage({
+          type: 'CACHE_CURRENT_ASSETS',
+          urls,
+          shellUrls: [window.location.pathname || '/', '/', '/dashboard'],
+        });
+      } catch {}
+    };
+
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((reg) => {
@@ -36,20 +59,9 @@ export function useServiceWorker(onMessage?: SWCallback) {
         return navigator.serviceWorker.ready;
       })
       .then((reg) => {
-        try {
-          const entries = (typeof performance !== 'undefined' && performance.getEntriesByType)
-            ? performance.getEntriesByType('resource')
-            : [];
-          const urls = entries
-            .map((e) => e.name)
-            .filter((u) => u.includes('/_next/static/') || u.includes('fonts.googleapis.com') || u.includes('fonts.gstatic.com'));
-          const sw = navigator.serviceWorker.controller || reg.active;
-          sw?.postMessage({
-            type: 'CACHE_CURRENT_ASSETS',
-            urls,
-            shellUrls: [window.location.pathname || '/', '/', '/dashboard'],
-          });
-        } catch {}
+        syncLoadedAssetsToSW(reg);
+        // Second pass after dynamic chunks (StudyDashboard, StudyTimer, tabs) finish loading
+        delayedCacheTimer = setTimeout(() => syncLoadedAssetsToSW(reg), 2500);
       })
       .catch((err) => {
         console.warn('[SW] Registration failed:', err);
@@ -60,7 +72,10 @@ export function useServiceWorker(onMessage?: SWCallback) {
       onMessage?.(event);
     };
     navigator.serviceWorker.addEventListener('message', handler);
-    return () => navigator.serviceWorker.removeEventListener('message', handler);
+    return () => {
+      if (delayedCacheTimer) clearTimeout(delayedCacheTimer);
+      navigator.serviceWorker.removeEventListener('message', handler);
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const postToSW = useCallback((msg: SWMessage) => {
