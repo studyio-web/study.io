@@ -1,12 +1,15 @@
 package com.studyio.app
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -58,13 +61,49 @@ class TimerNotificationPlugin : Plugin() {
         }
     }
 
+    private var internalEventReceiver: BroadcastReceiver? = null
+
     override fun load() {
         super.load()
         activeInstance = this
+        try {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) {
+                    val eventType = intent.getStringExtra(TimerIpcProvider.EXTRA_EVENT_TYPE) ?: return
+                    val act = intent.getStringExtra(TimerIpcProvider.EXTRA_ACTION_NAME) ?: return
+                    when (eventType) {
+                        "timer" -> emitTimerAction(act)
+                        "alarm" -> emitAlarmAction(act)
+                    }
+                }
+            }
+            val filter = IntentFilter(TimerIpcProvider.ACTION_INTERNAL_PLUGIN_EVENT)
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            internalEventReceiver = receiver
+            TimerIpcProvider.setUiPluginActive(context, true)
+            try {
+                val capPrefs = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
+                val capVal = capPrefs.getString("studyio_timer_alarm_enabled", null)
+                if (capVal != null) {
+                    TimerIpcProvider.setAlarmEnabled(context, capVal.toBoolean())
+                }
+            } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed registering internal IPC receiver", e)
+        }
         Log.d(TAG, "TimerNotificationPlugin loaded")
     }
 
     override fun handleOnDestroy() {
+        try {
+            internalEventReceiver?.let {
+                context.unregisterReceiver(it)
+            }
+            internalEventReceiver = null
+        } catch (_: Exception) {}
+        try {
+            TimerIpcProvider.setUiPluginActive(context, false)
+        } catch (_: Exception) {}
         if (activeInstance == this) {
             activeInstance = null
         }
@@ -109,7 +148,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun pause(call: PluginCall) {
         try {
-            TimerForegroundService.pauseDirect(context)
+            TimerIpcProvider.pauseTimer(context)
             call.resolve()
         } catch (e: Exception) {
             Log.e(TAG, "Error pausing TimerForegroundService", e)
@@ -120,7 +159,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun resume(call: PluginCall) {
         try {
-            TimerForegroundService.resumeDirect(context)
+            TimerIpcProvider.resumeTimer(context)
             call.resolve()
         } catch (e: Exception) {
             Log.e(TAG, "Error resuming TimerForegroundService", e)
@@ -131,7 +170,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun stop(call: PluginCall) {
         try {
-            TimerForegroundService.stopDirect(context)
+            TimerIpcProvider.stopTimer(context)
             call.resolve()
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping TimerForegroundService", e)
@@ -160,7 +199,7 @@ class TimerNotificationPlugin : Plugin() {
                 subject?.let { putExtra(TimerForegroundService.EXTRA_SUBJECT, it) }
             }
 
-            if (TimerForegroundService.isServiceRunning) {
+            if (TimerIpcProvider.isServiceRunning(context)) {
                 context.startService(intent)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -177,7 +216,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun isServiceRunning(call: PluginCall) {
         val ret = JSObject().apply {
-            put("isRunning", TimerForegroundService.isServiceRunning)
+            put("isRunning", TimerIpcProvider.isServiceRunning(context))
         }
         call.resolve(ret)
     }
@@ -185,7 +224,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun getServiceTimerState(call: PluginCall) {
         try {
-            val state = TimerForegroundService.getLiveState(context)
+            val state = TimerIpcProvider.getLiveState(context)
             val ret = JSObject().apply {
                 put("isServiceActive", state.isActive)
                 put("isRunning", state.isRunning)
@@ -268,7 +307,7 @@ class TimerNotificationPlugin : Plugin() {
             val durationSeconds = call.getInt("durationSeconds", 0)?.toLong() ?: 0L
 
             Log.d(TAG, "scheduleAlarm called from plugin: id=$id, triggerAtMs=$triggerAtMs, mode=$mode, phase=$phase")
-            val scheduled = AlarmScheduler.scheduleAlarm(
+            val scheduled = TimerIpcProvider.scheduleAlarm(
                 context = context,
                 id = id,
                 triggerAtMs = triggerAtMs,
@@ -294,7 +333,7 @@ class TimerNotificationPlugin : Plugin() {
         try {
             val id = call.getString("id")
             Log.d(TAG, "cancelAlarm called from plugin: id=$id")
-            AlarmScheduler.cancelAlarm(context, id)
+            TimerIpcProvider.cancelAlarm(context, id)
             (activity as? MainActivity)?.clearAlarmWindowFlags()
             call.resolve()
         } catch (e: Exception) {
@@ -307,9 +346,7 @@ class TimerNotificationPlugin : Plugin() {
     fun stopAlarm(call: PluginCall) {
         try {
             Log.d(TAG, "stopAlarm called from plugin: canceling pending alarms, stopping AlarmService and clearing ringing state")
-            AlarmScheduler.cancelAlarm(context)
-            AlarmScheduler.markAlarmDismissed(context)
-            AlarmService.stopAlarmService(context)
+            TimerIpcProvider.stopAlarm(context)
             (activity as? MainActivity)?.clearAlarmWindowFlags()
             call.resolve()
         } catch (e: Exception) {
@@ -323,11 +360,7 @@ class TimerNotificationPlugin : Plugin() {
         try {
             val enabled = call.getBoolean("enabled", true) ?: true
             Log.d(TAG, "setAlarmEnabled called from plugin: enabled=$enabled")
-            AlarmScheduler.setAlarmEnabled(context, enabled)
-            if (!enabled) {
-                AlarmScheduler.cancelAlarm(context)
-                AlarmService.stopAlarmService(context)
-            }
+            TimerIpcProvider.setAlarmEnabled(context, enabled)
             val ret = JSObject().apply {
                 put("success", true)
                 put("enabled", enabled)
@@ -342,7 +375,7 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun isAlarmEnabled(call: PluginCall) {
         try {
-            val enabled = AlarmScheduler.isAlarmEnabled(context)
+            val enabled = TimerIpcProvider.isAlarmEnabled(context)
             val ret = JSObject().apply {
                 put("enabled", enabled)
             }
@@ -355,19 +388,20 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun getAlarmState(call: PluginCall) {
         try {
-            val isRinging = AlarmService.isRinging
+            val alarmState = TimerIpcProvider.getAlarmState(context)
+            val isRinging = alarmState.isRinging
             val now = System.currentTimeMillis()
-            val startedAt = AlarmService.alarmStartedAtMs
+            val startedAt = alarmState.alarmStartedAtMs
             val elapsedAlarmSeconds = if (isRinging && startedAt > 0) Math.max(0, ((now - startedAt) / 1000).toInt()) else 0
             val remainingSilenceSeconds = Math.max(0, 300 - elapsedAlarmSeconds)
 
             val ret = JSObject().apply {
                 put("isRinging", isRinging)
                 put("remainingSilenceSeconds", remainingSilenceSeconds)
-                put("mode", AlarmService.alarmMode)
-                put("phase", AlarmService.alarmPhase)
-                put("subject", AlarmService.alarmSubject)
-                put("durationSeconds", AlarmService.alarmDurationSeconds)
+                put("mode", alarmState.mode)
+                put("phase", alarmState.phase)
+                put("subject", alarmState.subject)
+                put("durationSeconds", alarmState.durationSeconds)
             }
             call.resolve(ret)
         } catch (e: Exception) {
@@ -412,13 +446,17 @@ class TimerNotificationPlugin : Plugin() {
     fun snooze(call: PluginCall) {
         try {
             val minutes = call.getInt("minutes", 5) ?: 5
-            AlarmService.stopAlarmService(context)
+            TimerIpcProvider.stopAlarm(context)
             val triggerAtMs = System.currentTimeMillis() + (minutes * 60 * 1000L)
-            AlarmScheduler.scheduleAlarm(
+            TimerIpcProvider.scheduleAlarm(
                 context = context,
                 id = "snooze_${System.currentTimeMillis()}",
                 triggerAtMs = triggerAtMs,
-                label = "Snoozed Focus Session"
+                label = "Snoozed Focus Session",
+                mode = "countdown",
+                phase = "work",
+                subject = "",
+                durationSeconds = 0L
             )
             call.resolve()
         } catch (e: Exception) {
@@ -502,7 +540,7 @@ class TimerNotificationPlugin : Plugin() {
             val delaySeconds = call.getInt("seconds", 10) ?: 10
             val triggerAtMs = System.currentTimeMillis() + (delaySeconds * 1000L)
             Log.d(TAG, "testAlarm requested: scheduling AlarmClock in ${delaySeconds}s (triggerAtMs=$triggerAtMs)")
-            val scheduled = AlarmScheduler.scheduleAlarm(
+            val scheduled = TimerIpcProvider.scheduleAlarm(
                 context = context,
                 id = "test_alarm_${System.currentTimeMillis()}",
                 triggerAtMs = triggerAtMs,

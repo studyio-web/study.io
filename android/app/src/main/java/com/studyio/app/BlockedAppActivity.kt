@@ -33,7 +33,7 @@ class BlockedAppActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (MainActivity.isAppInForeground) {
+        if (TimerIpcProvider.isAppInForeground(this)) {
             finish()
             return
         }
@@ -228,7 +228,7 @@ class BlockedAppActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (MainActivity.isAppInForeground) {
+        if (TimerIpcProvider.isAppInForeground(this)) {
             finish()
             return
         }

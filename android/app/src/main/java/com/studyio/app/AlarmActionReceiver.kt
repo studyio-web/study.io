@@ -25,7 +25,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
 
         when (action) {
             ACTION_ALARM_STOP -> {
-                TimerNotificationPlugin.emitAlarmAction("stop")
+                TimerIpcProvider.dispatchPluginEvent(context, "alarm", "stop")
             }
             ACTION_ALARM_SNOOZE -> {
                 // Schedule alarm 5 minutes from now
@@ -36,7 +36,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     triggerAtMs = snoozeTriggerAtMs,
                     label = "Snoozed Focus Session"
                 )
-                TimerNotificationPlugin.emitAlarmAction("snooze")
+                TimerIpcProvider.dispatchPluginEvent(context, "alarm", "snooze")
             }
             ACTION_ALARM_SAVE -> {
                 // Open app directly to Timer tab to execute server-authoritative session save
@@ -46,7 +46,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     putExtra("tab", "timer")
                 }
                 context.startActivity(launchIntent)
-                TimerNotificationPlugin.emitAlarmAction("save")
+                TimerIpcProvider.dispatchPluginEvent(context, "alarm", "save")
             }
         }
     }

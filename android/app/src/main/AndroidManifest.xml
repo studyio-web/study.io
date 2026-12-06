@@ -74,17 +74,33 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Background Timer Foreground Service with live Chronometer -->
+        <!-- Dedicated ContentProvider in :timer process for cross-process timer & strict state IPC -->
+        <provider
+            android:name=".TimerIpcProvider"
+            android:authorities="${applicationId}.timer_ipc"
+            android:exported="false"
+            android:process=":timer" />
+
+        <!-- Background Timer Foreground Service with live Chronometer in isolated :timer process -->
         <service
             android:name=".TimerForegroundService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
+            android:process=":timer"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Focus study timer tracking background elapsed and countdown time for user productivity" />
         </service>
+
+        <!-- JobScheduler Watchdog Service in :timer process (survives SIGKILL and reboots) -->
+        <service
+            android:name=".TimerWatchdogJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":timer" />
 
         <!-- FCM Default Notification Metadata for Background / Locked-Screen Delivery -->
         <meta-data
@@ -100,7 +116,8 @@
         <!-- Broadcast Receiver for Timer Notification actions and Android 14 dismissal recovery -->
         <receiver
             android:name=".TimerNotificationReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":timer">
             <intent-filter>
                 <action android:name="com.studyio.app.ACTION_TIMER_PAUSE" />
                 <action android:name="com.studyio.app.ACTION_TIMER_RESUME" />
@@ -117,7 +134,8 @@
             android:label="@string/device_admin_label"
             android:description="@string/device_admin_description"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:exported="true">
+            android:exported="true"
+            android:process=":timer">
             <meta-data
                 android:name="android.app.device_admin"
                 android:resource="@xml/device_admin" />
@@ -135,13 +153,15 @@
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            android:exported="false" />
+            android:exported="false"
+            android:process=":timer" />
 
         <!-- Alarm Foreground Service for Countdown & Pomodoro Alarm -->
         <service
             android:name=".AlarmService"
             android:enabled="true"
             android:exported="false"
+            android:process=":timer"
             android:foregroundServiceType="specialUse|mediaPlayback">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -151,7 +171,8 @@
         <!-- Broadcast Receiver triggered by AlarmManager.setAlarmClock() -->
         <receiver
             android:name=".AlarmReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":timer">
             <intent-filter>
                 <action android:name="com.studyio.app.ACTION_TRIGGER_ALARM" />
             </intent-filter>
@@ -160,7 +181,8 @@
         <!-- Broadcast Receiver for Alarm Notification Actions (Stop, Snooze, Save) -->
         <receiver
             android:name=".AlarmActionReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":timer">
             <intent-filter>
                 <action android:name="com.studyio.app.ACTION_ALARM_STOP" />
                 <action android:name="com.studyio.app.ACTION_ALARM_SNOOZE" />
@@ -172,7 +194,8 @@
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="true"
+            android:process=":timer">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

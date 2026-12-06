@@ -286,14 +286,27 @@ class TimerForegroundService : Service() {
             }
         }
 
+        fun refreshStrictFromPrefs(context: Context) {
+            val inst = instance ?: return
+            inst.reloadStrictConfig()
+            inst.savePersistedState()
+            if (inst.isStrictActive && (inst.isRunning || inst.isPaused)) {
+                inst.startStrictMonitoring()
+            } else if (!inst.isStrictActive) {
+                inst.stopStrictMonitoring()
+            }
+        }
+
         private const val WATCHDOG_REQUEST_CODE = 891
-        const val WATCHDOG_INTERVAL_MS = 25_000L
+        const val WATCHDOG_INTERVAL_MS = 15_000L
 
         fun scheduleServiceWatchdog(context: Context, delayMs: Long = WATCHDOG_INTERVAL_MS) {
             try {
+                TimerWatchdogJobService.schedule(context)
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
                     action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
+                    setPackage(context.packageName)
                 }
                 val pending = PendingIntent.getBroadcast(
                     context,
@@ -325,9 +338,11 @@ class TimerForegroundService : Service() {
 
         fun cancelServiceWatchdog(context: Context) {
             try {
+                TimerWatchdogJobService.cancel(context)
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
                     action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
+                    setPackage(context.packageName)
                 }
                 val pending = PendingIntent.getBroadcast(
                     context,
@@ -361,6 +376,7 @@ class TimerForegroundService : Service() {
             val wasPaused = prefs.getBoolean("is_paused", false)
             val wasCompleted = prefs.getBoolean("is_completed", false)
             if ((wasRunning || wasPaused) && !wasCompleted) {
+                scheduleServiceWatchdog(context)
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
                     action = ACTION_RECOVER_NOTIFICATION
                 }
@@ -370,12 +386,363 @@ class TimerForegroundService : Service() {
                     } else {
                         context.startService(intent)
                     }
-                    scheduleServiceWatchdog(context)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to startForegroundService in recoverNotification", e)
+                    Log.w(TAG, "startForegroundService blocked in recoverNotification, posting standalone Chronometer notification fallback: ${e.message}")
+                    postStandaloneTimerNotificationFromPrefs(context)
+                    enforceStrictModeFromPrefs(context)
                 }
             } else {
                 cancelServiceWatchdog(context)
+            }
+        }
+
+        private fun formatSecondsStatic(seconds: Int): String {
+            val s = seconds.coerceAtLeast(0)
+            val hrs = s / 3600
+            val mins = (s % 3600) / 60
+            val secs = s % 60
+            return if (hrs > 0) String.format("%d:%02d:%02d", hrs, mins, secs) else String.format("%02d:%02d", mins, secs)
+        }
+
+        fun buildTimerNotificationForState(
+            context: Context,
+            mode: String,
+            phase: String,
+            isRunning: Boolean,
+            isPaused: Boolean,
+            isUltraStrict: Boolean,
+            startedAtMs: Long,
+            baseElapsedSeconds: Int,
+            targetSeconds: Int,
+            subject: String
+        ): Notification {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                if (nm != null && nm.getNotificationChannel(CHANNEL_ID_RUNNING) == null) {
+                    val runningChannel = NotificationChannel(
+                        CHANNEL_ID_RUNNING,
+                        "Running Timer",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "Shows live ongoing focus timer in the notification shade"
+                        setShowBadge(false)
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                        enableVibration(false)
+                        setSound(null, null)
+                    }
+                    nm.createNotificationChannel(runningChannel)
+                }
+            }
+
+            val title = when (mode) {
+                "stopwatch" -> if (isPaused) "Stopwatch (Paused)" else "Stopwatch"
+                "countdown" -> if (isPaused) "Countdown (Paused)" else "Countdown"
+                "pomodoro" -> {
+                    val phaseLabel = if (phase == "break") "Pomodoro: Break" else "Pomodoro: Focus"
+                    if (isPaused) "$phaseLabel (Paused)" else phaseLabel
+                }
+                else -> "Study Timer"
+            }
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID_RUNNING)
+                .setSmallIcon(R.drawable.ic_stat_studyio)
+                .setColor(androidx.core.content.ContextCompat.getColor(context, R.color.colorNotification))
+                .setContentTitle(title)
+                .setOngoing(isRunning || isPaused)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(true)
+                .setLocalOnly(true)
+
+            if (subject.isNotBlank()) {
+                builder.setSubText(subject)
+            }
+
+            try {
+                val largeIcon = android.graphics.BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+                if (largeIcon != null) {
+                    builder.setLargeIcon(largeIcon)
+                }
+            } catch (_: Exception) {}
+
+            val contentIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+                putExtra("tab", "timer")
+            }
+            builder.setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    201,
+                    contentIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+            val deleteIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
+                action = TimerNotificationReceiver.ACTION_NOTIFICATION_DELETED
+                setPackage(context.packageName)
+            }
+            builder.setDeleteIntent(
+                PendingIntent.getBroadcast(
+                    context,
+                    202,
+                    deleteIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+            val collapsedView = RemoteViews(context.packageName, R.layout.notification_timer_collapsed)
+            val expandedView = RemoteViews(context.packageName, R.layout.notification_timer_expanded)
+            val subjectDisplay = if (subject.isNotBlank()) subject else "General Focus"
+
+            fun actionPending(act: String, reqCode: Int): PendingIntent {
+                val i = Intent(context, TimerNotificationReceiver::class.java).apply {
+                    this.action = act
+                    setPackage(context.packageName)
+                }
+                return PendingIntent.getBroadcast(context, reqCode, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            }
+
+            if (isPaused) {
+                builder.setUsesChronometer(false)
+                val timeText = if (mode == "countdown" || mode == "pomodoro") {
+                    formatSecondsStatic((targetSeconds - baseElapsedSeconds).coerceAtLeast(0))
+                } else {
+                    formatSecondsStatic(baseElapsedSeconds)
+                }
+                builder.setContentText("⏸ Paused · $timeText")
+
+                collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
+                collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
+                collapsedView.setTextViewText(R.id.notif_timer_static, timeText)
+                collapsedView.setTextViewText(R.id.notif_status_tag, "PAUSED")
+                collapsedView.setTextColor(R.id.notif_status_tag, Color.parseColor("#F59E0B"))
+                collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
+
+                expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
+                expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
+                expandedView.setTextViewText(R.id.notif_exp_timer_static, timeText)
+                expandedView.setTextViewText(R.id.notif_exp_status_tag, "SESSION PAUSED")
+                expandedView.setTextColor(R.id.notif_exp_status_tag, Color.parseColor("#F59E0B"))
+                expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
+                expandedView.setTextViewText(R.id.notif_exp_subtext, "Tap Resume to continue focusing")
+
+                val isCountdownCompleted = (mode == "countdown" && targetSeconds > 0 && baseElapsedSeconds >= targetSeconds)
+                if (!isCountdownCompleted) {
+                    builder.addAction(
+                        android.R.drawable.ic_media_play,
+                        "Resume",
+                        actionPending(TimerNotificationReceiver.ACTION_TIMER_RESUME, 101)
+                    )
+                }
+            } else {
+                builder.setUsesChronometer(true)
+                val sessionOriginMs = startedAtMs - (baseElapsedSeconds * 1000L)
+                val deltaMs = if (startedAtMs > 0L) (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) else 0L
+
+                val statusTagText = when {
+                    isUltraStrict -> "⚡ ULTRA STRICT"
+                    mode == "pomodoro" -> if (phase == "work") "DEEP FOCUS" else "SHORT BREAK"
+                    mode == "countdown" -> "COUNTDOWN"
+                    else -> "FOCUSING"
+                }
+                val statusTagColor = when {
+                    isUltraStrict -> Color.parseColor("#10B981")
+                    phase == "break" -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#10B981")
+                }
+
+                if (mode == "stopwatch") {
+                    builder.setChronometerCountDown(false)
+                    builder.setWhen(sessionOriginMs)
+                    builder.setContentText("Focusing · In progress")
+
+                    val totalElapsedMs = (baseElapsedSeconds * 1000L) + deltaMs
+                    val baseRealtime = SystemClock.elapsedRealtime() - totalElapsedMs
+
+                    collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.VISIBLE)
+                    collapsedView.setViewVisibility(R.id.notif_timer_static, View.GONE)
+                    collapsedView.setChronometer(R.id.notif_timer_chronometer, baseRealtime, "%s", true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        collapsedView.setChronometerCountDown(R.id.notif_timer_chronometer, false)
+                    }
+
+                    expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.VISIBLE)
+                    expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.GONE)
+                    expandedView.setChronometer(R.id.notif_exp_timer_chronometer, baseRealtime, "%s", true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, false)
+                    }
+                    expandedView.setTextViewText(R.id.notif_exp_subtext, "Stopwatch Active · Keep studying")
+                } else {
+                    builder.setChronometerCountDown(true)
+                    val targetFinishMs = sessionOriginMs + (targetSeconds * 1000L)
+                    builder.setWhen(targetFinishMs)
+                    builder.setContentText(if (mode == "pomodoro") "Pomodoro timer active" else "Countdown active")
+
+                    val totalElapsedMs = (baseElapsedSeconds * 1000L) + deltaMs
+                    val remainingMs = ((targetSeconds * 1000L) - totalElapsedMs).coerceAtLeast(0L)
+                    val targetFinishRealtime = SystemClock.elapsedRealtime() + remainingMs
+
+                    if (remainingMs <= 0L) {
+                        collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
+                        collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
+                        collapsedView.setTextViewText(R.id.notif_timer_static, "00:00")
+
+                        expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
+                        expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
+                        expandedView.setTextViewText(R.id.notif_exp_timer_static, "00:00")
+                    } else {
+                        collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.VISIBLE)
+                        collapsedView.setViewVisibility(R.id.notif_timer_static, View.GONE)
+                        collapsedView.setChronometer(R.id.notif_timer_chronometer, targetFinishRealtime, "%s", true)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            collapsedView.setChronometerCountDown(R.id.notif_timer_chronometer, true)
+                        }
+
+                        expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.VISIBLE)
+                        expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.GONE)
+                        expandedView.setChronometer(R.id.notif_exp_timer_chronometer, targetFinishRealtime, "%s", true)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, true)
+                        }
+                    }
+                    expandedView.setTextViewText(
+                        R.id.notif_exp_subtext,
+                        if (mode == "pomodoro") "Pomodoro session · Target: ${formatSecondsStatic(targetSeconds)}"
+                        else "Countdown timer · Target: ${formatSecondsStatic(targetSeconds)}"
+                    )
+                }
+
+                collapsedView.setTextViewText(R.id.notif_status_tag, statusTagText)
+                collapsedView.setTextColor(R.id.notif_status_tag, statusTagColor)
+                collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
+
+                expandedView.setTextViewText(R.id.notif_exp_status_tag, statusTagText)
+                expandedView.setTextColor(R.id.notif_exp_status_tag, statusTagColor)
+                expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
+
+                if (!isUltraStrict) {
+                    builder.addAction(
+                        android.R.drawable.ic_media_pause,
+                        "Pause",
+                        actionPending(TimerNotificationReceiver.ACTION_TIMER_PAUSE, 103)
+                    )
+                }
+            }
+
+            builder
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(collapsedView)
+                .setCustomBigContentView(expandedView)
+
+            val notification = builder.build()
+            if (isRunning || isPaused) {
+                notification.flags = notification.flags or
+                    Notification.FLAG_ONGOING_EVENT or
+                    Notification.FLAG_NO_CLEAR
+            } else {
+                notification.flags = notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR).inv()
+            }
+            return notification
+        }
+
+        fun postStandaloneTimerNotificationFromPrefs(context: Context) {
+            try {
+                val prefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+                val wasRunning = prefs.getBoolean("is_running", false)
+                val wasPaused = prefs.getBoolean("is_paused", false)
+                val wasCompleted = prefs.getBoolean("is_completed", false)
+                if ((!wasRunning && !wasPaused) || wasCompleted) return
+
+                val strictPrefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
+                val isUltra = prefs.getBoolean("is_ultra", false) || strictPrefs.getBoolean("is_ultra", false)
+
+                val notif = buildTimerNotificationForState(
+                    context = context,
+                    mode = prefs.getString("mode", "stopwatch") ?: "stopwatch",
+                    phase = prefs.getString("phase", "work") ?: "work",
+                    isRunning = wasRunning || wasPaused,
+                    isPaused = wasPaused,
+                    isUltraStrict = isUltra,
+                    startedAtMs = prefs.getLong("start_time", System.currentTimeMillis()),
+                    baseElapsedSeconds = prefs.getInt("elapsed_seconds", 0),
+                    targetSeconds = prefs.getInt("target_seconds", 0),
+                    subject = prefs.getString("subject", "") ?: ""
+                )
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_RUNNING, notif)
+                Log.d(TAG, "Posted standalone Chronometer notification fallback from prefs")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed postStandaloneTimerNotificationFromPrefs", e)
+            }
+        }
+
+        fun enforceStrictModeFromPrefs(context: Context) {
+            try {
+                if (BlockedAppActivity.isVisible || TimerIpcProvider.isAppInForeground(context)) return
+                val prefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+                val wasActive = (prefs.getBoolean("is_running", false) || prefs.getBoolean("is_paused", false)) &&
+                    !prefs.getBoolean("is_completed", false)
+                if (!wasActive) return
+
+                val strictPrefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
+                if (!strictPrefs.getBoolean("enabled", false)) return
+                val isUltra = strictPrefs.getBoolean("is_ultra", false)
+                val isUninstallProt = strictPrefs.getBoolean("uninstall_protection", true)
+                val allowed = strictPrefs.getStringSet("allowed_packages", emptySet()) ?: emptySet()
+
+                val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+                val endTime = System.currentTimeMillis()
+                val startTime = endTime - 120_000L
+                var currentPkg: String? = null
+                var lastTime = 0L
+                val events = usageStatsManager.queryEvents(startTime, endTime)
+                val event = UsageEvents.Event()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    val pkg = event.packageName ?: continue
+                    if (pkg == context.packageName && event.className?.contains("BlockedAppActivity") == true) continue
+                    if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                        event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                        if (event.timeStamp >= lastTime) {
+                            currentPkg = pkg
+                            lastTime = event.timeStamp
+                        }
+                    }
+                }
+                if (currentPkg == null) {
+                    val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startTime, endTime)
+                    val recent = stats?.maxByOrNull { it.lastTimeUsed }
+                    if (recent != null && (endTime - recent.lastTimeUsed) < 120_000L) {
+                        currentPkg = recent.packageName
+                    }
+                }
+                if (currentPkg == null || currentPkg == context.packageName) return
+                val lower = currentPkg.lowercase()
+                if (lower == "android" || lower == "com.android.systemui" || lower.contains("launcher") || lower.contains("quickstep") || lower.contains("miui.home") || lower.contains("dialer") || lower.contains("phone")) return
+
+                val isUninstallShield = isUltra && isUninstallProt && (
+                    lower == "com.android.settings" || lower == "com.android.vending" ||
+                    lower.contains("packageinstaller") || lower.contains("safecenter") ||
+                    lower.contains("securitycenter") || lower.contains("systemmanager")
+                )
+                if (isUninstallShield || !allowed.contains(currentPkg)) {
+                    showBlockedNotification(context, if (isUninstallShield) "Settings & App Management" else currentPkg, isUltra, isUninstallShield)
+                    val blockIntent = Intent(context, BlockedAppActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(BlockedAppActivity.EXTRA_BLOCKED_PACKAGE, currentPkg)
+                        putExtra(BlockedAppActivity.EXTRA_BLOCKED_NAME, if (isUninstallShield) "Settings & App Management" else currentPkg)
+                        putExtra(BlockedAppActivity.EXTRA_IS_ULTRA, isUltra)
+                        putExtra(BlockedAppActivity.EXTRA_IS_SETTINGS_OR_UNINSTALL, isUninstallShield)
+                    }
+                    context.startActivity(blockIntent)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "enforceStrictModeFromPrefs skipped", e)
             }
         }
     }
@@ -524,7 +891,7 @@ class TimerForegroundService : Service() {
                     return
                 }
                 checkAndEnforceStrictMode()
-                val nextDelay = if (MainActivity.isAppInForeground) 500L else 250L
+                val nextDelay = if (TimerIpcProvider.uiInForeground) 500L else 250L
                 strictHandler.postDelayed(this, nextDelay)
             } else {
                 isStrictMonitoringRunning = false
@@ -566,7 +933,7 @@ class TimerForegroundService : Service() {
         if (BlockedAppActivity.isVisible) return
 
         // 1. If Study.io is currently in the foreground, do not check or block anything.
-        if (MainActivity.isAppInForeground) {
+        if (TimerIpcProvider.isAppInForeground(this)) {
             lastObservedForegroundPkg = packageName
             return
         }
@@ -788,7 +1155,7 @@ class TimerForegroundService : Service() {
                 putInt("elapsed_seconds", baseElapsedSeconds)
                 putInt("target_seconds", targetSeconds)
                 putString("subject", subject)
-                apply()
+                commit()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to savePersistedState", e)
@@ -798,7 +1165,7 @@ class TimerForegroundService : Service() {
     private fun clearPersistedState() {
         try {
             val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
-            prefs.edit().clear().apply()
+            prefs.edit().clear().commit()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to clearPersistedState", e)
         }
@@ -1064,204 +1431,18 @@ class TimerForegroundService : Service() {
     }
 
     private fun buildTimerNotification(): Notification {
-        val title = getNotificationTitle()
-        val isTimerActivelyRunning = isRunning && !isPaused
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID_RUNNING)
-            .setSmallIcon(R.drawable.ic_stat_studyio)
-            .setColor(androidx.core.content.ContextCompat.getColor(this, R.color.colorNotification))
-            .setContentTitle(title)
-            .setOngoing(isRunning || isPaused)
-            .setAutoCancel(false)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSilent(true)
-            .setLocalOnly(true)
-
-        if (subject.isNotBlank()) {
-            builder.setSubText(subject)
-        }
-
-        try {
-            val largeIcon = android.graphics.BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
-            if (largeIcon != null) {
-                builder.setLargeIcon(largeIcon)
-            }
-        } catch (_: Exception) {}
-
-        // Tap content intent -> opens MainActivity on timer tab
-        val contentIntent = createContentPendingIntent()
-        builder.setContentIntent(contentIntent)
-
-        // Delete intent -> catches Android 14 dismissal to recover notification
-        val deleteIntent = createDeletePendingIntent()
-        builder.setDeleteIntent(deleteIntent)
-
-        // Custom aesthetic RemoteViews for large, beautiful HUD timer display
-        val collapsedView = RemoteViews(packageName, R.layout.notification_timer_collapsed)
-        val expandedView = RemoteViews(packageName, R.layout.notification_timer_expanded)
-        val subjectDisplay = if (subject.isNotBlank()) subject else "General Focus"
-
-        if (isPaused) {
-            // Paused state: static text, chronometer OFF, Resume and Stop actions
-            builder.setUsesChronometer(false)
-            val timeText = if (mode == "countdown" || mode == "pomodoro") {
-                val rem = (targetSeconds - baseElapsedSeconds).coerceAtLeast(0)
-                formatSeconds(rem)
-            } else {
-                formatSeconds(baseElapsedSeconds)
-            }
-            builder.setContentText("⏸ Paused · $timeText")
-
-            // Configure collapsed RemoteViews (26sp bold static text)
-            collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
-            collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
-            collapsedView.setTextViewText(R.id.notif_timer_static, timeText)
-            collapsedView.setTextViewText(R.id.notif_status_tag, "PAUSED")
-            collapsedView.setTextColor(R.id.notif_status_tag, Color.parseColor("#F59E0B"))
-            collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
-
-            // Configure expanded RemoteViews (34sp bold static text)
-            expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
-            expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
-            expandedView.setTextViewText(R.id.notif_exp_timer_static, timeText)
-            expandedView.setTextViewText(R.id.notif_exp_status_tag, "SESSION PAUSED")
-            expandedView.setTextColor(R.id.notif_exp_status_tag, Color.parseColor("#F59E0B"))
-            expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
-            expandedView.setTextViewText(R.id.notif_exp_subtext, "Tap Resume to continue focusing")
-
-            val isCountdownCompleted = (mode == "countdown" && targetSeconds > 0 && baseElapsedSeconds >= targetSeconds)
-            if (!isCountdownCompleted) {
-                builder.addAction(
-                    android.R.drawable.ic_media_play,
-                    "Resume",
-                    createActionPendingIntent(TimerNotificationReceiver.ACTION_TIMER_RESUME, 101)
-                )
-            }
-        } else {
-            // Running state: chronometer ON, Pause action (Stop removed from all notifications)
-            builder.setUsesChronometer(true)
-
-            // Calculate the exact virtual session origin timestamp where elapsed time was 0
-            val sessionOriginMs = startedAtMs - (baseElapsedSeconds * 1000L)
-            val deltaMs = if (startedAtMs > 0L) (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) else 0L
-
-            val statusTagText = when {
-                isUltraStrict -> "⚡ ULTRA STRICT"
-                mode == "pomodoro" -> if (phase == "work") "DEEP FOCUS" else "SHORT BREAK"
-                mode == "countdown" -> "COUNTDOWN"
-                else -> "FOCUSING"
-            }
-            val statusTagColor = when {
-                isUltraStrict -> Color.parseColor("#10B981")
-                phase == "break" -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#10B981")
-            }
-
-            if (mode == "stopwatch") {
-                builder.setChronometerCountDown(false)
-                builder.setWhen(sessionOriginMs)
-                builder.setContentText("Focusing · In progress")
-
-                // Elapsed time calculation for RemoteViews Chronometer base (SystemClock.elapsedRealtime reference)
-                val totalElapsedMs = (baseElapsedSeconds * 1000L) + deltaMs
-                val baseRealtime = SystemClock.elapsedRealtime() - totalElapsedMs
-
-                // Collapsed Chronometer (26sp bold)
-                collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.VISIBLE)
-                collapsedView.setViewVisibility(R.id.notif_timer_static, View.GONE)
-                collapsedView.setChronometer(R.id.notif_timer_chronometer, baseRealtime, "%s", true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    collapsedView.setChronometerCountDown(R.id.notif_timer_chronometer, false)
-                }
-
-                // Expanded Chronometer (34sp bold)
-                expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.VISIBLE)
-                expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.GONE)
-                expandedView.setChronometer(R.id.notif_exp_timer_chronometer, baseRealtime, "%s", true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, false)
-                }
-                expandedView.setTextViewText(R.id.notif_exp_subtext, "Stopwatch Active · Keep studying")
-            } else {
-                // Countdown or Pomodoro: count DOWN
-                builder.setChronometerCountDown(true)
-                val targetFinishMs = sessionOriginMs + (targetSeconds * 1000L)
-                builder.setWhen(targetFinishMs)
-                builder.setContentText(if (mode == "pomodoro") "Pomodoro timer active" else "Countdown active")
-
-                // Target remaining calculation for RemoteViews Chronometer
-                val totalElapsedMs = (baseElapsedSeconds * 1000L) + deltaMs
-                val remainingMs = ((targetSeconds * 1000L) - totalElapsedMs).coerceAtLeast(0L)
-                val targetFinishRealtime = SystemClock.elapsedRealtime() + remainingMs
-
-                if (remainingMs <= 0L) {
-                    // Prevent countdown Chronometer from running down into negative numbers
-                    collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
-                    collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
-                    collapsedView.setTextViewText(R.id.notif_timer_static, "00:00")
-
-                    expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
-                    expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
-                    expandedView.setTextViewText(R.id.notif_exp_timer_static, "00:00")
-                } else {
-                    // Collapsed Countdown Chronometer (26sp bold)
-                    collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.VISIBLE)
-                    collapsedView.setViewVisibility(R.id.notif_timer_static, View.GONE)
-                    collapsedView.setChronometer(R.id.notif_timer_chronometer, targetFinishRealtime, "%s", true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        collapsedView.setChronometerCountDown(R.id.notif_timer_chronometer, true)
-                    }
-
-                    // Expanded Countdown Chronometer (34sp bold)
-                    expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.VISIBLE)
-                    expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.GONE)
-                    expandedView.setChronometer(R.id.notif_exp_timer_chronometer, targetFinishRealtime, "%s", true)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, true)
-                    }
-                }
-                expandedView.setTextViewText(
-                    R.id.notif_exp_subtext,
-                    if (mode == "pomodoro") "Pomodoro session · Target: ${formatSeconds(targetSeconds)}"
-                    else "Countdown timer · Target: ${formatSeconds(targetSeconds)}"
-                )
-            }
-
-            collapsedView.setTextViewText(R.id.notif_status_tag, statusTagText)
-            collapsedView.setTextColor(R.id.notif_status_tag, statusTagColor)
-            collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
-
-            expandedView.setTextViewText(R.id.notif_exp_status_tag, statusTagText)
-            expandedView.setTextColor(R.id.notif_exp_status_tag, statusTagColor)
-            expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
-
-            if (!isUltraStrict) {
-                builder.addAction(
-                    android.R.drawable.ic_media_pause,
-                    "Pause",
-                    createActionPendingIntent(TimerNotificationReceiver.ACTION_TIMER_PAUSE, 103)
-                )
-            }
-        }
-
-        // Apply DecoratedCustomViewStyle for system-integrated aesthetic custom layout
-        builder
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsedView)
-            .setCustomBigContentView(expandedView)
-
-        val notification = builder.build()
-        if (isRunning || isPaused) {
-            notification.flags = notification.flags or
-                Notification.FLAG_ONGOING_EVENT or
-                Notification.FLAG_NO_CLEAR or
-                Notification.FLAG_FOREGROUND_SERVICE
-        } else {
-            notification.flags = notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR).inv()
-        }
-        return notification
+        return buildTimerNotificationForState(
+            context = this,
+            mode = mode,
+            phase = phase,
+            isRunning = isRunning,
+            isPaused = isPaused,
+            isUltraStrict = isUltraStrict,
+            startedAtMs = startedAtMs,
+            baseElapsedSeconds = baseElapsedSeconds,
+            targetSeconds = targetSeconds,
+            subject = subject
+        )
     }
 
     private fun getNotificationTitle(): String {
@@ -1485,7 +1666,7 @@ class TimerForegroundService : Service() {
                     putInt("elapsed_seconds", targetSeconds)
                     putInt("target_seconds", targetSeconds)
                     putString("subject", subject)
-                    apply()
+                    commit()
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to persist completed $mode state", e)
@@ -1665,7 +1846,7 @@ class TimerForegroundService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         Log.d(TAG, "onTaskRemoved: app closed from recent menu.")
-        MainActivity.isAppInForeground = false
+        TimerIpcProvider.markUiBackgroundLocal()
         val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
         val wasPersistedRunning = prefs.getBoolean("is_running", false)
 
@@ -1682,7 +1863,7 @@ class TimerForegroundService : Service() {
                 startStrictMonitoring()
             }
             reanchorNotification()
-            scheduleServiceWatchdog(this, 1500L)
+            scheduleServiceWatchdog(this, 600L)
         } else {
             cancelServiceWatchdog(this)
             handleStop()
@@ -1693,7 +1874,6 @@ class TimerForegroundService : Service() {
         super.onDestroy()
         stopNotificationWatchdog()
         cancelScheduledFinishCheck()
-        cancelServiceWatchdog(this)
         releaseWakeLock()
         stopStrictMonitoring()
         instance = null
@@ -1706,7 +1886,9 @@ class TimerForegroundService : Service() {
                 !prefs.getBoolean("is_completed", false)
             if (stillActive && !hasCompletedCurrentTarget) {
                 Log.w(TAG, "TimerForegroundService destroyed unexpectedly while timer active — scheduling recovery")
-                scheduleServiceWatchdog(this, 1000L)
+                scheduleServiceWatchdog(this, 800L)
+            } else {
+                cancelServiceWatchdog(this)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to schedule service recovery in onDestroy", e)

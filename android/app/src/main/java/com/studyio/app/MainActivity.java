@@ -69,6 +69,14 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void notifyTimerForegroundState(final boolean foreground) {
+        cookieFlushExecutor.execute(() -> {
+            try {
+                TimerIpcProvider.Companion.setUiForeground(getApplicationContext(), foreground);
+            } catch (Exception ignored) {}
+        });
+    }
+
     private void flushCookiesAsync() {
         cookieFlushExecutor.execute(() -> {
             try {
@@ -82,6 +90,7 @@ public class MainActivity extends BridgeActivity {
         isAppInForeground = true;
         lastForegroundTime = System.currentTimeMillis();
         appLaunchTime = System.currentTimeMillis();
+        notifyTimerForegroundState(true);
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         splashScreen.setKeepOnScreenCondition(() -> {
             return !isWebLoaded && (System.currentTimeMillis() - appLaunchTime < 900);
@@ -454,6 +463,7 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         isAppInForeground = true;
         lastForegroundTime = System.currentTimeMillis();
+        notifyTimerForegroundState(true);
     }
 
     @Override
@@ -461,18 +471,25 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         isAppInForeground = true;
         lastForegroundTime = System.currentTimeMillis();
+        notifyTimerForegroundState(true);
 
         clearAlarmWindowFlags();
 
-        if (AlarmService.Companion.isRinging()) {
-            Log.d(TAG, "onResume: AlarmService is actively ringing! Dispatching alarm event to WebView");
-            dispatchOpenAlarm(
-                AlarmService.Companion.getAlarmMode(),
-                AlarmService.Companion.getAlarmPhase(),
-                AlarmService.Companion.getAlarmSubject(),
-                AlarmService.Companion.getAlarmDurationSeconds()
-            );
-        }
+        cookieFlushExecutor.execute(() -> {
+            try {
+                final TimerIpcProvider.Companion.AlarmStateBundle alarmState =
+                    TimerIpcProvider.Companion.getAlarmState(getApplicationContext());
+                if (alarmState.isRinging()) {
+                    Log.d(TAG, "onResume: AlarmService is actively ringing! Dispatching alarm event to WebView");
+                    runOnUiThread(() -> dispatchOpenAlarm(
+                        alarmState.getMode(),
+                        alarmState.getPhase(),
+                        alarmState.getSubject(),
+                        alarmState.getDurationSeconds()
+                    ));
+                }
+            } catch (Exception ignored) {}
+        });
     }
 
     public void applyAlarmWindowFlags() {
@@ -523,6 +540,7 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         isAppInForeground = false;
+        notifyTimerForegroundState(false);
         flushCookiesAsync();
     }
 
@@ -530,12 +548,14 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         isAppInForeground = false;
+        notifyTimerForegroundState(false);
         flushCookiesAsync();
     }
 
     @Override
     public void onDestroy() {
         isAppInForeground = false;
+        notifyTimerForegroundState(false);
         super.onDestroy();
     }
 

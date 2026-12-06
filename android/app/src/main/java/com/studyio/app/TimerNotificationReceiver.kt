@@ -33,7 +33,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
             ACTION_CONFIRM_STILL_STUDYING -> {
                 Log.d(TAG, "User confirmed still studying from notification")
                 dismissStillStudyingNotification(context)
-                val delivered = TimerNotificationPlugin.emitTimerAction("confirm_still_studying")
+                val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "confirm_still_studying")
                 if (!delivered) {
                     launchMainActivityWithAction(context, "confirm_still_studying")
                 }
@@ -46,7 +46,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
                 // Update notification UI immediately to paused
                 TimerForegroundService.pauseDirect(context)
                 // Deliver action to Capacitor web layer
-                val delivered = TimerNotificationPlugin.emitTimerAction("pause")
+                val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "pause")
                 if (!delivered) {
                     launchMainActivityWithAction(context, "pause")
                 }
@@ -56,7 +56,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
                 // Update notification UI immediately to running
                 TimerForegroundService.resumeDirect(context)
                 // Deliver action to Capacitor web layer
-                val delivered = TimerNotificationPlugin.emitTimerAction("resume")
+                val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "resume")
                 if (!delivered) {
                     launchMainActivityWithAction(context, "resume")
                 }
@@ -66,7 +66,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
                 // Remove notification and stop service immediately
                 TimerForegroundService.stopDirect(context)
                 // Deliver action to Capacitor web layer to save session
-                val delivered = TimerNotificationPlugin.emitTimerAction("stop")
+                val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "stop")
                 if (!delivered) {
                     // App was killed/in background without active bridge — launch MainActivity to save
                     launchMainActivityWithAction(context, "stop")

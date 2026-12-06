@@ -170,19 +170,12 @@ class StrictModePlugin : Plugin() {
                 }
             }
 
-            val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-            prefs.edit()
-                .putBoolean("enabled", enabled)
-                .putBoolean("is_ultra", isUltra)
-                .putBoolean("uninstall_protection", uninstallProtection)
-                .putStringSet("allowed_packages", set)
-                .apply()
-
-            TimerForegroundService.updateStrictConfig(context, enabled, set, isUltra, uninstallProtection)
+            TimerIpcProvider.syncStrictConfig(context, enabled, set, isUltra, uninstallProtection)
 
             // If Ultra Strict is disabled, automatically release active Device Admin if no countdown session is active
             if (!isUltra) {
-                if (!StudyDeviceAdminReceiver.isUltraStrictSessionActive(context)) {
+                val flags = TimerIpcProvider.getStrictFlags(context)
+                if (!flags.isUltraSessionActive) {
                     try {
                         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                         val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)
@@ -213,10 +206,10 @@ class StrictModePlugin : Plugin() {
             val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)
             val dpmActive = dpm?.isAdminActive(comp) ?: false
 
-            val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-            val isUltra = prefs.getBoolean("is_ultra", false)
+            val flags = TimerIpcProvider.getStrictFlags(context)
+            val isUltra = flags.isUltra
 
-            if (!isUltra && !StudyDeviceAdminReceiver.isUltraStrictSessionActive(context)) {
+            if (!isUltra && !flags.isUltraSessionActive) {
                 if (dpmActive && dpm != null) {
                     try {
                         dpm.removeActiveAdmin(comp)
@@ -225,14 +218,14 @@ class StrictModePlugin : Plugin() {
                         Log.w(TAG, "Could not remove active admin in isDeviceAdminActive", eRemove)
                     }
                 }
-                prefs.edit().putBoolean("uninstall_protection", false).apply()
+                TimerIpcProvider.setUninstallProtection(context, false)
                 val res = JSObject().apply { put("active", false) }
                 call.resolve(res)
                 return
             }
 
             if (isUltra && dpmActive) {
-                prefs.edit().putBoolean("uninstall_protection", true).apply()
+                TimerIpcProvider.setUninstallProtection(context, true)
             }
 
             val active = dpmActive && isUltra
@@ -254,8 +247,7 @@ class StrictModePlugin : Plugin() {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)
             if (dpm != null && dpm.isAdminActive(comp)) {
-                val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-                prefs.edit().putBoolean("uninstall_protection", true).apply()
+                TimerIpcProvider.setUninstallProtection(context, true)
                 val res = JSObject().apply { put("active", true) }
                 call.resolve(res)
                 return
@@ -321,8 +313,7 @@ class StrictModePlugin : Plugin() {
             val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)
             val dpmActive = dpm?.isAdminActive(comp) ?: false
             if (dpmActive) {
-                val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-                prefs.edit().putBoolean("uninstall_protection", true).apply()
+                TimerIpcProvider.setUninstallProtection(context, true)
             }
             val res = JSObject().apply { put("active", dpmActive) }
             call?.resolve(res)
@@ -338,7 +329,8 @@ class StrictModePlugin : Plugin() {
     @PluginMethod
     fun deactivateDeviceAdmin(call: PluginCall) {
         try {
-            if (StudyDeviceAdminReceiver.isUltraStrictSessionActive(context)) {
+            val flags = TimerIpcProvider.getStrictFlags(context)
+            if (flags.isUltraSessionActive) {
                 call.reject("Cannot deactivate Device Admin while Ultra Strict study session is running!")
                 return
             }
@@ -347,8 +339,7 @@ class StrictModePlugin : Plugin() {
             if (dpm != null && dpm.isAdminActive(comp)) {
                 dpm.removeActiveAdmin(comp)
             }
-            val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("uninstall_protection", false).apply()
+            TimerIpcProvider.setUninstallProtection(context, false)
             val res = JSObject().apply { put("success", true) }
             call.resolve(res)
         } catch (e: Exception) {
@@ -362,9 +353,8 @@ class StrictModePlugin : Plugin() {
      */
     @PluginMethod
     fun isUninstallProtectionEnabled(call: PluginCall) {
-        val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-        val isUltra = prefs.getBoolean("is_ultra", false)
-        if (!isUltra) {
+        val flags = TimerIpcProvider.getStrictFlags(context)
+        if (!flags.isUltra) {
             val res = JSObject().apply { put("enabled", false) }
             call.resolve(res)
             return
@@ -372,7 +362,7 @@ class StrictModePlugin : Plugin() {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
         val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)
         val dpmActive = dpm?.isAdminActive(comp) ?: false
-        val enabled = prefs.getBoolean("uninstall_protection", false) || dpmActive
+        val enabled = flags.uninstallProtection || dpmActive
         val res = JSObject().apply { put("enabled", enabled) }
         call.resolve(res)
     }
@@ -383,10 +373,10 @@ class StrictModePlugin : Plugin() {
     @PluginMethod
     fun setUninstallProtectionEnabled(call: PluginCall) {
         val enabled = call.getBoolean("enabled", true) ?: true
-        val prefs = context.getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("uninstall_protection", enabled).apply()
+        TimerIpcProvider.setUninstallProtection(context, enabled)
 
-        if (!enabled && !StudyDeviceAdminReceiver.isUltraStrictSessionActive(context)) {
+        val flags = TimerIpcProvider.getStrictFlags(context)
+        if (!enabled && !flags.isUltraSessionActive) {
             try {
                 val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
                 val comp = ComponentName(context, StudyDeviceAdminReceiver::class.java)

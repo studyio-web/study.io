@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.1');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9 keeps Ultra Strict Mode app blocking and your timer notification running reliably in the background even after closing the app, plus full Offline Mode.'
+    'Study.io v2.9.1 isolates the background timer and Ultra Strict app blocker into a dedicated system process so your timer notification stays visible even after closing the app from Recents.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -128,8 +128,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.9',
-            cachedMinBuild || '6'
+            cachedMinVersion || '2.9.1',
+            cachedMinBuild || '7'
           );
           if (requiresUpdate) {
             if (await isUltraStrictSessionActive()) {
