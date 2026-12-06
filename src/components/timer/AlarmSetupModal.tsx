@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
@@ -139,20 +140,20 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
 
   const brandInfo = getBrandGuidance();
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 py-6 bg-black/80 overflow-y-auto overscroll-contain">
         <motion.div
           initial={{ opacity: 0, scale: 0.94, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.94, y: 16 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0F1015] border border-white/10 shadow-2xl p-6 text-white text-left"
+          className="relative w-full max-w-md max-h-[85dvh] flex flex-col overflow-hidden rounded-3xl bg-[#0F1015] border border-white/10 shadow-2xl text-white text-left my-auto"
         >
           {/* Header */}
-          <div className="flex items-start justify-between pb-4 border-b border-white/10">
+          <div className="shrink-0 flex items-start justify-between p-5 pb-3.5 border-b border-white/10">
             <div>
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
@@ -174,8 +175,11 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
             </button>
           </div>
 
-          {/* Permissions Checklist */}
-          <div className="py-4 space-y-3">
+          {/* Scrollable Body */}
+          <div
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-3"
+            style={{ WebkitOverflowScrolling: 'touch' }}
+          >
             {/* 1. Notifications */}
             <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.03] border border-white/5">
               <div className="flex items-center gap-3">
@@ -271,11 +275,10 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
                 </button>
               )}
             </div>
-          </div>
 
           {/* Brand-Specific Optimization Guidance */}
           {brandInfo && (
-            <div className="mb-4 p-3 rounded-2xl bg-blue-500/[0.08] border border-blue-500/20 text-blue-200 text-xs">
+            <div className="p-3 rounded-2xl bg-blue-500/[0.08] border border-blue-500/20 text-blue-200 text-xs">
               <div className="font-semibold text-blue-300 flex items-center gap-1.5 mb-1">
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Notice for {brandInfo.brand} devices</span>
@@ -292,7 +295,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
           )}
 
           {/* DND & Volume Warning */}
-          <div className="mb-4 p-2.5 rounded-xl bg-white/[0.02] border border-white/5 flex items-start gap-2.5 text-[11px] text-white/50">
+          <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5 flex items-start gap-2.5 text-[11px] text-white/50">
             <Volume2 className="w-4 h-4 text-white/40 flex-shrink-0 mt-0.5" />
             <span>
               Tip: The alarm elevates alarm volume automatically, but Do Not Disturb or a completely muted alarm stream can still silence it.
@@ -300,7 +303,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
           </div>
 
           {/* Test Alarm in 10s */}
-          <div className="mb-4">
+          <div>
             <button
               onClick={handleTestAlarm}
               disabled={isTesting}
@@ -312,9 +315,10 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
               </span>
             </button>
           </div>
+          </div>
 
-          {/* Bottom Actions */}
-          <div className="pt-2 border-t border-white/10 flex items-center justify-end gap-3">
+          {/* Sticky Bottom Actions */}
+          <div className="shrink-0 p-5 pt-3 border-t border-white/10 bg-[#0F1015] flex items-center justify-end gap-3">
             <button
               onClick={() => {
                 try {
@@ -331,6 +335,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
           </div>
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
