@@ -5,36 +5,43 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:background="@drawable/notif_hud_bg"
-    android:paddingStart="12dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp">
+    android:paddingStart="2dp"
+    android:paddingEnd="4dp"
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp">
 
-    <!-- Left: Status Pill + Subject -->
+    <!-- Left: Subject & Compact Status -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:layout_marginEnd="10dp">
+        android:layout_marginEnd="12dp">
+
+        <TextView
+            android:id="@+id/notif_subject_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="General Focus"
+            android:textColor="@color/notifTextPrimary"
+            android:textSize="14.5sp"
+            android:textStyle="bold"
+            android:fontFamily="sans-serif-medium"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:includeFontPadding="false" />
 
         <LinearLayout
-            android:id="@+id/notif_collapsed_pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:background="@drawable/notif_pill_running"
-            android:paddingStart="7dp"
-            android:paddingEnd="7dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:layout_marginTop="3dp">
 
             <ImageView
                 android:id="@+id/notif_collapsed_dot"
-                android:layout_width="5dp"
-                android:layout_height="5dp"
+                android:layout_width="6dp"
+                android:layout_height="6dp"
                 android:layout_marginEnd="5dp"
                 android:src="@drawable/notif_dot_emerald"
                 android:contentDescription="@null" />
@@ -43,31 +50,16 @@
                 android:id="@+id/notif_status_tag"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="FOCUSING"
-                android:textColor="#34D399"
-                android:textSize="9.5sp"
-                android:textStyle="bold"
-                android:fontFamily="monospace"
-                android:letterSpacing="0.06"
+                android:text="Focusing"
+                android:textColor="@color/notifTextSecondary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
                 android:includeFontPadding="false" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/notif_subject_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="General Focus"
-            android:textColor="#E2E8F0"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:fontFamily="sans-serif-medium"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:includeFontPadding="false" />
     </LinearLayout>
 
-    <!-- Right: Tabular Monospace Chronometer Readout -->
+    <!-- Right: Sleek Tabular Sans-Serif Chronometer -->
     <FrameLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -77,10 +69,11 @@
             android:id="@+id/notif_timer_chronometer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="23sp"
+            android:textColor="@color/notifTextPrimary"
+            android:textSize="24sp"
             android:textStyle="bold"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:letterSpacing="-0.02"
             android:includeFontPadding="false" />
 
@@ -88,10 +81,11 @@
             android:id="@+id/notif_timer_static"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FBBF24"
-            android:textSize="23sp"
+            android:textColor="#F59E0B"
+            android:textSize="24sp"
             android:textStyle="bold"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:letterSpacing="-0.02"
             android:includeFontPadding="false"
             android:visibility="gone" />

@@ -474,11 +474,6 @@ class TimerForegroundService : Service() {
             }
 
             val isBreakPhase = mode == "pomodoro" && (phase == "break" || phase == "shortBreak" || phase == "longBreak")
-            val hudCardBgRes = when {
-                isPaused || isUltraStrict -> R.drawable.notif_hud_bg_ultra
-                isBreakPhase -> R.drawable.notif_hud_bg_break
-                else -> R.drawable.notif_hud_bg
-            }
             val pillBgRes = when {
                 isPaused || isUltraStrict -> R.drawable.notif_pill_paused
                 isBreakPhase -> R.drawable.notif_pill_break
@@ -507,16 +502,13 @@ class TimerForegroundService : Service() {
                 .setOngoing(isRunning || isPaused)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
+                .setShowWhen(false)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setSilent(true)
                 .setLocalOnly(true)
-
-            if (subject.isNotBlank()) {
-                builder.setSubText(subject)
-            }
 
             val contentIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
@@ -549,11 +541,8 @@ class TimerForegroundService : Service() {
             val expandedView = RemoteViews(context.packageName, R.layout.notification_timer_expanded)
             val subjectDisplay = if (subject.isNotBlank()) subject else "General Focus"
 
-            collapsedView.setInt(R.id.notif_collapsed_card, "setBackgroundResource", hudCardBgRes)
-            collapsedView.setInt(R.id.notif_collapsed_pill, "setBackgroundResource", pillBgRes)
             collapsedView.setImageViewResource(R.id.notif_collapsed_dot, dotRes)
 
-            expandedView.setInt(R.id.notif_exp_card, "setBackgroundResource", hudCardBgRes)
             expandedView.setInt(R.id.notif_exp_pill, "setBackgroundResource", pillBgRes)
             expandedView.setImageViewResource(R.id.notif_exp_dot, dotRes)
 
@@ -608,21 +597,16 @@ class TimerForegroundService : Service() {
                 collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
                 collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
                 collapsedView.setTextViewText(R.id.notif_timer_static, timeText)
-                collapsedView.setTextViewText(R.id.notif_status_tag, "PAUSED")
-                collapsedView.setTextColor(R.id.notif_status_tag, accentTextColor)
+                collapsedView.setTextViewText(R.id.notif_status_tag, "Paused")
                 collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
 
                 expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
                 expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
                 expandedView.setTextViewText(R.id.notif_exp_timer_static, timeText)
-                expandedView.setTextViewText(R.id.notif_exp_status_tag, "SESSION PAUSED")
+                expandedView.setTextViewText(R.id.notif_exp_status_tag, "PAUSED")
                 expandedView.setTextColor(R.id.notif_exp_status_tag, accentTextColor)
-                expandedView.setTextViewText(
-                    R.id.notif_exp_mode_badge,
-                    if (targetSeconds > 0) "TARGET ${formatSecondsStatic(targetSeconds)}" else "STOPWATCH"
-                )
                 expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
-                expandedView.setTextViewText(R.id.notif_exp_subtext, "Paused · Tap Resume to continue")
+                expandedView.setTextViewText(R.id.notif_exp_subtext, "Tap Resume to continue")
                 bindProgressBar(baseElapsedSeconds)
 
                 val isCountdownCompleted = (mode == "countdown" && targetSeconds > 0 && baseElapsedSeconds >= targetSeconds)
@@ -667,8 +651,7 @@ class TimerForegroundService : Service() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, false)
                     }
-                    expandedView.setTextViewText(R.id.notif_exp_mode_badge, "STOPWATCH · LIVE")
-                    expandedView.setTextViewText(R.id.notif_exp_subtext, "In flow · Keep studying")
+                    expandedView.setTextViewText(R.id.notif_exp_subtext, "Stopwatch active")
                     bindProgressBar(0)
                 } else {
                     builder.setChronometerCountDown(true)
@@ -704,21 +687,23 @@ class TimerForegroundService : Service() {
                         }
                     }
                     expandedView.setTextViewText(
-                        R.id.notif_exp_mode_badge,
-                        if (isUltraStrict) "ULTRA LOCK · ${formatSecondsStatic(targetSeconds)}"
-                        else "TARGET ${formatSecondsStatic(targetSeconds)}"
-                    )
-                    expandedView.setTextViewText(
                         R.id.notif_exp_subtext,
-                        if (isBreakPhase) "Recharge · Next focus soon"
-                        else if (mode == "pomodoro") "Pomodoro block active"
-                        else "Focus countdown active"
+                        if (isBreakPhase) "Break · ${formatSecondsStatic(targetSeconds)} goal"
+                        else if (mode == "pomodoro") "Pomodoro · ${formatSecondsStatic(targetSeconds)} block"
+                        else "Countdown · ${formatSecondsStatic(targetSeconds)} target"
                     )
                     bindProgressBar(totalElapsedSec)
                 }
 
-                collapsedView.setTextViewText(R.id.notif_status_tag, statusTagText)
-                collapsedView.setTextColor(R.id.notif_status_tag, accentTextColor)
+                collapsedView.setTextViewText(
+                    R.id.notif_status_tag,
+                    when {
+                        isUltraStrict -> "Ultra Strict Lock"
+                        mode == "pomodoro" -> if (isBreakPhase) "Short Break" else "Pomodoro Focus"
+                        mode == "countdown" -> "Countdown · ${formatSecondsStatic(targetSeconds)}"
+                        else -> "Focusing · Stopwatch"
+                    }
+                )
                 collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
 
                 expandedView.setTextViewText(R.id.notif_exp_status_tag, statusTagText)

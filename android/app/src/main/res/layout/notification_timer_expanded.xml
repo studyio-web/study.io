@@ -4,18 +4,48 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/notif_hud_bg"
-    android:paddingStart="14dp"
-    android:paddingEnd="14dp"
-    android:paddingTop="11dp"
-    android:paddingBottom="11dp">
+    android:paddingStart="2dp"
+    android:paddingEnd="4dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
-    <!-- Top HUD Strip: Status Pill + Mode Telemetry Badge -->
+    <!-- Top Row: Hero Tabular Readout + Subtle Status Pill -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical">
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <Chronometer
+                android:id="@+id/notif_exp_timer_chronometer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/notifTextPrimary"
+                android:textSize="34sp"
+                android:textStyle="bold"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:letterSpacing="-0.02"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/notif_exp_timer_static"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#F59E0B"
+                android:textSize="34sp"
+                android:textStyle="bold"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:letterSpacing="-0.02"
+                android:includeFontPadding="false"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/notif_exp_pill"
@@ -24,16 +54,16 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:background="@drawable/notif_pill_running"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp">
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/notif_exp_dot"
                 android:layout_width="6dp"
                 android:layout_height="6dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="6dp"
                 android:src="@drawable/notif_dot_emerald"
                 android:contentDescription="@null" />
 
@@ -41,117 +71,72 @@
                 android:id="@+id/notif_exp_status_tag"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="DEEP FOCUS"
-                android:textColor="#34D399"
-                android:textSize="10sp"
+                android:text="FOCUSING"
+                android:textColor="#10B981"
+                android:textSize="10.5sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace"
-                android:letterSpacing="0.08"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.06"
                 android:includeFontPadding="false" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Subject & Subtitle Line -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
 
         <TextView
-            android:id="@+id/notif_exp_mode_badge"
+            android:id="@+id/notif_exp_subject_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="General Focus"
+            android:textColor="@color/notifTextPrimary"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            android:fontFamily="sans-serif-medium"
+            android:maxWidth="180dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=" · "
+            android:textColor="@color/notifTextSecondary"
+            android:textSize="13sp"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/notif_exp_subtext"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:gravity="end"
-            android:text="STUDY.IO HUD"
-            android:textColor="#64748B"
-            android:textSize="10sp"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.08"
+            android:text="Stopwatch active"
+            android:textColor="@color/notifTextSecondary"
+            android:textSize="12.5sp"
+            android:fontFamily="sans-serif"
             android:singleLine="true"
             android:ellipsize="end"
             android:includeFontPadding="false" />
     </LinearLayout>
 
-    <!-- Hero Row: Big Chronometer Readout + Right-Aligned Subject Meta -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="9dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <FrameLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content">
-
-            <Chronometer
-                android:id="@+id/notif_exp_timer_chronometer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#FFFFFF"
-                android:textSize="33sp"
-                android:textStyle="bold"
-                android:fontFamily="monospace"
-                android:letterSpacing="-0.03"
-                android:includeFontPadding="false" />
-
-            <TextView
-                android:id="@+id/notif_exp_timer_static"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#FBBF24"
-                android:textSize="33sp"
-                android:textStyle="bold"
-                android:fontFamily="monospace"
-                android:letterSpacing="-0.03"
-                android:includeFontPadding="false"
-                android:visibility="gone" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="12dp"
-            android:orientation="vertical"
-            android:gravity="end">
-
-            <TextView
-                android:id="@+id/notif_exp_subject_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="end"
-                android:text="General Focus"
-                android:textColor="#F8FAFC"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:fontFamily="sans-serif-medium"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:includeFontPadding="false" />
-
-            <TextView
-                android:id="@+id/notif_exp_subtext"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="end"
-                android:text="Session active · In flow"
-                android:textColor="#94A3B8"
-                android:textSize="10.5sp"
-                android:fontFamily="sans-serif"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:includeFontPadding="false" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Target Progress Strip (Countdown / Pomodoro) -->
+    <!-- Target Progress Strip (Countdown / Pomodoro only) -->
     <LinearLayout
         android:id="@+id/notif_exp_progress_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="9dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="5dp"
+            android:layout_height="4.5dp"
             android:layout_weight="1">
 
             <ProgressBar
@@ -190,10 +175,11 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="0%"
-            android:textColor="#94A3B8"
-            android:textSize="10sp"
+            android:textColor="@color/notifTextSecondary"
+            android:textSize="11sp"
             android:textStyle="bold"
-            android:fontFamily="monospace"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:includeFontPadding="false" />
     </LinearLayout>
 

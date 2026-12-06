@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.6');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.7');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.6 introduces the redesigned Study.io Chrono HUD timer notification with dark obsidian card styling, status pills, monospace tabular readout, and live countdown progress bar.'
+    'Study.io v2.9.7 refines the Android timer notification into a seamless adaptive layout with clean tabular sans-serif digits, zero duplicate headers, and direct OS permission prompts.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -128,8 +128,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.9.6',
-            cachedMinBuild || '12'
+            cachedMinVersion || '2.9.7',
+            cachedMinBuild || '13'
           );
           if (requiresUpdate) {
             if (await isUltraStrictSessionActive()) {
