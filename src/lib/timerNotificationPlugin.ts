@@ -35,7 +35,10 @@ export interface AlarmPermissionsResult {
   exactAlarm: boolean;
   fullScreen: boolean;
   notifications: boolean;
+  runningChannelEnabled?: boolean;
   batteryOptimized: boolean;
+  backgroundRestricted?: boolean;
+  standbyBucket?: number;
 }
 
 export interface ServiceTimerState {
@@ -88,6 +91,9 @@ export interface TimerNotificationPlugin {
   getAlarmState(): Promise<NativeAlarmState>;
   getDeviceManufacturer(): Promise<DeviceManufacturerResult>;
   openNotificationSettings(): Promise<void>;
+  openRunningChannelSettings(): Promise<void>;
+  requestNotificationsPermission(): Promise<{ granted: boolean }>;
+  openAppBatterySettings(): Promise<void>;
   checkAlarmPermissions(): Promise<AlarmPermissionsResult>;
   requestExactAlarmPermission(): Promise<void>;
   requestFullScreenPermission(): Promise<void>;
@@ -147,11 +153,17 @@ const NativeTimerNotification = registerPlugin<TimerNotificationPlugin>('TimerNo
       sdkInt: 0,
     }),
     openNotificationSettings: async () => {},
+    openRunningChannelSettings: async () => {},
+    requestNotificationsPermission: async () => ({ granted: true }),
+    openAppBatterySettings: async () => {},
     checkAlarmPermissions: async () => ({
       exactAlarm: true,
       fullScreen: true,
       notifications: true,
+      runningChannelEnabled: true,
       batteryOptimized: false,
+      backgroundRestricted: false,
+      standbyBucket: 10,
     }),
     requestExactAlarmPermission: async () => {},
     requestFullScreenPermission: async () => {},

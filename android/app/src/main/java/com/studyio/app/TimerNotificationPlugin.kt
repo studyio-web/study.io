@@ -1,5 +1,9 @@
 package com.studyio.app
 
+import android.Manifest
+import android.app.ActivityManager
+import android.app.NotificationManager
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,12 +15,23 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 
-@CapacitorPlugin(name = "TimerNotification")
+@CapacitorPlugin(
+    name = "TimerNotification",
+    permissions = [
+        Permission(
+            alias = "notifications",
+            strings = [Manifest.permission.POST_NOTIFICATIONS]
+        )
+    ]
+)
 class TimerNotificationPlugin : Plugin() {
 
     companion object {
@@ -423,7 +438,20 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun openNotificationSettings(call: PluginCall) {
         try {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val runningChDisabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                val ch = nm.getNotificationChannel(TimerForegroundService.CHANNEL_ID_RUNNING)
+                ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE
+            } else {
+                false
+            }
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && runningChDisabled) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    putExtra(Settings.EXTRA_CHANNEL_ID, TimerForegroundService.CHANNEL_ID_RUNNING)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -439,6 +467,83 @@ class TimerNotificationPlugin : Plugin() {
         } catch (e: Exception) {
             Log.e(TAG, "Error opening notification settings", e)
             call.reject("Failed to open notification settings: ${e.message}", e)
+        }
+    }
+
+    @PluginMethod
+    fun openRunningChannelSettings(call: PluginCall) {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    putExtra(Settings.EXTRA_CHANNEL_ID, TimerForegroundService.CHANNEL_ID_RUNNING)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            }
+            context.startActivity(intent)
+            call.resolve()
+        } catch (e: Exception) {
+            openNotificationSettings(call)
+        }
+    }
+
+    @PluginMethod
+    fun requestNotificationsPermission(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val state = getPermissionState("notifications")
+            if (state == PermissionState.GRANTED) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val channelBlocked = nm?.getNotificationChannel(TimerForegroundService.CHANNEL_ID_RUNNING)?.importance == NotificationManager.IMPORTANCE_NONE
+                if (channelBlocked) {
+                    openRunningChannelSettings(call)
+                    return
+                }
+                call.resolve(JSObject().put("granted", true))
+                return
+            }
+            if (state == PermissionState.DENIED) {
+                // Permanently denied or OEM-disabled -> send directly to Notification Settings
+                openNotificationSettings(call)
+                return
+            }
+            requestPermissionForAlias("notifications", call, "notificationsPermCallback")
+        } else {
+            val enabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            if (!enabled) {
+                openNotificationSettings(call)
+                return
+            }
+            call.resolve(JSObject().put("granted", true))
+        }
+    }
+
+    @PermissionCallback
+    private fun notificationsPermCallback(call: PluginCall) {
+        val granted = getPermissionState("notifications") == PermissionState.GRANTED
+        if (!granted && call.getBoolean("fallbackToSettings", true) == true) {
+            openNotificationSettings(call)
+            return
+        }
+        call.resolve(JSObject().put("granted", granted))
+    }
+
+    @PluginMethod
+    fun openAppBatterySettings(call: PluginCall) {
+        try {
+            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(details)
+            call.resolve()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error opening app battery details", e)
+            call.reject("Failed to open App Info settings: ${e.message}", e)
         }
     }
 
@@ -471,7 +576,7 @@ class TimerNotificationPlugin : Plugin() {
             val exactAlarm = AlarmScheduler.canScheduleExact(context)
 
             val fullScreen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.canUseFullScreenIntent() ?: true
             } else {
                 true
@@ -480,6 +585,14 @@ class TimerNotificationPlugin : Plugin() {
             val nmCompat = androidx.core.app.NotificationManagerCompat.from(context)
             val notifications = nmCompat.areNotificationsEnabled()
 
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val runningChannelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                val ch = nm.getNotificationChannel(TimerForegroundService.CHANNEL_ID_RUNNING)
+                ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+            } else {
+                true
+            }
+
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val batteryOptimized = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
                 !pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -487,11 +600,32 @@ class TimerNotificationPlugin : Plugin() {
                 false
             }
 
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val backgroundRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && am != null) {
+                am.isBackgroundRestricted
+            } else {
+                false
+            }
+
+            val standbyBucket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                    usm?.appStandbyBucket ?: -1
+                } catch (_: Exception) {
+                    -1
+                }
+            } else {
+                -1
+            }
+
             val ret = JSObject().apply {
                 put("exactAlarm", exactAlarm)
                 put("fullScreen", fullScreen)
                 put("notifications", notifications)
+                put("runningChannelEnabled", runningChannelEnabled)
                 put("batteryOptimized", batteryOptimized)
+                put("backgroundRestricted", backgroundRestricted)
+                put("standbyBucket", standbyBucket)
             }
             call.resolve(ret)
         } catch (e: Exception) {
@@ -547,9 +681,10 @@ class TimerNotificationPlugin : Plugin() {
             android.content.ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
             android.content.ComponentName("com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingManagerActivity"),
             android.content.ComponentName("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"),
-            android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
-            android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
             android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.PurviewTabActivity"),
+            android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
+            android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
             android.content.ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
             android.content.ComponentName("com.samsung.android.sm", "com.samsung.android.sm.battery.ui.BatteryActivity"),
             android.content.ComponentName("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity")

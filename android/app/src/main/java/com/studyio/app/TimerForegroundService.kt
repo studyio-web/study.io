@@ -302,7 +302,7 @@ class TimerForegroundService : Service() {
         }
 
         private const val WATCHDOG_REQUEST_CODE = 891
-        const val WATCHDOG_INTERVAL_MS = 600_000L
+        const val WATCHDOG_INTERVAL_MS = 300_000L
 
         @Volatile
         private var cachedLargeIcon: Bitmap? = null
@@ -396,11 +396,11 @@ class TimerForegroundService : Service() {
             val wasCompleted = prefs.getBoolean("is_completed", false)
             if ((wasRunning || wasPaused) && !wasCompleted) {
                 scheduleServiceWatchdog(context)
+                if (!isNotificationVisible(context)) {
+                    postStandaloneTimerNotificationFromPrefs(context)
+                }
                 if (!allowFgsStart) {
                     Log.d(TAG, "Background recovery (JobService): maintaining standalone Chronometer notification & strict mode without FGS start")
-                    if (!isNotificationVisible(context)) {
-                        postStandaloneTimerNotificationFromPrefs(context)
-                    }
                     enforceStrictModeFromPrefs(context)
                     return
                 }
@@ -414,7 +414,7 @@ class TimerForegroundService : Service() {
                         context.startService(intent)
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "startForegroundService blocked in recoverNotification, posting standalone Chronometer notification fallback: ${e.message}")
+                    Log.w(TAG, "startForegroundService blocked in recoverNotification, kept standalone Chronometer notification fallback: ${e.message}")
                     if (!isNotificationVisible(context)) {
                         postStandaloneTimerNotificationFromPrefs(context)
                     }
@@ -781,6 +781,8 @@ class TimerForegroundService : Service() {
     private var isPaused: Boolean = false
     @Volatile
     private var hasCompletedCurrentTarget: Boolean = false
+    @Volatile
+    private var isForegroundAttached: Boolean = false
     private var startedAtMs: Long = 0L
     private var startedElapsedRealtime: Long = 0L
     private var baseElapsedSeconds: Int = 0
@@ -866,7 +868,9 @@ class TimerForegroundService : Service() {
             }
 
             val notification = buildTimerNotification()
-            startInForeground(notification)
+            if (!startInForeground(notification)) {
+                return START_NOT_STICKY
+            }
             startNotificationWatchdog()
             scheduleServiceWatchdog(this)
             if (!isPaused) {
@@ -1269,7 +1273,11 @@ class TimerForegroundService : Service() {
                 acquireWakeLock()
                 savePersistedState()
                 val notification = buildTimerNotification()
-                startInForeground(notification)
+                if (isForegroundAttached) {
+                    updateNotification()
+                } else {
+                    startInForeground(notification)
+                }
                 startNotificationWatchdog()
                 scheduleFinishCheckIfNeeded()
                 startStrictMonitoring()
@@ -1290,7 +1298,11 @@ class TimerForegroundService : Service() {
                 }
                 savePersistedState()
                 val notification = buildTimerNotification()
-                startInForeground(notification)
+                if (isForegroundAttached) {
+                    updateNotification()
+                } else {
+                    startInForeground(notification)
+                }
                 startNotificationWatchdog()
                 if (isRunning && !isPaused) {
                     acquireWakeLock()
@@ -1436,6 +1448,7 @@ class TimerForegroundService : Service() {
         isRunning = false
         isPaused = false
         isServiceRunning = false
+        isForegroundAttached = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         val notificationManager = NotificationManagerCompat.from(this)
         notificationManager.cancel(NOTIFICATION_ID_RUNNING)
@@ -1443,6 +1456,7 @@ class TimerForegroundService : Service() {
     }
 
     private fun startInForeground(notification: Notification): Boolean {
+        val wasAttached = isForegroundAttached
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(
@@ -1454,21 +1468,29 @@ class TimerForegroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID_RUNNING, notification)
             }
+            isForegroundAttached = true
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to startForeground (posting standalone notification & stopping service to avoid FGS timeout crash): ", e)
+            Log.e(TAG, "Failed to startForeground (wasAttached=$wasAttached): ", e)
+            isForegroundAttached = false
             try {
                 NotificationManagerCompat.from(this).notify(NOTIFICATION_ID_RUNNING, notification)
             } catch (_: SecurityException) {
             }
             enforceStrictModeFromPrefs(applicationContext)
-            stopSelf()
+            if (!wasAttached) {
+                stopSelf()
+            }
             false
         }
     }
 
     fun reanchorNotification() {
         if (!isRunning && !isPaused) return
+        if (isForegroundAttached) {
+            updateNotification()
+            return
+        }
         val notification = buildTimerNotification()
         startInForeground(notification)
     }
@@ -1765,6 +1787,7 @@ class TimerForegroundService : Service() {
             val completedNotification = buildCompletedNotification()
             val notificationManager = NotificationManagerCompat.from(this)
             notificationManager.notify(NOTIFICATION_ID_RUNNING, completedNotification)
+            isForegroundAttached = false
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         }
     }
@@ -1978,6 +2001,7 @@ class TimerForegroundService : Service() {
         stopStrictMonitoring()
         instance = null
         isServiceRunning = false
+        isForegroundAttached = false
 
         // If the OS/OEM killed this service while a timer is still active, schedule immediate recovery
         try {

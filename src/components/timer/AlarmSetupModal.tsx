@@ -32,12 +32,23 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
     exactAlarm: false,
     fullScreen: false,
     notifications: false,
+    runningChannelEnabled: true,
     batteryOptimized: true,
+    backgroundRestricted: false,
+    standbyBucket: -1,
   });
   const [loading, setLoading] = useState(true);
   const [manufacturer, setManufacturer] = useState<string>('');
   const [isTesting, setIsTesting] = useState(false);
   const [testCountdown, setTestCountdown] = useState(10);
+  const [oemConfirmed, setOemConfirmed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('studyio_oem_bg_confirmed_v295') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const refreshPermissions = useCallback(async () => {
     if (!isNativeAndroid()) return;
@@ -60,8 +71,15 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
       refreshPermissions();
       // Auto re-check permissions when returning from system settings
       const handleFocus = () => refreshPermissions();
+      const handleVis = () => {
+        if (document.visibilityState === 'visible') refreshPermissions();
+      };
       window.addEventListener('focus', handleFocus);
-      return () => window.removeEventListener('focus', handleFocus);
+      document.addEventListener('visibilitychange', handleVis);
+      return () => {
+        window.removeEventListener('focus', handleFocus);
+        document.removeEventListener('visibilitychange', handleVis);
+      };
     }
   }, [isOpen, refreshPermissions]);
 
@@ -92,41 +110,45 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
     }
   };
 
-  const allGranted =
-    permissions.notifications &&
+  const runningChannelOk = permissions.runningChannelEnabled !== false;
+  const notBgRestricted = !permissions.backgroundRestricted;
+  const notifFullyAllowed = permissions.notifications && runningChannelOk;
+  const batteryFullyAllowed = !permissions.batteryOptimized && notBgRestricted;
+  const osPermissionsGranted =
+    notifFullyAllowed &&
     permissions.exactAlarm &&
     permissions.fullScreen &&
-    !permissions.batteryOptimized;
+    batteryFullyAllowed;
 
   const getBrandGuidance = () => {
     if (manufacturer.includes('xiaomi') || manufacturer.includes('redmi') || manufacturer.includes('poco')) {
       return {
         brand: 'Xiaomi / MIUI / HyperOS',
-        hint: 'Go to Settings > Apps > Permissions > Autostart and enable Study.io so alarms fire when phone is asleep.',
+        hint: 'Go to Settings > Apps > Study.io and turn ON "Autostart" + set Battery Saver to "No restrictions" so the timer notification is never killed.',
       };
     }
     if (manufacturer.includes('samsung')) {
       return {
         brand: 'Samsung OneUI',
-        hint: 'In Device Care > Battery > Background usage limits, add Study.io to "Never sleeping apps".',
+        hint: 'Open App Battery Settings -> select "Unrestricted", and in Device Care > Background usage limits add Study.io to "Never sleeping apps".',
       };
     }
     if (manufacturer.includes('oppo') || manufacturer.includes('realme')) {
       return {
         brand: 'Oppo / Realme / ColorOS',
-        hint: 'Enable "Allow background activity" and "Autostart" in App Info > Battery.',
+        hint: 'Enable "Allow background activity" and "Autostart" in App Info -> Battery usage.',
       };
     }
     if (manufacturer.includes('vivo') || manufacturer.includes('iqoo')) {
       return {
-        brand: 'Vivo / Funtouch OS',
-        hint: 'Allow "High background power consumption" in Settings > Battery > Background power consumption.',
+        brand: 'Vivo / Funtouch OS / iQOO',
+        hint: 'Vivo kills background timers after 3–5 min unless you allow "High background power consumption" (or "Unrestricted") AND enable "Autostart".',
       };
     }
     if (manufacturer.includes('oneplus')) {
       return {
         brand: 'OnePlus / OxygenOS',
-        hint: 'Disable "Deep optimization" in Settings > Battery > Battery optimization for Study.io.',
+        hint: 'Open App Info -> Battery usage and enable "Allow background activity" + "Allow auto-launch".',
       };
     }
     if (manufacturer.includes('huawei') || manufacturer.includes('honor')) {
@@ -139,6 +161,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
   };
 
   const brandInfo = getBrandGuidance();
+  const allGranted = osPermissionsGranted && (!brandInfo || oemConfirmed);
 
   if (!isOpen || typeof document === 'undefined') return null;
 
@@ -160,11 +183,11 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
                   <Clock className="w-5 h-5" />
                 </div>
                 <h3 className="text-lg font-bold text-white tracking-wide">
-                  Make sure your alarm rings
+                  Keep Timer &amp; Alarms Active
                 </h3>
               </div>
               <p className="text-xs text-white/60 mt-1.5 leading-relaxed">
-                Study.io rings a hardware clock alarm even when your screen is locked or the app is closed. Enable these 4 Android permissions:
+                Enable these permissions so Study.io&apos;s live timer notification never disappears after closing the app and alarms ring on time:
               </p>
             </div>
             <button
@@ -180,26 +203,36 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-3"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            {/* 1. Notifications */}
+            {/* 1. Notifications & Live Channel */}
             <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.03] border border-white/5">
               <div className="flex items-center gap-3">
                 <Bell className="w-4 h-4 text-white/60 flex-shrink-0" />
                 <div>
-                  <div className="text-xs font-semibold text-white">Notifications</div>
-                  <div className="text-[11px] text-white/50">Required to show ringing alarm alerts</div>
+                  <div className="text-xs font-semibold text-white">Notifications &amp; Live Timer</div>
+                  <div className="text-[11px] text-white/50">
+                    {!permissions.notifications
+                      ? 'Required to show persistent timer & alarms'
+                      : !runningChannelOk
+                        ? 'Your "Running Timer" channel is muted/blocked'
+                        : 'Shows live timer in status bar & lock screen'}
+                  </div>
                 </div>
               </div>
-              {permissions.notifications ? (
+              {notifFullyAllowed ? (
                 <div className="flex items-center gap-1 text-emerald-400 text-xs font-medium px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Allowed</span>
                 </div>
               ) : (
                 <button
-                  onClick={() => TimerNotification.openNotificationSettings()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 active:scale-95 transition-all"
+                  onClick={() =>
+                    permissions.notifications && !runningChannelOk
+                      ? TimerNotification.openRunningChannelSettings().then(refreshPermissions)
+                      : TimerNotification.requestNotificationsPermission().then(refreshPermissions)
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 active:scale-95 transition-all shrink-0"
                 >
-                  Enable
+                  {permissions.notifications && !runningChannelOk ? 'Unmute' : 'Allow'}
                 </button>
               )}
             </div>
@@ -252,45 +285,90 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
               )}
             </div>
 
-            {/* 4. Unrestricted Battery Use */}
+            {/* 4. Unrestricted Battery & Background Use */}
             <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.03] border border-white/5">
               <div className="flex items-center gap-3">
                 <BatteryCharging className="w-4 h-4 text-white/60 flex-shrink-0" />
                 <div>
                   <div className="text-xs font-semibold text-white">Unrestricted Battery</div>
-                  <div className="text-[11px] text-white/50">Prevents Android killing background timer</div>
+                  <div className="text-[11px] text-white/50">
+                    {permissions.backgroundRestricted
+                      ? 'System set Background Usage to Restricted — change to Unrestricted'
+                      : 'Prevents Android killing background timer'}
+                  </div>
                 </div>
               </div>
-              {!permissions.batteryOptimized ? (
+              {batteryFullyAllowed ? (
                 <div className="flex items-center gap-1 text-emerald-400 text-xs font-medium px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Allowed</span>
                 </div>
               ) : (
                 <button
-                  onClick={() => TimerNotification.requestIgnoreBatteryOptimization()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 active:scale-95 transition-all"
+                  onClick={() =>
+                    permissions.backgroundRestricted
+                      ? TimerNotification.openAppBatterySettings()
+                      : TimerNotification.requestIgnoreBatteryOptimization()
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 active:scale-95 transition-all shrink-0"
                 >
-                  Enable
+                  {permissions.backgroundRestricted ? 'Fix Restricted' : 'Enable'}
                 </button>
               )}
             </div>
 
-          {/* Brand-Specific Optimization Guidance */}
+          {/* 5. Brand-Specific Background Power & Autostart Permission */}
           {brandInfo && (
-            <div className="p-3 rounded-2xl bg-blue-500/[0.08] border border-blue-500/20 text-blue-200 text-xs">
-              <div className="font-semibold text-blue-300 flex items-center gap-1.5 mb-1">
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Notice for {brandInfo.brand} devices</span>
+            <div className={`p-3.5 rounded-2xl border text-xs ${oemConfirmed ? 'bg-emerald-500/[0.06] border-emerald-500/25 text-emerald-200' : 'bg-amber-500/[0.08] border-amber-500/30 text-amber-100'}`}>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Required for {brandInfo.brand}</span>
+                </div>
+                {oemConfirmed ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-400 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/25">
+                    <CheckCircle2 className="w-3 h-3" /> Enabled
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-amber-300 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/25">
+                    <AlertTriangle className="w-3 h-3" /> Required
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-blue-200/80 leading-relaxed mb-2">{brandInfo.hint}</p>
-              <button
-                type="button"
-                onClick={() => TimerNotification.openAutostartSettings().catch(() => {})}
-                className="px-3 py-1.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-blue-200 text-[11px] font-semibold transition-all active:scale-95"
-              >
-                Open Background / Autostart Settings
-              </button>
+              <p className="text-[11px] opacity-85 leading-relaxed mb-2.5">{brandInfo.hint}</p>
+              <div className="grid grid-cols-2 gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => TimerNotification.openAutostartSettings().catch(() => {})}
+                  className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[11px] font-semibold transition-all active:scale-95 flex items-center justify-center gap-1"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span>1. Autostart</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => TimerNotification.openAppBatterySettings().catch(() => {})}
+                  className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[11px] font-semibold transition-all active:scale-95 flex items-center justify-center gap-1"
+                >
+                  <BatteryCharging className="w-3 h-3 shrink-0" />
+                  <span>2. App Battery</span>
+                </button>
+              </div>
+              {!oemConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem('studyio_oem_bg_confirmed_v295', '1');
+                    } catch {}
+                    setOemConfirmed(true);
+                    toast.success('Background running confirmed!');
+                  }}
+                  className="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold transition-all active:scale-95"
+                >
+                  I Enabled Background Power &amp; Autostart
+                </button>
+              )}
             </div>
           )}
 
@@ -298,7 +376,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
           <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5 flex items-start gap-2.5 text-[11px] text-white/50">
             <Volume2 className="w-4 h-4 text-white/40 flex-shrink-0 mt-0.5" />
             <span>
-              Tip: The alarm elevates alarm volume automatically, but Do Not Disturb or a completely muted alarm stream can still silence it.
+              Tip: Keep Study.io locked/pinned in Recents or allow High Background Power Consumption so the timer never stops during long sessions.
             </span>
           </div>
 
@@ -318,18 +396,24 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
           </div>
 
           {/* Sticky Bottom Actions */}
-          <div className="shrink-0 p-5 pt-3 border-t border-white/10 bg-[#0F1015] flex items-center justify-end gap-3">
+          <div className="shrink-0 p-5 pt-3 border-t border-white/10 bg-[#0F1015] flex flex-col gap-2">
+            {!allGranted && !loading && (
+              <div className="text-[11px] text-amber-300/90 text-center">
+                Grant all permissions above so the notification does not disappear after closing the app.
+              </div>
+            )}
             <button
               onClick={() => {
                 try {
                   localStorage.setItem('studyio_alarm_setup_checked', '1');
                   localStorage.setItem('studyio_alarm_setup_v292', '1');
+                  localStorage.setItem('studyio_alarm_setup_v295', '1');
                 } catch {}
                 onProceed();
               }}
-              className="w-full py-3 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-black font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all shadow-lg shadow-emerald-500/20"
+              className={`w-full py-3 px-5 rounded-2xl active:scale-98 text-black font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all shadow-lg ${allGranted ? 'bg-emerald-500 hover:bg-emerald-400 shadow-emerald-500/20' : 'bg-amber-400 hover:bg-amber-300 shadow-amber-500/20'}`}
             >
-              <span>{allGranted ? 'Done & Start Countdown' : 'Continue to Countdown'}</span>
+              <span>{allGranted ? 'All Ready — Start Focus' : 'Continue Anyway'}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>

@@ -58,15 +58,16 @@ describe('Mandatory App Update & Version Gate Specification', () => {
       assert.equal(response.status, 200);
 
       const data = await response.json();
-      assert.equal(data.version, '2.9.4');
-      assert.equal(data.minRequiredBuild, 10);
-      assert.equal(data.minRequiredVersion, '2.9.4');
+      assert.equal(data.version, '2.9.5');
+      assert.equal(data.minRequiredBuild, 11);
+      assert.equal(data.minRequiredVersion, '2.9.5');
       assert.equal(data.mandatory, true);
       assert.ok(data.downloadUrl.includes('studyio.apk'));
       assert.ok(data.apkSize.includes('MB'));
       assert.equal(response.headers.get('Cache-Control'), 'no-cache, no-store, must-revalidate');
 
-      // Ensure existing v2.9.3 (build 9) and older users are prompted while v2.9.4 (build 10) passes
+      // Ensure existing v2.9.4 (build 10) and older users are prompted while v2.9.5 (build 11) passes
+      assert.equal(isOlderVersion('2.9.4', '10', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.9.3', '9', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.9.2', '8', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.9.1', '7', data.minRequiredVersion, data.minRequiredBuild), true);
@@ -76,7 +77,7 @@ describe('Mandatory App Update & Version Gate Specification', () => {
       assert.equal(isOlderVersion('2.6', '3', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.5', '2', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('1.0', '1', data.minRequiredVersion, data.minRequiredBuild), true);
-      assert.equal(isOlderVersion('2.9.4', '10', data.minRequiredVersion, data.minRequiredBuild), false);
+      assert.equal(isOlderVersion('2.9.5', '11', data.minRequiredVersion, data.minRequiredBuild), false);
     });
   });
 });

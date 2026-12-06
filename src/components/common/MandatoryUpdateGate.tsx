@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.4');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.5');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.4 eliminates 60-second background wakeup alarms that caused Vivo/Funtouch OS & OEM power managers to kill the live timer notification after 3-5 minutes, and fixes the Alarm Setup modal scroll.'
+    'Study.io v2.9.5 fixes background foreground-service re-anchoring, checks muted notification channels & background restrictions, and explicitly guides Vivo/OEM users through Autostart & High Background Power permissions.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -128,8 +128,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.9.4',
-            cachedMinBuild || '10'
+            cachedMinVersion || '2.9.5',
+            cachedMinBuild || '11'
           );
           if (requiresUpdate) {
             if (await isUltraStrictSessionActive()) {

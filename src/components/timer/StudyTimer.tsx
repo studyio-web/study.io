@@ -901,14 +901,21 @@ export function StudyTimer() {
       }).catch(() => { });
 
       try {
-        if (!localStorage.getItem('studyio_alarm_setup_checked') || !localStorage.getItem('studyio_alarm_setup_v292')) {
-          const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
-          if (!localStorage.getItem('studyio_alarm_setup_checked') || perms?.batteryOptimized || !perms?.notifications) {
-            pendingStartSubjectIdRef.current = activeSub.id;
-            setIsAlarmSetupOpen(true);
-            return;
-          }
-          localStorage.setItem('studyio_alarm_setup_v292', '1');
+        const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
+        const missingOsPerms = Boolean(
+          perms && (
+            !perms.notifications ||
+            perms.runningChannelEnabled === false ||
+            perms.batteryOptimized ||
+            perms.backgroundRestricted ||
+            !perms.exactAlarm ||
+            !perms.fullScreen
+          )
+        );
+        if (!localStorage.getItem('studyio_alarm_setup_v295') || missingOsPerms) {
+          pendingStartSubjectIdRef.current = activeSub.id;
+          setIsAlarmSetupOpen(true);
+          return;
         }
       } catch { }
     }
@@ -940,14 +947,21 @@ export function StudyTimer() {
       }).catch(() => { });
 
       try {
-        if (!localStorage.getItem('studyio_alarm_setup_v292')) {
-          const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
-          if (perms?.batteryOptimized) {
-            pendingStartSubjectIdRef.current = subId;
-            setIsAlarmSetupOpen(true);
-            return;
-          }
-          localStorage.setItem('studyio_alarm_setup_v292', '1');
+        const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
+        const missingOsPerms = Boolean(
+          perms && (
+            !perms.notifications ||
+            perms.runningChannelEnabled === false ||
+            perms.batteryOptimized ||
+            perms.backgroundRestricted ||
+            !perms.exactAlarm ||
+            !perms.fullScreen
+          )
+        );
+        if (!localStorage.getItem('studyio_alarm_setup_v295') || missingOsPerms) {
+          pendingStartSubjectIdRef.current = subId;
+          setIsAlarmSetupOpen(true);
+          return;
         }
       } catch { }
     }
@@ -3176,18 +3190,14 @@ export function StudyTimer() {
         <AlarmSetupModal
           isOpen={isAlarmSetupOpen}
           onClose={() => {
-            try {
-              localStorage.setItem('studyio_alarm_setup_checked', '1');
-              localStorage.setItem('studyio_alarm_setup_v292', '1');
-            } catch {}
             setIsAlarmSetupOpen(false);
-            const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
-            if (subId) startTimer(subId);
+            pendingStartSubjectIdRef.current = null;
           }}
           onProceed={() => {
             try {
               localStorage.setItem('studyio_alarm_setup_checked', '1');
               localStorage.setItem('studyio_alarm_setup_v292', '1');
+              localStorage.setItem('studyio_alarm_setup_v295', '1');
             } catch {}
             setIsAlarmSetupOpen(false);
             const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
