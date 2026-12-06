@@ -473,42 +473,28 @@ class TimerForegroundService : Service() {
                 else -> "Study Timer"
             }
 
-            val isBreakPhase = mode == "pomodoro" && (phase == "break" || phase == "shortBreak" || phase == "longBreak")
-            val pillBgRes = when {
-                isPaused || isUltraStrict -> R.drawable.notif_pill_paused
-                isBreakPhase -> R.drawable.notif_pill_break
-                else -> R.drawable.notif_pill_running
-            }
-            val dotRes = when {
-                isPaused || isUltraStrict -> R.drawable.notif_dot_amber
-                isBreakPhase -> R.drawable.notif_dot_cyan
-                else -> R.drawable.notif_dot_emerald
-            }
-            val accentTextColor = when {
-                isPaused || isUltraStrict -> Color.parseColor("#FBBF24")
-                isBreakPhase -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#34D399")
-            }
-            val badgeAccentColor = when {
-                isPaused || isUltraStrict -> Color.parseColor("#F59E0B")
-                isBreakPhase -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#10B981")
-            }
-
             val builder = NotificationCompat.Builder(context, CHANNEL_ID_RUNNING)
                 .setSmallIcon(R.drawable.ic_stat_studyio)
-                .setColor(badgeAccentColor)
+                .setColor(androidx.core.content.ContextCompat.getColor(context, R.color.colorNotification))
                 .setContentTitle(title)
                 .setOngoing(isRunning || isPaused)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
-                .setShowWhen(false)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setSilent(true)
                 .setLocalOnly(true)
+
+            if (subject.isNotBlank()) {
+                builder.setSubText(subject)
+            }
+
+            val largeIcon = getCachedLargeIcon(context)
+            if (largeIcon != null) {
+                builder.setLargeIcon(largeIcon)
+            }
 
             val contentIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
@@ -541,42 +527,6 @@ class TimerForegroundService : Service() {
             val expandedView = RemoteViews(context.packageName, R.layout.notification_timer_expanded)
             val subjectDisplay = if (subject.isNotBlank()) subject else "General Focus"
 
-            collapsedView.setImageViewResource(R.id.notif_collapsed_dot, dotRes)
-
-            expandedView.setInt(R.id.notif_exp_pill, "setBackgroundResource", pillBgRes)
-            expandedView.setImageViewResource(R.id.notif_exp_dot, dotRes)
-
-            fun bindProgressBar(elapsedSec: Int) {
-                val showProgress = (mode == "countdown" || mode == "pomodoro") && targetSeconds > 0
-                if (!showProgress) {
-                    expandedView.setViewVisibility(R.id.notif_exp_progress_container, View.GONE)
-                    return
-                }
-                expandedView.setViewVisibility(R.id.notif_exp_progress_container, View.VISIBLE)
-                val fraction = (elapsedSec.toFloat() / targetSeconds.toFloat()).coerceIn(0f, 1f)
-                val progressVal = (fraction * 1000f).toInt().coerceIn(0, 1000)
-                val pct = (fraction * 100f).toInt().coerceIn(0, 100)
-                expandedView.setTextViewText(R.id.notif_exp_progress_pct, "$pct%")
-
-                val activeBarId = when {
-                    isPaused || isUltraStrict -> R.id.notif_exp_progress_amber
-                    isBreakPhase -> R.id.notif_exp_progress_cyan
-                    else -> R.id.notif_exp_progress_emerald
-                }
-                for (barId in listOf(
-                    R.id.notif_exp_progress_emerald,
-                    R.id.notif_exp_progress_cyan,
-                    R.id.notif_exp_progress_amber
-                )) {
-                    if (barId == activeBarId) {
-                        expandedView.setViewVisibility(barId, View.VISIBLE)
-                        expandedView.setProgressBar(barId, 1000, progressVal, false)
-                    } else {
-                        expandedView.setViewVisibility(barId, View.GONE)
-                    }
-                }
-            }
-
             fun actionPending(act: String, reqCode: Int): PendingIntent {
                 val i = Intent(context, TimerNotificationReceiver::class.java).apply {
                     this.action = act
@@ -597,17 +547,17 @@ class TimerForegroundService : Service() {
                 collapsedView.setViewVisibility(R.id.notif_timer_chronometer, View.GONE)
                 collapsedView.setViewVisibility(R.id.notif_timer_static, View.VISIBLE)
                 collapsedView.setTextViewText(R.id.notif_timer_static, timeText)
-                collapsedView.setTextViewText(R.id.notif_status_tag, "Paused")
+                collapsedView.setTextViewText(R.id.notif_status_tag, "PAUSED")
+                collapsedView.setTextColor(R.id.notif_status_tag, Color.parseColor("#F59E0B"))
                 collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
 
                 expandedView.setViewVisibility(R.id.notif_exp_timer_chronometer, View.GONE)
                 expandedView.setViewVisibility(R.id.notif_exp_timer_static, View.VISIBLE)
                 expandedView.setTextViewText(R.id.notif_exp_timer_static, timeText)
-                expandedView.setTextViewText(R.id.notif_exp_status_tag, "PAUSED")
-                expandedView.setTextColor(R.id.notif_exp_status_tag, accentTextColor)
+                expandedView.setTextViewText(R.id.notif_exp_status_tag, "SESSION PAUSED")
+                expandedView.setTextColor(R.id.notif_exp_status_tag, Color.parseColor("#F59E0B"))
                 expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
-                expandedView.setTextViewText(R.id.notif_exp_subtext, "Tap Resume to continue")
-                bindProgressBar(baseElapsedSeconds)
+                expandedView.setTextViewText(R.id.notif_exp_subtext, "Tap Resume to continue focusing")
 
                 val isCountdownCompleted = (mode == "countdown" && targetSeconds > 0 && baseElapsedSeconds >= targetSeconds)
                 if (!isCountdownCompleted) {
@@ -621,13 +571,17 @@ class TimerForegroundService : Service() {
                 builder.setUsesChronometer(true)
                 val sessionOriginMs = startedAtMs - (baseElapsedSeconds * 1000L)
                 val deltaMs = if (startedAtMs > 0L) (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L) else 0L
-                val totalElapsedSec = baseElapsedSeconds + (deltaMs / 1000L).toInt().coerceAtLeast(0)
 
                 val statusTagText = when {
-                    isUltraStrict -> "⚡ ULTRA LOCK"
-                    mode == "pomodoro" -> if (isBreakPhase) "SHORT BREAK" else "DEEP FOCUS"
+                    isUltraStrict -> "⚡ ULTRA STRICT"
+                    mode == "pomodoro" -> if (phase == "work") "DEEP FOCUS" else "SHORT BREAK"
                     mode == "countdown" -> "COUNTDOWN"
                     else -> "FOCUSING"
+                }
+                val statusTagColor = when {
+                    isUltraStrict -> Color.parseColor("#10B981")
+                    phase == "break" -> Color.parseColor("#38BDF8")
+                    else -> Color.parseColor("#10B981")
                 }
 
                 if (mode == "stopwatch") {
@@ -651,8 +605,7 @@ class TimerForegroundService : Service() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         expandedView.setChronometerCountDown(R.id.notif_exp_timer_chronometer, false)
                     }
-                    expandedView.setTextViewText(R.id.notif_exp_subtext, "Stopwatch active")
-                    bindProgressBar(0)
+                    expandedView.setTextViewText(R.id.notif_exp_subtext, "Stopwatch Active · Keep studying")
                 } else {
                     builder.setChronometerCountDown(true)
                     val targetFinishMs = sessionOriginMs + (targetSeconds * 1000L)
@@ -688,26 +641,17 @@ class TimerForegroundService : Service() {
                     }
                     expandedView.setTextViewText(
                         R.id.notif_exp_subtext,
-                        if (isBreakPhase) "Break · ${formatSecondsStatic(targetSeconds)} goal"
-                        else if (mode == "pomodoro") "Pomodoro · ${formatSecondsStatic(targetSeconds)} block"
-                        else "Countdown · ${formatSecondsStatic(targetSeconds)} target"
+                        if (mode == "pomodoro") "Pomodoro session · Target: ${formatSecondsStatic(targetSeconds)}"
+                        else "Countdown timer · Target: ${formatSecondsStatic(targetSeconds)}"
                     )
-                    bindProgressBar(totalElapsedSec)
                 }
 
-                collapsedView.setTextViewText(
-                    R.id.notif_status_tag,
-                    when {
-                        isUltraStrict -> "Ultra Strict Lock"
-                        mode == "pomodoro" -> if (isBreakPhase) "Short Break" else "Pomodoro Focus"
-                        mode == "countdown" -> "Countdown · ${formatSecondsStatic(targetSeconds)}"
-                        else -> "Focusing · Stopwatch"
-                    }
-                )
+                collapsedView.setTextViewText(R.id.notif_status_tag, statusTagText)
+                collapsedView.setTextColor(R.id.notif_status_tag, statusTagColor)
                 collapsedView.setTextViewText(R.id.notif_subject_text, subjectDisplay)
 
                 expandedView.setTextViewText(R.id.notif_exp_status_tag, statusTagText)
-                expandedView.setTextColor(R.id.notif_exp_status_tag, accentTextColor)
+                expandedView.setTextColor(R.id.notif_exp_status_tag, statusTagColor)
                 expandedView.setTextViewText(R.id.notif_exp_subject_text, subjectDisplay)
 
                 if (!isUltraStrict) {
@@ -880,11 +824,6 @@ class TimerForegroundService : Service() {
                         if (!isVisible) {
                             Log.w(TAG, "Watchdog: timer notification disappeared while active (running=$isRunning, paused=$isPaused). Re-anchoring!")
                             reanchorNotification()
-                        } else if ((mode == "countdown" || mode == "pomodoro") && isRunning && !isPaused) {
-                            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-                            if (pm?.isInteractive == true) {
-                                updateNotification()
-                            }
                         }
                     } catch (e: Exception) {
                         Log.w(TAG, "Watchdog check failed", e)
@@ -1290,8 +1229,6 @@ class TimerForegroundService : Service() {
                             }
                             if ((isRunning || isPaused) && !hasCompletedCurrentTarget && !isNotificationVisible(this@TimerForegroundService)) {
                                 reanchorNotification()
-                            } else if ((isRunning || isPaused) && !hasCompletedCurrentTarget && (mode == "countdown" || mode == "pomodoro")) {
-                                updateNotification()
                             }
                         }
                     }

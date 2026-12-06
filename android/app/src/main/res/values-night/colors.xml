@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="notifTextPrimary">#F8FAFC</color>
-    <color name="notifTextSecondary">#94A3B8</color>
-    <color name="notifTrackBg">#24FFFFFF</color>
-</resources>
