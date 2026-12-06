@@ -302,7 +302,7 @@ class TimerForegroundService : Service() {
         }
 
         private const val WATCHDOG_REQUEST_CODE = 891
-        const val WATCHDOG_INTERVAL_MS = 60_000L
+        const val WATCHDOG_INTERVAL_MS = 600_000L
 
         @Volatile
         private var cachedLargeIcon: Bitmap? = null
@@ -343,21 +343,10 @@ class TimerForegroundService : Service() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val triggerAt = SystemClock.elapsedRealtime() + delayMs
-                val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    alarmManager.canScheduleExactAlarms()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, triggerAt, pending)
                 } else {
-                    true
-                }
-                if (canExact) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-                    } else {
-                        alarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-                    }
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-                } else {
-                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                    alarmManager.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pending)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to scheduleServiceWatchdog", e)
@@ -838,11 +827,11 @@ class TimerForegroundService : Service() {
                         Log.w(TAG, "Watchdog check failed", e)
                     }
                 }
-                mainHandler.postDelayed(this, 30_000L)
+                mainHandler.postDelayed(this, 120_000L)
             }
         }
         watchdogRunnable = runnable
-        mainHandler.postDelayed(runnable, 30_000L)
+        mainHandler.postDelayed(runnable, 120_000L)
     }
 
     private fun stopNotificationWatchdog() {
@@ -1965,7 +1954,7 @@ class TimerForegroundService : Service() {
             if (!isNotificationVisible(this)) {
                 reanchorNotification()
             }
-            scheduleServiceWatchdog(this, 2_000L)
+            scheduleServiceWatchdog(this, WATCHDOG_INTERVAL_MS)
             TimerWatchdogJobService.scheduleQuickRecovery(this)
         } else {
             cancelServiceWatchdog(this)
