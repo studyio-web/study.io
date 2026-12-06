@@ -902,20 +902,18 @@ export function StudyTimer() {
 
       try {
         const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
-        const missingOsPerms = Boolean(
-          perms && (
-            !perms.notifications ||
-            perms.runningChannelEnabled === false ||
-            perms.batteryOptimized ||
-            perms.backgroundRestricted ||
-            !perms.exactAlarm ||
-            !perms.fullScreen
-          )
-        );
-        if (!localStorage.getItem('studyio_alarm_setup_v295') || missingOsPerms) {
-          pendingStartSubjectIdRef.current = activeSub.id;
-          setIsAlarmSetupOpen(true);
-          return;
+        if (perms) {
+          if (!perms.notifications) {
+            await TimerNotification.requestNotificationsPermission().catch(() => { });
+          } else if (perms.runningChannelEnabled === false) {
+            await TimerNotification.openRunningChannelSettings().catch(() => { });
+          }
+          if (perms.batteryOptimized) {
+            await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+          }
+          if ((timerMode === 'countdown' || timerMode === 'pomodoro') && !perms.exactAlarm) {
+            await TimerNotification.requestExactAlarmPermission().catch(() => { });
+          }
         }
       } catch { }
     }
@@ -948,20 +946,16 @@ export function StudyTimer() {
 
       try {
         const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
-        const missingOsPerms = Boolean(
-          perms && (
-            !perms.notifications ||
-            perms.runningChannelEnabled === false ||
-            perms.batteryOptimized ||
-            perms.backgroundRestricted ||
-            !perms.exactAlarm ||
-            !perms.fullScreen
-          )
-        );
-        if (!localStorage.getItem('studyio_alarm_setup_v295') || missingOsPerms) {
-          pendingStartSubjectIdRef.current = subId;
-          setIsAlarmSetupOpen(true);
-          return;
+        if (perms) {
+          if (!perms.notifications) {
+            await TimerNotification.requestNotificationsPermission().catch(() => { });
+          }
+          if (perms.batteryOptimized) {
+            await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+          }
+          if (!perms.exactAlarm) {
+            await TimerNotification.requestExactAlarmPermission().catch(() => { });
+          }
         }
       } catch { }
     }
