@@ -73,8 +73,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/mobile-restricted', request.url));
   }
 
-  // 4. Protected route SSR gate (skip blocking remote auth lookup on / and /login)
+  // 4. Protected route SSR gate (skip blocking remote auth lookup on /login)
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
+
+  const isRootWithCookie = pathname === '/' && !hasAuthTokens && hasSupabaseCookie;
   const needsServerAuthCheck =
+    isRootWithCookie ||
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/premium') ||
     pathname.startsWith('/recap');
@@ -82,10 +88,6 @@ export async function proxy(request: NextRequest) {
   if (!needsServerAuthCheck) {
     return NextResponse.next();
   }
-
-  const hasSupabaseCookie = request.cookies
-    .getAll()
-    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
 
   if (!hasSupabaseCookie) {
     return NextResponse.redirect(new URL('/login', request.url));
@@ -129,6 +131,17 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (isRootWithCookie) {
+    if (user) {
+      const redirectResp = NextResponse.redirect(new URL('/dashboard', request.url));
+      response.cookies.getAll().forEach((c) => {
+        redirectResp.cookies.set(c);
+      });
+      return redirectResp;
+    }
+    return response;
+  }
 
   if (!user) {
     return NextResponse.redirect(new URL('/login', request.url));

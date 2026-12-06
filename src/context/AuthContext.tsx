@@ -924,7 +924,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Check current active session in Supabase
     const hasCachedAuth = hasValidCachedSession();
 
-    supabase.auth.getSession().then(({ data: { session }, error }) => {
+    supabase.auth.getSession().then(async ({ data: { session }, error }) => {
       if (!isSubscribed) return;
       if (session?.user) {
         setIsAuthenticated(true);
@@ -938,11 +938,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           typeof window !== 'undefined' &&
           (window.location.search.includes('code=') ||
             window.location.hash.includes('access_token='));
-        if ((isOffline || hasOAuthParams) && hasCachedAuth) {
-          console.log('[Auth] Preserving cached auth state while offline or completing OAuth.');
+
+        if ((isOffline || Boolean(error) || hasOAuthParams) && hasCachedAuth) {
+          console.log('[Auth] Preserving cached auth state on startup (offline, transient error, or OAuth callback).');
           setIsAuthenticated(true);
         } else if (hasOAuthParams) {
           console.log('[Auth] OAuth callback parameters detected; deferring session teardown.');
+        } else if (hasCachedAuth) {
+          // Attempt silent token refresh before concluding the session is truly gone
+          try {
+            const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+            if (!isSubscribed) return;
+            if (refreshed?.session?.user) {
+              setIsAuthenticated(true);
+              try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+              setIsLoading(false);
+              void syncSupabaseProfile(supabase, refreshed.session.user);
+              return;
+            }
+            if (refreshErr) {
+              console.log('[Auth] Refresh failed transiently; preserving cached auth state.');
+              setIsAuthenticated(true);
+              setIsLoading(false);
+              return;
+            }
+          } catch {
+            if (!isSubscribed) return;
+            setIsAuthenticated(true);
+            setIsLoading(false);
+            return;
+          }
+          setIsAuthenticated(false);
+          setUser(INITIAL_USER);
+          try {
+            localStorage.removeItem('studypulse_is_authenticated');
+            localStorage.removeItem('studypulse_active_user');
+            clearCachedUserState();
+          } catch {}
         } else {
           setIsAuthenticated(false);
           setUser(INITIAL_USER);

@@ -6,11 +6,40 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v7';
-const STATIC_CACHE_NAME = 'studyio-static-v7';
-const API_CACHE_NAME    = 'studyio-api-v7';
+const SHELL_CACHE_NAME  = 'studyio-shell-v8';
+const STATIC_CACHE_NAME = 'studyio-static-v8';
+const API_CACHE_NAME    = 'studyio-api-v8';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
+
+function toCacheableResponse(res) {
+  if (!res) return res;
+  if (!res.redirected) return res.clone();
+  return new Response(res.clone().body, {
+    status: res.status || 200,
+    statusText: res.statusText || 'OK',
+    headers: new Headers(res.headers),
+  });
+}
+
+function fetchWithTimeout(request, timeoutMs) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(request);
+  }
+  const controller = new AbortController();
+  const tid = setTimeout(function() { controller.abort(); }, timeoutMs || 4500);
+  return fetch(request, { signal: controller.signal }).finally(function() {
+    clearTimeout(tid);
+  });
+}
+
+function buildOfflineFallbackResponse() {
+  var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>study.io — Offline</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#08090C;color:#fff;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box}.card{max-width:360px;width:100%;background:#0F1117;border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:24px;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#94a3b8;font-size:13px;line-height:1.5}button{width:100%;height:46px;border:0;border-radius:12px;background:#fff;color:#000;font-weight:600;font-size:14px;cursor:pointer}</style></head><body><div class="card"><h1>You are offline</h1><p>Open study.io once with an internet connection so offline mode can cache the app.</p><button onclick="location.reload()">Retry</button></div></body></html>';
+  return new Response(html, {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
 
 const NOTIF_TAG = 'studyio-timer-running';
 const ICON      = '/icon-192.png';
@@ -207,6 +236,42 @@ self.addEventListener('message', function(event) {
       self.skipWaiting();
       break;
 
+    case 'CACHE_CURRENT_ASSETS':
+      (async function() {
+        try {
+          var assetUrls = Array.isArray(d.urls) ? d.urls : [];
+          var shellUrls = Array.isArray(d.shellUrls) ? d.shellUrls : ['/'];
+          if (assetUrls.length > 0) {
+            var staticCache = await caches.open(STATIC_CACHE_NAME);
+            await Promise.allSettled(
+              assetUrls.map(function(assetUrl) {
+                return staticCache.match(assetUrl).then(function(hit) {
+                  if (hit) return hit;
+                  return fetch(assetUrl).then(function(res) {
+                    if (res && res.status === 200) {
+                      return staticCache.put(assetUrl, toCacheableResponse(res));
+                    }
+                  });
+                });
+              })
+            );
+          }
+          if (shellUrls.length > 0) {
+            var shellCache = await caches.open(SHELL_CACHE_NAME);
+            await Promise.allSettled(
+              shellUrls.map(function(sUrl) {
+                return fetch(sUrl, { credentials: 'include' }).then(function(res) {
+                  if (res && res.status === 200) {
+                    return shellCache.put(sUrl, toCacheableResponse(res));
+                  }
+                });
+              })
+            );
+          }
+        } catch (e) {}
+      })();
+      break;
+
     case 'TIMER_START':
       state = {
         running:   true,
@@ -357,15 +422,16 @@ self.addEventListener('fetch', function(event) {
   // Ensures Android WebView in airplane mode loading from Vercel URL displays the app shell
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetch(event.request)
+      fetchWithTimeout(event.request, 4500)
         .then(function(networkResponse) {
           if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            const rootClone = networkResponse.clone();
+            const cacheCopy1 = toCacheableResponse(networkResponse);
+            const cacheCopy2 = toCacheableResponse(networkResponse);
             caches.open(SHELL_CACHE_NAME).then(function(cache) {
-              cache.put(event.request, responseClone);
+              cache.put(event.request, cacheCopy1);
               if (url.pathname === '/' || url.pathname === '/dashboard') {
-                cache.put('/', rootClone);
+                cache.put('/', cacheCopy2);
+                cache.put('/dashboard', toCacheableResponse(networkResponse));
               }
             });
           }
@@ -376,9 +442,11 @@ self.addEventListener('fetch', function(event) {
           return caches.open(SHELL_CACHE_NAME).then(function(cache) {
             return cache.match(event.request, { ignoreSearch: true }).then(function(reqMatch) {
               if (reqMatch) return reqMatch;
-              return cache.match('/', { ignoreSearch: true }).then(function(cachedShell) {
-                if (cachedShell) return cachedShell;
-                return cache.match('/dashboard', { ignoreSearch: true });
+              return cache.match('/dashboard', { ignoreSearch: true }).then(function(dashMatch) {
+                if (dashMatch) return dashMatch;
+                return cache.match('/', { ignoreSearch: true }).then(function(rootMatch) {
+                  return rootMatch || buildOfflineFallbackResponse();
+                });
               });
             });
           });

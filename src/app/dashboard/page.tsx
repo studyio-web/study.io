@@ -1,41 +1,56 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import nextDynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { Logo } from '../../components/Logo';
-import Home from '../page';
 import { hasValidCachedSession } from '../../lib/userCache';
 
 export const dynamic = 'force-dynamic';
 
+const DashboardSplash = () => (
+  <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
+    <div className="flex flex-col items-center justify-center animate-pulse">
+      <Logo className="w-20 h-20 drop-shadow-[0_0_28px_rgba(16,185,129,0.35)]" />
+    </div>
+  </div>
+);
+
+const StudyDashboard = nextDynamic(
+  () => import('../../components/dashboard/StudyDashboard').then((mod) => mod.StudyDashboard),
+  { ssr: false, loading: DashboardSplash }
+);
+
 export default function DashboardPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+  const [isMounted, setIsMounted] = useState(false);
 
-  const hasCachedUser = hasValidCachedSession();
+  useEffect(() => {
+    setIsMounted(true);
+    try {
+      (window as any).AndroidFullscreenBridge?.onPageLoaded?.();
+    } catch {}
+  }, []);
+
+  const hasCachedUser = isMounted && hasValidCachedSession();
 
   useEffect(() => {
     // Only redirect once auth loading has settled and confirmed unauthenticated
-    if (!isLoading && !isAuthenticated && !hasCachedUser) {
+    if (isMounted && !isLoading && !isAuthenticated && !hasCachedUser) {
       router.push('/login');
     }
-  }, [isAuthenticated, isLoading, hasCachedUser, router]);
+  }, [isMounted, isAuthenticated, isLoading, hasCachedUser, router]);
 
-  // Prevent premature bounce: show centered app logo while session is being verified/restored ONLY IF NO CACHE
-  if (isLoading && !hasCachedUser) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
-        <div className="flex flex-col items-center justify-center animate-pulse">
-          <Logo className="w-20 h-20 drop-shadow-[0_0_28px_rgba(16,185,129,0.35)]" />
-        </div>
-      </div>
-    );
+  // Show app splash during SSR/hydration or while verifying session without cache
+  if (!isMounted || (isLoading && !hasCachedUser)) {
+    return <DashboardSplash />;
   }
 
   if (!isAuthenticated && !hasCachedUser) {
     return null;
   }
 
-  return <Home />;
+  return <StudyDashboard />;
 }

@@ -281,11 +281,14 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
 
-                    // Already retried from cache; try root shell from cache if a sub-route failed, otherwise keep current UI
+                    // Already retried from cache; try root shell from cache if a sub-route failed, otherwise render sleek offline retry UI
                     view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
                     if (url != null && !url.equals("https://studyio-web.vercel.app") && !url.equals("https://studyio-web.vercel.app/")) {
                         view.loadUrl("https://studyio-web.vercel.app");
+                        return;
                     }
+                    String offlineHtml = "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#08090C;color:#fff;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box}.card{max-width:340px;width:100%;background:#0F1117;border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:24px;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#94a3b8;font-size:13px;line-height:1.5}button{width:100%;height:46px;border:0;border-radius:12px;background:#fff;color:#000;font-weight:600;font-size:14px}</style></head><body><div class='card'><h1>Offline Mode Not Ready</h1><p>Open study.io once while connected to the internet so it can cache your offline workspace.</p><button onclick=\"location.replace('https://studyio-web.vercel.app')\">Retry</button></div></body></html>";
+                    view.loadDataWithBaseURL("https://studyio-web.vercel.app", offlineHtml, "text/html", "UTF-8", null);
                 }
 
                 @Override

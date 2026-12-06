@@ -10,7 +10,8 @@ export type SWMessage =
   | { type: 'TIMER_TICK';   startTime?: number; elapsed: number; subject?: string }
   | { type: 'APP_HIDDEN' }
   | { type: 'APP_VISIBLE' }
-  | { type: 'PING' };
+  | { type: 'PING' }
+  | { type: 'CACHE_CURRENT_ASSETS'; urls: string[]; shellUrls?: string[] };
 
 type SWCallback = (msg: MessageEvent) => void;
 
@@ -32,6 +33,23 @@ export function useServiceWorker(onMessage?: SWCallback) {
       .then((reg) => {
         swReadyRef.current = true;
         console.log('[SW] Registered, scope:', reg.scope);
+        return navigator.serviceWorker.ready;
+      })
+      .then((reg) => {
+        try {
+          const entries = (typeof performance !== 'undefined' && performance.getEntriesByType)
+            ? performance.getEntriesByType('resource')
+            : [];
+          const urls = entries
+            .map((e) => e.name)
+            .filter((u) => u.includes('/_next/static/') || u.includes('fonts.googleapis.com') || u.includes('fonts.gstatic.com'));
+          const sw = navigator.serviceWorker.controller || reg.active;
+          sw?.postMessage({
+            type: 'CACHE_CURRENT_ASSETS',
+            urls,
+            shellUrls: [window.location.pathname || '/', '/', '/dashboard'],
+          });
+        } catch {}
       })
       .catch((err) => {
         console.warn('[SW] Registration failed:', err);
