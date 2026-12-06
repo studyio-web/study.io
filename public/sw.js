@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v8';
-const STATIC_CACHE_NAME = 'studyio-static-v8';
-const API_CACHE_NAME    = 'studyio-api-v8';
+const SHELL_CACHE_NAME  = 'studyio-shell-v9';
+const STATIC_CACHE_NAME = 'studyio-static-v9';
+const API_CACHE_NAME    = 'studyio-api-v9';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -262,7 +262,15 @@ self.addEventListener('message', function(event) {
               shellUrls.map(function(sUrl) {
                 return fetch(sUrl, { credentials: 'include' }).then(function(res) {
                   if (res && res.status === 200) {
-                    return shellCache.put(sUrl, toCacheableResponse(res));
+                    var clean = toCacheableResponse(res);
+                    if (sUrl === '/dashboard') {
+                      var rootCopy = clean.clone();
+                      return Promise.all([
+                        shellCache.put('/dashboard', clean),
+                        shellCache.put('/', rootCopy),
+                      ]);
+                    }
+                    return shellCache.put(sUrl, clean);
                   }
                 });
               })
@@ -425,13 +433,14 @@ self.addEventListener('fetch', function(event) {
       fetchWithTimeout(event.request, 4500)
         .then(function(networkResponse) {
           if (networkResponse && networkResponse.status === 200) {
-            const cacheCopy1 = toCacheableResponse(networkResponse);
-            const cacheCopy2 = toCacheableResponse(networkResponse);
+            var cacheCopy1 = toCacheableResponse(networkResponse);
+            var cacheCopy2 = (url.pathname === '/' || url.pathname === '/dashboard') ? cacheCopy1.clone() : null;
+            var cacheCopy3 = (url.pathname === '/' || url.pathname === '/dashboard') ? cacheCopy1.clone() : null;
             caches.open(SHELL_CACHE_NAME).then(function(cache) {
               cache.put(event.request, cacheCopy1);
-              if (url.pathname === '/' || url.pathname === '/dashboard') {
+              if (cacheCopy2 && cacheCopy3) {
                 cache.put('/', cacheCopy2);
-                cache.put('/dashboard', toCacheableResponse(networkResponse));
+                cache.put('/dashboard', cacheCopy3);
               }
             });
           }

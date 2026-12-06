@@ -87,6 +87,23 @@ public class MainActivity extends BridgeActivity {
             return !isWebLoaded && (System.currentTimeMillis() - appLaunchTime < 900);
         });
 
+        // Configure ServiceWorker caching BEFORE super.onCreate initializes WebView loading
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                ServiceWorkerController swController = ServiceWorkerController.getInstance();
+                if (swController != null) {
+                    ServiceWorkerWebSettings swSettings = swController.getServiceWorkerWebSettings();
+                    if (swSettings != null) {
+                        swSettings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                        swSettings.setAllowContentAccess(true);
+                        swSettings.setAllowFileAccess(true);
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "ServiceWorkerController pre-config skipped", e);
+            }
+        }
+
         registerPlugin(TimerNotificationPlugin.class);
         registerPlugin(StrictModePlugin.class);
         super.onCreate(savedInstanceState);
@@ -196,22 +213,7 @@ public class MainActivity extends BridgeActivity {
             webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
             webSettings.setSupportMultipleWindows(true);
 
-            // Configure ServiceWorker caching for offline resilience (API 24+)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                try {
-                    ServiceWorkerController swController = ServiceWorkerController.getInstance();
-                    if (swController != null) {
-                        ServiceWorkerWebSettings swSettings = swController.getServiceWorkerWebSettings();
-                        if (swSettings != null) {
-                            swSettings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                            swSettings.setAllowContentAccess(true);
-                            swSettings.setAllowFileAccess(true);
-                        }
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "ServiceWorkerController config skipped", e);
-                }
-            }
+            // ServiceWorkerController already configured before super.onCreate
 
             // Automatic reconnection monitor: when device connects back to WiFi/Cellular, restore live app
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
