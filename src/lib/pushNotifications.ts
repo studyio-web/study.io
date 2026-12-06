@@ -13,6 +13,7 @@ import { initNotificationChannels } from './notifications';
 import { getSupabase } from './supabase';
 import { startApkDownload } from './apkDownload';
 import { getDeviceId, cleanDeviceId } from './deviceId';
+import { evaluateRemoteStopForSession, extractSessionIdFromSyncPayload } from './timerSyncGuards';
 
 let isPushInitialized = false;
 let currentActiveUserId: string | null = null;
@@ -154,15 +155,48 @@ export async function initPushNotifications(userId?: string): Promise<void> {
         if (notification.data?.type === 'timer_sync') {
           const pushDeviceId = cleanDeviceId(notification.data?.device_id);
           const localDeviceId = cleanDeviceId(getDeviceId());
+          const pushSessionId = extractSessionIdFromSyncPayload(notification.data);
+          let activeSessionId: string | null = null;
+          let isLocalSession = false;
+          try {
+            activeSessionId = typeof window !== 'undefined' ? localStorage.getItem('studyio_timer_session_id') : null;
+            const isRemote = typeof window !== 'undefined' ? localStorage.getItem('studyio_timer_is_remote') === 'true' : false;
+            isLocalSession = Boolean(!isRemote && activeSessionId);
+          } catch {}
+
+          console.log('[TimerNotif] FCM timer_sync push handled:', {
+            status: notification.data?.status,
+            pushDeviceId,
+            localDeviceId,
+            pushSessionId,
+            activeSessionId,
+            isLocalSession,
+          });
+
           // Ignore pushes originating from this device's own writes
           if (pushDeviceId && localDeviceId && pushDeviceId === localDeviceId) {
-            console.log('[Push] Ignoring timer_sync push notification from this same device:', pushDeviceId);
+            console.log('[TimerNotif] Ignoring timer_sync push from this same device:', pushDeviceId);
             return;
           }
 
           const status = notification.data?.status;
-          if (status === 'stopped') {
-            TimerNotification.stop().catch(() => {});
+          if (status === 'stopped' || status === 'idle') {
+            const decision = evaluateRemoteStopForSession({
+              status,
+              remoteDeviceId: pushDeviceId,
+              localDeviceId,
+              remoteSessionId: pushSessionId,
+              activeSessionId,
+              isLocalSession,
+            });
+            console.log('[TimerNotif] FCM stop decision:', decision);
+            if (!decision.shouldStop) {
+              return;
+            }
+            TimerNotification.stop({
+              sessionId: pushSessionId || undefined,
+              caller: `fcm_timer_sync:${decision.reason}`,
+            }).catch(() => {});
             TimerNotification.stopAlarm().catch(() => {});
             if (typeof window !== 'undefined') {
               window.dispatchEvent(
@@ -312,7 +346,8 @@ export async function clearPushTokenOnLogout(userId?: string): Promise<void> {
 
     // Stop native timer foreground service and clear any lingering notifications
     if (Capacitor.isNativePlatform()) {
-      TimerNotification.stop().catch(() => {});
+      console.log('[TimerNotif] clearPushTokenOnLogout stopping notification');
+      TimerNotification.stop({ caller: 'clearPushTokenOnLogout' }).catch(() => {});
       LocalNotifications.cancel({ notifications: [{ id: 1001 }, { id: 1002 }] }).catch(() => {});
     }
 

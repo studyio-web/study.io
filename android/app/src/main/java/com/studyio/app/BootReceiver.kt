@@ -18,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
             return
         }
+        Log.d("TimerNotif", "BootReceiver.onReceive action=$action")
         Log.i(TAG, "BootReceiver triggered by action: $action")
 
         val now = System.currentTimeMillis()

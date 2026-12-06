@@ -135,6 +135,9 @@ class TimerNotificationPlugin : Plugin() {
             val elapsedSeconds = call.getInt("elapsedSeconds", 0) ?: 0
             val targetSeconds = call.getInt("targetSeconds", 0) ?: 0
             val subject = call.getString("subject", "")
+            val sessionId = call.getString("sessionId", "") ?: ""
+            val caller = call.getString("caller", "js_start") ?: "js_start"
+            Log.d("TimerNotif", "Plugin.start caller=$caller mode=$mode phase=$phase sessionId=$sessionId elapsed=$elapsedSeconds target=$targetSeconds")
 
             val context = context
             val intent = Intent(context, TimerForegroundService::class.java).apply {
@@ -145,6 +148,8 @@ class TimerNotificationPlugin : Plugin() {
                 putExtra(TimerForegroundService.EXTRA_ELAPSED_SECONDS, elapsedSeconds)
                 putExtra(TimerForegroundService.EXTRA_TARGET_SECONDS, targetSeconds)
                 putExtra(TimerForegroundService.EXTRA_SUBJECT, subject)
+                if (sessionId.isNotBlank()) putExtra(TimerForegroundService.EXTRA_SESSION_ID, sessionId)
+                putExtra(TimerForegroundService.EXTRA_CALLER, caller)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -155,7 +160,7 @@ class TimerNotificationPlugin : Plugin() {
 
             call.resolve()
         } catch (e: Exception) {
-            Log.e(TAG, "Error starting TimerForegroundService", e)
+            Log.e("TimerNotif", "Error starting TimerForegroundService", e)
             call.reject("Failed to start timer notification service: ${e.message}", e)
         }
     }
@@ -163,10 +168,12 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun pause(call: PluginCall) {
         try {
+            val caller = call.getString("caller", "js_pause") ?: "js_pause"
+            Log.d("TimerNotif", "Plugin.pause caller=$caller")
             TimerIpcProvider.pauseTimer(context)
             call.resolve()
         } catch (e: Exception) {
-            Log.e(TAG, "Error pausing TimerForegroundService", e)
+            Log.e("TimerNotif", "Error pausing TimerForegroundService", e)
             call.reject("Failed to pause timer: ${e.message}", e)
         }
     }
@@ -174,10 +181,12 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun resume(call: PluginCall) {
         try {
+            val caller = call.getString("caller", "js_resume") ?: "js_resume"
+            Log.d("TimerNotif", "Plugin.resume caller=$caller")
             TimerIpcProvider.resumeTimer(context)
             call.resolve()
         } catch (e: Exception) {
-            Log.e(TAG, "Error resuming TimerForegroundService", e)
+            Log.e("TimerNotif", "Error resuming TimerForegroundService", e)
             call.reject("Failed to resume timer: ${e.message}", e)
         }
     }
@@ -185,10 +194,13 @@ class TimerNotificationPlugin : Plugin() {
     @PluginMethod
     fun stop(call: PluginCall) {
         try {
-            TimerIpcProvider.stopTimer(context)
+            val sessionId = call.getString("sessionId")
+            val caller = call.getString("caller", "js_stop") ?: "js_stop"
+            Log.d("TimerNotif", "Plugin.stop caller=$caller sessionId=$sessionId")
+            TimerIpcProvider.stopTimer(context, sessionId, caller)
             call.resolve()
         } catch (e: Exception) {
-            Log.e(TAG, "Error stopping TimerForegroundService", e)
+            Log.e("TimerNotif", "Error stopping TimerForegroundService", e)
             call.reject("Failed to stop timer: ${e.message}", e)
         }
     }
@@ -202,6 +214,9 @@ class TimerNotificationPlugin : Plugin() {
             val elapsedSeconds = call.getInt("elapsedSeconds")
             val targetSeconds = call.getInt("targetSeconds")
             val subject = call.getString("subject")
+            val sessionId = call.getString("sessionId")
+            val caller = call.getString("caller", "js_update") ?: "js_update"
+            Log.d("TimerNotif", "Plugin.update caller=$caller mode=$mode phase=$phase sessionId=$sessionId")
 
             val context = context
             val intent = Intent(context, TimerForegroundService::class.java).apply {
@@ -212,6 +227,8 @@ class TimerNotificationPlugin : Plugin() {
                 elapsedSeconds?.let { putExtra(TimerForegroundService.EXTRA_ELAPSED_SECONDS, it) }
                 targetSeconds?.let { putExtra(TimerForegroundService.EXTRA_TARGET_SECONDS, it) }
                 subject?.let { putExtra(TimerForegroundService.EXTRA_SUBJECT, it) }
+                sessionId?.let { if (it.isNotBlank()) putExtra(TimerForegroundService.EXTRA_SESSION_ID, it) }
+                putExtra(TimerForegroundService.EXTRA_CALLER, caller)
             }
 
             if (TimerIpcProvider.isServiceRunning(context)) {

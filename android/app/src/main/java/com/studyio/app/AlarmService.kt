@@ -133,6 +133,7 @@ class AlarmService : Service() {
     }
 
     private val autoSilenceRunnable = Runnable {
+        Log.d("TimerNotif", "AlarmService autoSilence triggered after 300s (only stops AlarmService/1002, leaves TimerForegroundService/1001 untouched)")
         Log.d(TAG, "Alarm auto-silence triggered after 5 minutes (300s)")
         handleAutoSilence()
     }
@@ -556,11 +557,13 @@ class AlarmService : Service() {
         }
 
         try {
+            Log.d("TimerNotif", "AlarmService.stopRingingAndRelease calling stopForeground(STOP_FOREGROUND_REMOVE)\n" + Log.getStackTraceString(Throwable("AlarmService.stopForeground")))
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
+        Log.d("TimerNotif", "AlarmService.onDestroy\n" + Log.getStackTraceString(Throwable("AlarmService.onDestroy")))
         Log.d(TAG, "AlarmService onDestroy")
         stopRingingAndRelease()
         if (activeInstance === this) {

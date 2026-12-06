@@ -164,6 +164,14 @@ export function TimerSWBridge() {
     const hidden = typeof document !== 'undefined' && document.hidden;
     const target = getTarget() ?? 0;
 
+    const activeSessionId = (() => {
+      try {
+        return typeof window !== 'undefined' ? localStorage.getItem('studyio_timer_session_id') || undefined : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+
     if (isRunning && !wasRunning) {
       const isResume = wasStudying && wasPaused;
       if (isNative) {
@@ -171,6 +179,7 @@ export function TimerSWBridge() {
         // If the native service was killed when the app was closed from recents, a parameterless resume()
         // fails because the service has no state. Calling start() ensures the foreground service is safely
         // initialized/updated and the live chronometer notification appears immediately with accurate elapsed time.
+        console.log('[TimerNotif] TimerSWBridge calling start()', { mode: timerMode, sessionId: activeSessionId, elapsed: elapsedSeconds });
         TimerNotification.start({
           mode: timerMode as 'stopwatch' | 'countdown' | 'pomodoro',
           phase: pomodoroPhase,
@@ -178,6 +187,8 @@ export function TimerSWBridge() {
           elapsedSeconds: elapsedSeconds ?? 0,
           targetSeconds: target,
           subject: subjectName || '',
+          sessionId: activeSessionId,
+          caller: isResume ? 'TimerSWBridge.resume' : 'TimerSWBridge.start',
         }).catch((err) =>
           console.warn('[Native Timer Bridge] start failed:', err)
         );
@@ -255,7 +266,8 @@ export function TimerSWBridge() {
       const ultraLocked = isUltraStrict && (timerMode === 'countdown' || timerMode === 'pomodoro') && target > 0 && elapsedSeconds < target;
       if (isNative) {
         if (!ultraLocked) {
-          TimerNotification.pause().catch((err) =>
+          console.log('[TimerNotif] TimerSWBridge calling pause()', { sessionId: activeSessionId });
+          TimerNotification.pause({ caller: 'TimerSWBridge.pause' }).catch((err) =>
             console.warn('[Native Timer Bridge] pause failed:', err)
           );
           TimerNotification.cancelAlarm().catch((err) =>
@@ -270,7 +282,8 @@ export function TimerSWBridge() {
       const ultraLocked = isUltraStrict && (timerMode === 'countdown' || timerMode === 'pomodoro') && target > 0 && elapsedSeconds < target;
       if (isNative) {
         if (!ultraLocked) {
-          TimerNotification.stop().catch((err) =>
+          console.log('[TimerNotif] TimerSWBridge calling stop()', { sessionId: activeSessionId });
+          TimerNotification.stop({ sessionId: activeSessionId, caller: 'TimerSWBridge.stopped' }).catch((err) =>
             console.warn('[Native Timer Bridge] stop failed:', err)
           );
           TimerNotification.cancelAlarm().catch((err) =>
@@ -283,11 +296,14 @@ export function TimerSWBridge() {
     } else if (isRunning && wasRunning && wasPhase !== pomodoroPhase) {
       // Pomodoro phase changed while running
       if (isNative) {
+        console.log('[TimerNotif] TimerSWBridge calling update()', { phase: pomodoroPhase, sessionId: activeSessionId });
         TimerNotification.update({
           mode: timerMode as 'stopwatch' | 'countdown' | 'pomodoro',
           phase: pomodoroPhase,
           targetSeconds: target,
           subject: subjectName || '',
+          sessionId: activeSessionId,
+          caller: 'TimerSWBridge.phaseChange',
         }).catch((err) =>
           console.warn('[Native Timer Bridge] update phase failed:', err)
         );

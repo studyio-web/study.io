@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useStudy, showPushNotification } from '../../context/StudyContext';
+import { useStudy, showPushNotification, isPlaceholderSubjectName } from '../../context/StudyContext';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { usePremium } from '../../context/PremiumContext';
@@ -56,6 +56,7 @@ import { splitSessionAtMidnights, deriveSplitSessionId } from '../../lib/session
 import { TimerAlarmModal } from './TimerAlarmModal';
 import { StillStudyingModal } from './StillStudyingModal';
 import { AlarmSetupModal } from './AlarmSetupModal';
+import { BackgroundBatteryHintSheet } from './BackgroundBatteryHintSheet';
 import { ResetConfirmModal } from './ResetConfirmModal';
 import { App } from '@capacitor/app';
 import {
@@ -180,7 +181,7 @@ export function StudyTimer() {
   } = useStudy();
 
   const subjectList = Array.isArray(subjects) ? subjects : [];
-  const activeSubjects = useMemo(() => subjectList.filter(sub => sub && !sub.is_archived), [subjectList]);
+  const activeSubjects = useMemo(() => subjectList.filter(sub => sub && !sub.is_archived && !isPlaceholderSubjectName(sub.name)), [subjectList]);
 
   const [isManageSubjectsOpen, setIsManageSubjectsOpen] = useState(false);
   const isSubjectModalOpen = isManageSubjectsOpen;
@@ -232,6 +233,7 @@ export function StudyTimer() {
   const [isAlarmEnabled, setIsAlarmEnabled] = useState<boolean>(() => loadTimerAlarmEnabled());
   const [isAlarmRinging, setIsAlarmRinging] = useState(false);
   const [isAlarmSetupOpen, setIsAlarmSetupOpen] = useState(false);
+  const [isBgBatteryHintOpen, setIsBgBatteryHintOpen] = useState(false);
   const [alarmModalData, setAlarmModalData] = useState<{
     mode: 'countdown' | 'pomodoro';
     phase?: 'work' | 'break';
@@ -918,6 +920,14 @@ export function StudyTimer() {
       } catch { }
     }
     startTimer(activeSub.id);
+    if (isAndroid) {
+      try {
+        if (!localStorage.getItem('studyio_bg_hint_shown_v1')) {
+          localStorage.setItem('studyio_bg_hint_shown_v1', '1');
+          setIsBgBatteryHintOpen(true);
+        }
+      } catch { }
+    }
   }, [isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
 
   const handleConfirmStrictCountdown = useCallback(async () => {
@@ -1044,8 +1054,12 @@ export function StudyTimer() {
       setIsAlarmRinging(false);
       setAlarmModalData(null);
       if (isNativeAndroid()) {
+        console.log('[TimerNotif] StudyTimer stop & save calling TimerNotification.stop', { sessionId: clientSessionIdRef?.current });
         TimerNotification.cancelAlarm().catch(() => { });
-        TimerNotification.stop().catch(() => { });
+        TimerNotification.stop({
+          sessionId: clientSessionIdRef?.current || undefined,
+          caller: 'StudyTimer.handleStopAndSave_pre',
+        }).catch(() => { });
       }
 
       triggerHaptic('medium');
@@ -1275,7 +1289,11 @@ export function StudyTimer() {
         setIsAlarmRinging(false);
         setAlarmModalData(null);
         if (isNativeAndroid()) {
-          TimerNotification.stop().catch(() => { });
+          console.log('[TimerNotif] StudyTimer resetAfterDuplicateOrSave calling TimerNotification.stop', { sessionId: currentClientSessionId });
+          TimerNotification.stop({
+            sessionId: currentClientSessionId || undefined,
+            caller: 'StudyTimer.resetAfterDuplicateOrSave',
+          }).catch(() => { });
         }
       };
 
@@ -3176,6 +3194,13 @@ export function StudyTimer() {
           allowedAppsCount={allowedApps.length}
           onConfirm={handleConfirmStrictCountdown}
           onCancel={handleCancelStrictCountdown}
+        />
+      )}
+
+      {isAndroid && (
+        <BackgroundBatteryHintSheet
+          isOpen={isBgBatteryHintOpen}
+          onDismiss={() => setIsBgBatteryHintOpen(false)}
         />
       )}
 

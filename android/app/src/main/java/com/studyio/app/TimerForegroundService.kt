@@ -118,6 +118,9 @@ class TimerForegroundService : Service() {
         const val EXTRA_ELAPSED_SECONDS = "elapsedSeconds" // int
         const val EXTRA_TARGET_SECONDS = "targetSeconds" // int
         const val EXTRA_SUBJECT = "subject" // string
+        const val EXTRA_SESSION_ID = "sessionId" // string
+        const val EXTRA_CALLER = "caller" // string
+        private const val NOTIF_LOG_TAG = "TimerNotif"
 
         @Volatile
         var isServiceRunning = false
@@ -252,22 +255,37 @@ class TimerForegroundService : Service() {
             }
         }
 
-        fun stopDirect(context: Context) {
+        fun stopDirect(context: Context, expectedSessionId: String? = null, caller: String = "native") {
             val inst = instance
+            Log.d(NOTIF_LOG_TAG, "stopDirect called by $caller expectedSessionId=$expectedSessionId activeSessionId=${inst?.sessionId} stack=${Log.getStackTraceString(Throwable("stopDirect"))}")
             if (inst != null) {
-                if (inst.isUltraStrict && inst.targetSeconds > 0 && inst.getCurrentElapsedSeconds() < inst.targetSeconds && !inst.hasCompletedCurrentTarget) {
-                    Log.w(TAG, "stopDirect rejected: Ultra Strict Mode active until timer ends")
+                val activeId = inst.sessionId
+                if (!expectedSessionId.isNullOrBlank() && activeId.isNotBlank() && expectedSessionId != activeId) {
+                    Log.d(NOTIF_LOG_TAG, "stopDirect IGNORED: sessionId mismatch (expected=$expectedSessionId, active=$activeId)")
                     return
                 }
-                inst.handleStop()
+                if (inst.isUltraStrict && inst.targetSeconds > 0 && inst.getCurrentElapsedSeconds() < inst.targetSeconds && !inst.hasCompletedCurrentTarget) {
+                    Log.w(NOTIF_LOG_TAG, "stopDirect rejected: Ultra Strict Mode active until timer ends")
+                    return
+                }
+                inst.handleStop("stopDirect:$caller")
             } else {
+                val prefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+                val persistedId = prefs.getString("session_id", "") ?: ""
+                if (!expectedSessionId.isNullOrBlank() && persistedId.isNotBlank() && expectedSessionId != persistedId) {
+                    Log.d(NOTIF_LOG_TAG, "stopDirect(no-instance) IGNORED: sessionId mismatch (expected=$expectedSessionId, persisted=$persistedId)")
+                    return
+                }
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
                     action = ACTION_STOP
+                    expectedSessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
+                    putExtra(EXTRA_CALLER, caller)
                 }
                 try {
+                    Log.d(NOTIF_LOG_TAG, "stopDirect calling context.stopService (caller=$caller)")
                     context.stopService(intent)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to stopService with ACTION_STOP", e)
+                    Log.e(NOTIF_LOG_TAG, "Failed to stopService with ACTION_STOP", e)
                 }
             }
         }
@@ -330,6 +348,7 @@ class TimerForegroundService : Service() {
 
         fun scheduleServiceWatchdog(context: Context, delayMs: Long = WATCHDOG_INTERVAL_MS) {
             try {
+                TimerKeepAliveWorker.enqueue(context)
                 TimerWatchdogJobService.schedule(context)
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
@@ -355,6 +374,8 @@ class TimerForegroundService : Service() {
 
         fun cancelServiceWatchdog(context: Context) {
             try {
+                Log.d(NOTIF_LOG_TAG, "cancelServiceWatchdog called\n" + Log.getStackTraceString(Throwable("cancelServiceWatchdog")))
+                TimerKeepAliveWorker.cancel(context)
                 TimerWatchdogJobService.cancel(context)
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
@@ -451,7 +472,7 @@ class TimerForegroundService : Service() {
                     val runningChannel = NotificationChannel(
                         CHANNEL_ID_RUNNING,
                         "Running Timer",
-                        NotificationManager.IMPORTANCE_DEFAULT
+                        NotificationManager.IMPORTANCE_LOW
                     ).apply {
                         description = "Shows live ongoing focus timer in the notification shade"
                         setShowBadge(false)
@@ -775,6 +796,7 @@ class TimerForegroundService : Service() {
         }
     }
 
+    private var sessionId: String = ""
     private var mode: String = "stopwatch"
     private var phase: String = "work"
     private var isRunning: Boolean = false
@@ -853,13 +875,26 @@ class TimerForegroundService : Service() {
             hasCompletedCurrentTarget = false
             isRunning = wasRunning || wasPaused
             isPaused = wasPaused
+            sessionId = prefs.getString("session_id", "") ?: ""
             mode = prefs.getString("mode", "stopwatch") ?: "stopwatch"
             phase = prefs.getString("phase", "work") ?: "work"
             startedAtMs = prefs.getLong("start_time", System.currentTimeMillis())
-            startedElapsedRealtime = 0L // Fall back cleanly to wall-clock delta across service restart
+            val savedBootCount = prefs.getInt("boot_count", -1)
+            val currentBootCount = try {
+                android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+            } catch (_: Exception) {
+                -1
+            }
+            val savedElapsedAnchor = prefs.getLong("elapsed_realtime_anchor", 0L)
+            startedElapsedRealtime = if (savedBootCount != -1 && savedBootCount == currentBootCount && savedElapsedAnchor > 0L && savedElapsedAnchor <= SystemClock.elapsedRealtime()) {
+                savedElapsedAnchor
+            } else {
+                0L
+            }
             baseElapsedSeconds = prefs.getInt("elapsed_seconds", 0)
             targetSeconds = prefs.getInt("target_seconds", 0)
             subject = prefs.getString("subject", "") ?: ""
+            Log.d(NOTIF_LOG_TAG, "restoreFromPersistedPrefs: sessionId=$sessionId mode=$mode running=$isRunning paused=$isPaused startedAtMs=$startedAtMs realtimeAnchor=$startedElapsedRealtime baseElapsed=$baseElapsedSeconds")
 
             if ((mode == "countdown" || mode == "pomodoro") && targetSeconds > 0 && !isPaused && getCurrentElapsedSeconds() >= targetSeconds) {
                 Log.i(TAG, "restoreFromPersistedPrefs: target reached while service was stopped. Triggering completion.")
@@ -1172,6 +1207,7 @@ class TimerForegroundService : Service() {
                 0L
             }
             prefs.edit().apply {
+                putString("session_id", sessionId)
                 putBoolean("is_running", isRunning)
                 putBoolean("is_paused", isPaused)
                 putBoolean("is_completed", hasCompletedCurrentTarget)
@@ -1180,6 +1216,10 @@ class TimerForegroundService : Service() {
                 putString("mode", mode)
                 putString("phase", phase)
                 putLong("start_time", startedAtMs)
+                putLong("elapsed_realtime_anchor", startedElapsedRealtime)
+                try {
+                    putInt("boot_count", android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1))
+                } catch (_: Exception) {}
                 putInt("elapsed_seconds", baseElapsedSeconds)
                 putInt("target_seconds", targetSeconds)
                 putString("subject", subject)
@@ -1203,6 +1243,7 @@ class TimerForegroundService : Service() {
         super.onCreate()
         instance = this
         isServiceRunning = true
+        Log.d(NOTIF_LOG_TAG, "TimerForegroundService.onCreate (pid=${android.os.Process.myPid()})")
         ensureNotificationChannels()
 
         try {
@@ -1251,17 +1292,19 @@ class TimerForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.d(
+            NOTIF_LOG_TAG,
+            "onStartCommand action=${intent?.action} flags=$flags startId=$startId caller=${intent?.getStringExtra(EXTRA_CALLER)} intentSessionId=${intent?.getStringExtra(EXTRA_SESSION_ID)} activeSessionId=$sessionId"
+        )
         if (intent == null) {
-            Log.d(TAG, "onStartCommand with null intent (system restart). Checking persisted state...")
+            Log.d(NOTIF_LOG_TAG, "onStartCommand with null intent (system restart). Checking persisted state...")
             return restoreFromPersistedPrefs()
         }
 
         val action = intent.action ?: ACTION_START
-        Log.d(TAG, "onStartCommand action: $action")
-
         when (action) {
             ACTION_RECOVER_NOTIFICATION -> {
-                Log.d(TAG, "onStartCommand: ACTION_RECOVER_NOTIFICATION restoring persisted active timer")
+                Log.d(NOTIF_LOG_TAG, "onStartCommand: ACTION_RECOVER_NOTIFICATION restoring persisted active timer")
                 return restoreFromPersistedPrefs()
             }
 
@@ -1312,10 +1355,18 @@ class TimerForegroundService : Service() {
             }
 
             ACTION_PAUSE -> {
+                if (!isForegroundAttached) {
+                    val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+                    if (!isRunning && (prefs.getBoolean("is_running", false) || prefs.getBoolean("is_paused", false))) {
+                        restoreFromPersistedPrefs()
+                    } else {
+                        startInForeground(buildTimerNotification())
+                    }
+                }
                 if (!isUltraStrict) {
                     handlePause()
                 } else {
-                    Log.w(TAG, "Pause rejected: Ultra Strict Mode active")
+                    Log.w(NOTIF_LOG_TAG, "Pause rejected: Ultra Strict Mode active")
                 }
             }
 
@@ -1324,16 +1375,31 @@ class TimerForegroundService : Service() {
             }
 
             ACTION_STOP -> {
+                val expectedSessionId = intent.getStringExtra(EXTRA_SESSION_ID)
+                val caller = intent.getStringExtra(EXTRA_CALLER) ?: "intent"
+                if (!expectedSessionId.isNullOrBlank() && sessionId.isNotBlank() && expectedSessionId != sessionId) {
+                    Log.d(NOTIF_LOG_TAG, "ACTION_STOP IGNORED from $caller: sessionId mismatch (expected=$expectedSessionId, active=$sessionId)")
+                    if (!isForegroundAttached && (isRunning || isPaused)) {
+                        startInForeground(buildTimerNotification())
+                    }
+                    return START_STICKY
+                }
                 if (!isUltraStrict) {
-                    handleStop()
+                    handleStop("ACTION_STOP:$caller")
                     return START_NOT_STICKY
                 } else {
-                    Log.w(TAG, "Stop rejected: Ultra Strict Mode active until timer ends")
+                    if (!isForegroundAttached && (isRunning || isPaused)) {
+                        startInForeground(buildTimerNotification())
+                    }
+                    Log.w(NOTIF_LOG_TAG, "Stop rejected: Ultra Strict Mode active until timer ends")
                 }
             }
 
             ACTION_ALARM_TARGET_REACHED -> {
-                Log.d(TAG, "onStartCommand: ACTION_ALARM_TARGET_REACHED received from exact wake alarm")
+                if (!isForegroundAttached) {
+                    startInForeground(buildTimerNotification())
+                }
+                Log.d(NOTIF_LOG_TAG, "onStartCommand: ACTION_ALARM_TARGET_REACHED received from exact wake alarm")
                 onTimerTargetReached()
             }
         }
@@ -1364,6 +1430,12 @@ class TimerForegroundService : Service() {
         }
         if (intent.hasExtra(EXTRA_SUBJECT)) {
             subject = intent.getStringExtra(EXTRA_SUBJECT) ?: ""
+        }
+        if (intent.hasExtra(EXTRA_SESSION_ID)) {
+            val sid = intent.getStringExtra(EXTRA_SESSION_ID)
+            if (!sid.isNullOrBlank()) {
+                sessionId = sid
+            }
         }
     }
 
@@ -1436,8 +1508,8 @@ class TimerForegroundService : Service() {
         Log.d(TAG, "Timer resumed at base elapsed: $baseElapsedSeconds seconds")
     }
 
-    private fun handleStop() {
-        Log.d(TAG, "Stopping TimerForegroundService")
+    private fun handleStop(reason: String = "handleStop") {
+        Log.d(NOTIF_LOG_TAG, "handleStop called (reason=$reason, sessionId=$sessionId)\n" + Log.getStackTraceString(Throwable("handleStop:$reason")))
         hasCompletedCurrentTarget = false
         stopNotificationWatchdog()
         cancelScheduledFinishCheck()
@@ -1445,10 +1517,12 @@ class TimerForegroundService : Service() {
         releaseWakeLock()
         stopStrictMonitoring()
         clearPersistedState()
+        sessionId = ""
         isRunning = false
         isPaused = false
         isServiceRunning = false
         isForegroundAttached = false
+        Log.d(NOTIF_LOG_TAG, "stopForeground(STOP_FOREGROUND_REMOVE) & cancel($NOTIFICATION_ID_RUNNING) & stopSelf() reason=$reason")
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         val notificationManager = NotificationManagerCompat.from(this)
         notificationManager.cancel(NOTIFICATION_ID_RUNNING)
@@ -1457,6 +1531,12 @@ class TimerForegroundService : Service() {
 
     private fun startInForeground(notification: Notification): Boolean {
         val wasAttached = isForegroundAttached
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        Log.d(NOTIF_LOG_TAG, "startForeground called (type=$fgsType, sessionId=$sessionId, wasAttached=$wasAttached)")
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(
@@ -1471,7 +1551,7 @@ class TimerForegroundService : Service() {
             isForegroundAttached = true
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to startForeground (wasAttached=$wasAttached): ", e)
+            Log.e(NOTIF_LOG_TAG, "Failed to startForeground (wasAttached=$wasAttached)\n" + Log.getStackTraceString(e))
             isForegroundAttached = false
             try {
                 NotificationManagerCompat.from(this).notify(NOTIFICATION_ID_RUNNING, notification)
@@ -1479,10 +1559,25 @@ class TimerForegroundService : Service() {
             }
             enforceStrictModeFromPrefs(applicationContext)
             if (!wasAttached) {
+                Log.d(NOTIF_LOG_TAG, "stopSelf() called after startForeground failure to prevent FGS timeout crash\n" + Log.getStackTraceString(Throwable("startInForeground_catch")))
                 stopSelf()
             }
             false
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(NOTIF_LOG_TAG, "onTimeout triggered by Android 15 (startId=$startId, fgsType=$fgsType, sessionId=$sessionId)")
+        isForegroundAttached = false
+        savePersistedState()
+        if ((isRunning || isPaused) && !hasCompletedCurrentTarget) {
+            try {
+                postStandaloneTimerNotificationFromPrefs(applicationContext)
+            } catch (_: Exception) {}
+            scheduleServiceWatchdog(applicationContext)
+            TimerWatchdogJobService.scheduleQuickRecovery(applicationContext)
+        }
+        stopSelf()
     }
 
     fun reanchorNotification() {
@@ -1926,11 +2021,11 @@ class TimerForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = getSystemService(NotificationManager::class.java) ?: return
 
-            // Channel 1: timer_running_live (DEFAULT importance with sound/vibration disabled so status bar icon stays visible without interrupting)
+            // Channel 1: timer_running_live (IMPORTANCE_LOW so ongoing foreground timer stays persistent without noisy alerts or OEM interruption flags)
             val runningChannel = NotificationChannel(
                 CHANNEL_ID_RUNNING,
                 "Running Timer",
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Shows live ongoing focus timer in the notification shade"
                 setShowBadge(false)
@@ -1957,7 +2052,7 @@ class TimerForegroundService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        Log.d(TAG, "onTaskRemoved: app closed from recent menu.")
+        Log.d(NOTIF_LOG_TAG, "onTaskRemoved: app closed from recent menu. sessionId=$sessionId running=$isRunning paused=$isPaused")
         TimerIpcProvider.markUiBackgroundLocal()
         val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
         val wasPersistedRunning = prefs.getBoolean("is_running", false)
@@ -1965,7 +2060,7 @@ class TimerForegroundService : Service() {
         // If a timer is currently active (running or paused), DO NOT stop the service or remove the notification!
         // The timer must continue running seamlessly in the background and the notification must remain visible.
         if (isRunning || isPaused || wasPersistedRunning) {
-            Log.i(TAG, "Timer is actively running or paused: keeping TimerForegroundService and live notification running in background")
+            Log.d(NOTIF_LOG_TAG, "onTaskRemoved: keeping TimerForegroundService alive in background")
             savePersistedState()
             if (!isPaused) {
                 acquireWakeLock()
@@ -1981,11 +2076,12 @@ class TimerForegroundService : Service() {
             TimerWatchdogJobService.scheduleQuickRecovery(this)
         } else {
             cancelServiceWatchdog(this)
-            handleStop()
+            handleStop("onTaskRemoved_idle")
         }
     }
 
     override fun onDestroy() {
+        Log.d(NOTIF_LOG_TAG, "TimerForegroundService.onDestroy called (sessionId=$sessionId)\n" + Log.getStackTraceString(Throwable("TimerForegroundService.onDestroy")))
         super.onDestroy()
         try {
             screenStateReceiver?.let { unregisterReceiver(it) }

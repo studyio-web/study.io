@@ -103,8 +103,9 @@ export function TimerAlarmModal({
     triggerHaptic('heavy');
     // If native Android, instruct native plugin to stop native AlarmService
     if (isNativeAndroid()) {
+      console.log('[TimerNotif] TimerAlarmModal.handleStopAlarm calling TimerNotification.stop');
       TimerNotification.stopAlarm().catch(() => {});
-      TimerNotification.stop().catch(() => {});
+      TimerNotification.stop({ caller: 'TimerAlarmModal.handleStopAlarm' }).catch(() => {});
     }
     onDismiss();
   }, [onDismiss]);

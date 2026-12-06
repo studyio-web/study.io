@@ -23,7 +23,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        Log.d(TAG, "onReceive action: $action")
+        Log.d(TAG, "onReceive action=$action\n" + Log.getStackTraceString(Throwable("TimerNotifReceiver:$action")))
 
         when (action) {
             ACTION_STILL_STUDYING_ALERT -> {
@@ -64,7 +64,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
 
             ACTION_TIMER_STOP -> {
                 // Remove notification and stop service immediately
-                TimerForegroundService.stopDirect(context)
+                TimerForegroundService.stopDirect(context, caller = "NotificationActionStop")
                 // Deliver action to Capacitor web layer to save session
                 val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "stop")
                 if (!delivered) {
@@ -75,7 +75,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
 
             ACTION_NOTIFICATION_DELETED, ACTION_RECOVER_SERVICE -> {
                 Log.d(TAG, "Notification recovery triggered ($action). Ensuring ongoing notification is active...")
-                TimerForegroundService.recoverNotification(context)
+                TimerForegroundService.recoverNotification(context, allowFgsStart = true)
             }
         }
     }

@@ -67,6 +67,10 @@ import {
   resolveLocalUltraStrictPreference,
   resolveUltraStrictForSessionStart,
 } from '../lib/timerUltraLock';
+import {
+  evaluateRemoteStopForSession,
+  extractSessionIdFromSyncPayload,
+} from '../lib/timerSyncGuards';
 
 export const showPushNotification = async (title: string, options?: NotificationOptions) => {
   return notify('custom', {
@@ -432,18 +436,23 @@ export function persistSessionsToLocalStorage(sessions: StudySession[], uid?: st
   } catch { }
 }
 
+export function isPlaceholderSubjectName(name?: string | null): boolean {
+  const n = (name || '').trim().toLowerCase();
+  return n === 'subject' || n === 'unassigned';
+}
+
 export function deduplicateSubjects(list: Subject[]): Subject[] {
   if (!Array.isArray(list)) return [];
   const seenActiveNames = new Set<string>();
   const seenIds = new Set<string>();
   const result: Subject[] = [];
 
-  // 1. Non-archived subjects first (deduplicated by normalized name)
+  // 1. Non-archived subjects first (deduplicated by normalized name; exclude stray placeholders like "Subject")
   for (const item of list) {
     if (!item) continue;
     if (item.is_archived) continue;
     const normalized = (item.name || '').trim().toLowerCase();
-    if (!normalized || seenActiveNames.has(normalized) || (item.id && seenIds.has(item.id))) continue;
+    if (!normalized || isPlaceholderSubjectName(normalized) || seenActiveNames.has(normalized) || (item.id && seenIds.has(item.id))) continue;
     seenActiveNames.add(normalized);
     if (item.id) seenIds.add(item.id);
     result.push(item);
@@ -2569,6 +2578,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               ? (pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration)
               : 0;
           const activeSub = activeSubjectRef.current;
+          console.log('[TimerNotif] StudyContext handleForegroundResume calling TimerNotification.start', {
+            mode: timerMode,
+            elapsedSeconds: actual,
+            sessionId: clientSessionIdRef.current,
+          });
           TimerNotification.start({
             mode: timerMode,
             phase: pomodoroPhase,
@@ -2576,6 +2590,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             elapsedSeconds: actual,
             targetSeconds: fallbackTarget,
             subject: activeSub?.name || '',
+            sessionId: clientSessionIdRef.current || undefined,
+            caller: 'StudyContext.handleForegroundResume',
           }).catch(() => { });
         }
 
@@ -2677,6 +2693,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     if (remoteSession.status === 'stopped' || remoteSession.status === 'idle') {
+      const remoteSessId = extractSessionIdFromSyncPayload(remoteSession);
+      const stopDecision = evaluateRemoteStopForSession({
+        status: remoteSession.status,
+        remoteDeviceId: serverDeviceId,
+        localDeviceId: myDeviceId,
+        remoteSessionId: remoteSessId,
+        activeSessionId: clientSessionIdRef.current,
+        action: remoteSession?.action,
+        isLocalSession: isStudyingRef.current && !isRemoteSessionRef.current,
+      });
+      if (!stopDecision.shouldStop) {
+        console.log('[TimerNotif] handleRemoteSync ignoring stopped/idle event:', stopDecision, {
+          remoteSessId,
+          activeSessionId: clientSessionIdRef.current,
+          serverDeviceId,
+          myDeviceId,
+        });
+        return;
+      }
+
       // Row is explicitly marked stopped or idle
       // 1. If currently in local recovery grace period (app just reopened/retaken), ignore stale server stops
       if (Date.now() < recoveryGraceUntilRef.current) {
@@ -3250,7 +3286,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         (payload: any) => {
           if (handleRemoteSyncRef.current) {
             if (payload.eventType === 'DELETE') {
-              handleRemoteSyncRef.current({ status: 'stopped', device_id: 'remote' });
+              const deletedSessId = extractSessionIdFromSyncPayload(payload.old);
+              handleRemoteSyncRef.current({
+                status: 'stopped',
+                device_id: payload.old?.device_id || 'remote',
+                session_id: deletedSessId,
+                client_session_id: deletedSessId,
+              });
             } else if (payload.new) {
               handleRemoteSyncRef.current(payload.new);
             }
@@ -3314,9 +3356,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         console.log('[Sync] Ignoring push stopped event from this same device:', eventDeviceId);
         return;
       }
-      console.log('[Sync] Received studyio_remote_timer_stopped event');
+      const pushSessId = extractSessionIdFromSyncPayload(e?.detail);
+      console.log('[TimerNotif] Received studyio_remote_timer_stopped event', { eventDeviceId, pushSessId });
       if (handleRemoteSyncRef.current) {
-        handleRemoteSyncRef.current({ status: 'stopped', device_id: 'remote' });
+        handleRemoteSyncRef.current({
+          status: 'stopped',
+          device_id: e?.detail?.device_id || 'remote',
+          session_id: pushSessId,
+          client_session_id: pushSessId,
+        });
       }
     };
 
@@ -3455,13 +3503,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         } catch { }
 
         if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
+          // Silently archive any stray placeholder subjects literally named "Subject"
+          dbSubjects
+            .filter(s => s && !s.is_archived && isPlaceholderSubjectName(s.name))
+            .forEach(s => {
+              supabase.from('subjects').update({ is_archived: true }).eq('id', s.id).eq('user_id', uid).then(() => {}, () => {});
+            });
+
           const mappedSubjects: Subject[] = dbSubjects.map(s => ({
             id: s.id,
             name: s.name || '',
             color: s.color || '#10B981',
             userId: s.user_id,
             createdAt: s.created_at,
-            is_archived: Boolean(s.is_archived),
+            is_archived: Boolean(s.is_archived) || isPlaceholderSubjectName(s.name),
             daily_goal_minutes: s.daily_goal_minutes ?? s.target_minutes ?? 60,
             targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
           }));
@@ -3471,7 +3526,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           latestSubjects = merged;
 
           // Fix: Sync any local cached subjects that are missing in Supabase
-          const missingSubjects = localCached.filter(l => !mappedSubjects.some(m => m.id === l.id || m.name === l.name));
+          const missingSubjects = localCached.filter(l => l.name && !isPlaceholderSubjectName(l.name) && !mappedSubjects.some(m => m.id === l.id || m.name === l.name));
           if (missingSubjects.length > 0) {
             missingSubjects.forEach(async (cachedSub) => {
               try {
@@ -3529,7 +3584,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         // Restore synced subject selection from user metadata if available
         if (user?.user_metadata?.current_subject_id) {
           const syncedSubId = String(user.user_metadata.current_subject_id);
-          const found = latestSubjects.find(s => s.id === syncedSubId && !s.is_archived);
+          const found = latestSubjects.find(s => s.id === syncedSubId && !s.is_archived && !isPlaceholderSubjectName(s.name));
           if (found) {
             setSelectedSubjectIdState(syncedSubId);
             activeSubjectRef.current = found;
@@ -3694,7 +3749,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (!selectedSubjectId) return null;
     const subjectList = Array.isArray(subjects) ? subjects : [];
     const found = subjectList.find(s => s && s.id === selectedSubjectId);
-    if (!found || found.is_archived) return null;
+    if (!found || found.is_archived || isPlaceholderSubjectName(found.name)) return null;
     return found;
   }, [selectedSubjectId, subjects]);
 

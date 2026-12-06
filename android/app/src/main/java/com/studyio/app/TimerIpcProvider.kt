@@ -182,12 +182,16 @@ class TimerIpcProvider : ContentProvider() {
             }
         }
 
-        fun stopTimer(context: Context) {
+        fun stopTimer(context: Context, expectedSessionId: String? = null, caller: String = "ipc") {
             try {
-                context.contentResolver.call(CONTENT_URI, METHOD_STOP_TIMER, null, null)
+                val extras = Bundle().apply {
+                    expectedSessionId?.let { putString("sessionId", it) }
+                    putString("caller", caller)
+                }
+                context.contentResolver.call(CONTENT_URI, METHOD_STOP_TIMER, null, extras)
             } catch (e: Exception) {
                 Log.w(TAG, "stopTimer IPC failed, fallback direct", e)
-                TimerForegroundService.stopDirect(context)
+                TimerForegroundService.stopDirect(context, expectedSessionId, caller)
             }
         }
 
@@ -399,7 +403,9 @@ class TimerIpcProvider : ContentProvider() {
             }
 
             METHOD_STOP_TIMER -> {
-                TimerForegroundService.stopDirect(ctx)
+                val expectedSessionId = extras?.getString("sessionId")
+                val caller = extras?.getString("caller") ?: "ipc"
+                TimerForegroundService.stopDirect(ctx, expectedSessionId, caller)
                 Bundle().apply { putBoolean("ok", true) }
             }
 

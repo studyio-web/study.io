@@ -10,6 +10,8 @@ export interface TimerStartOptions {
   elapsedSeconds?: number;
   targetSeconds?: number;
   subject?: string;
+  sessionId?: string;
+  caller?: string;
 }
 
 export interface TimerUpdateOptions {
@@ -19,6 +21,17 @@ export interface TimerUpdateOptions {
   elapsedSeconds?: number;
   targetSeconds?: number;
   subject?: string;
+  sessionId?: string;
+  caller?: string;
+}
+
+export interface TimerStopOptions {
+  sessionId?: string;
+  caller?: string;
+}
+
+export interface TimerControlOptions {
+  caller?: string;
 }
 
 export interface ScheduleAlarmOptions {
@@ -72,9 +85,9 @@ export interface DeviceManufacturerResult {
 
 export interface TimerNotificationPlugin {
   start(options: TimerStartOptions): Promise<void>;
-  pause(): Promise<void>;
-  resume(): Promise<void>;
-  stop(): Promise<void>;
+  pause(options?: TimerControlOptions): Promise<void>;
+  resume(options?: TimerControlOptions): Promise<void>;
+  stop(options?: TimerStopOptions): Promise<void>;
   update(options: TimerUpdateOptions): Promise<void>;
   isServiceRunning(): Promise<{ isRunning: boolean }>;
   getServiceTimerState(): Promise<ServiceTimerState>;
