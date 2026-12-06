@@ -275,8 +275,10 @@ class TimerForegroundService : Service() {
                 inst.isUltraStrict = isUltra
                 inst.isUninstallProtection = uninstallProtection
                 inst.strictAllowedPackages = allowedPackages
+                inst.savePersistedState()
                 if (enabled && (inst.isRunning || inst.isPaused)) {
                     inst.startStrictMonitoring()
+                    scheduleServiceWatchdog(context)
                 } else if (!enabled) {
                     inst.stopStrictMonitoring()
                 }
@@ -284,11 +286,73 @@ class TimerForegroundService : Service() {
             }
         }
 
+        private const val WATCHDOG_REQUEST_CODE = 891
+        const val WATCHDOG_INTERVAL_MS = 25_000L
+
+        fun scheduleServiceWatchdog(context: Context, delayMs: Long = WATCHDOG_INTERVAL_MS) {
+            try {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
+                    action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
+                }
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    WATCHDOG_REQUEST_CODE,
+                    recoverIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val triggerAt = SystemClock.elapsedRealtime() + delayMs
+                val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    alarmManager.canScheduleExactAlarms()
+                } else {
+                    true
+                }
+                if (canExact) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                    } else {
+                        alarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                } else {
+                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to scheduleServiceWatchdog", e)
+            }
+        }
+
+        fun cancelServiceWatchdog(context: Context) {
+            try {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val recoverIntent = Intent(context, TimerNotificationReceiver::class.java).apply {
+                    action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
+                }
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    WATCHDOG_REQUEST_CODE,
+                    recoverIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pending != null) {
+                    alarmManager.cancel(pending)
+                    pending.cancel()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to cancelServiceWatchdog", e)
+            }
+        }
+
         fun recoverNotification(context: Context) {
             val inst = instance
             if (inst != null && (inst.isRunning || inst.isPaused) && !inst.hasCompletedCurrentTarget) {
-                Log.d(TAG, "Re-anchoring dismissed notification for active timer (running=${inst.isRunning}, paused=${inst.isPaused})...")
+                Log.d(TAG, "Re-anchoring notification & strict monitor for active timer (running=${inst.isRunning}, paused=${inst.isPaused})...")
                 inst.reanchorNotification()
+                if (inst.isStrictActive) {
+                    inst.startStrictMonitoring()
+                }
+                scheduleServiceWatchdog(context)
                 return
             }
 
@@ -306,9 +370,12 @@ class TimerForegroundService : Service() {
                     } else {
                         context.startService(intent)
                     }
+                    scheduleServiceWatchdog(context)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to startForegroundService in recoverNotification", e)
                 }
+            } else {
+                cancelServiceWatchdog(context)
             }
         }
     }
@@ -397,9 +464,16 @@ class TimerForegroundService : Service() {
             targetSeconds = prefs.getInt("target_seconds", 0)
             subject = prefs.getString("subject", "") ?: ""
 
+            if ((mode == "countdown" || mode == "pomodoro") && targetSeconds > 0 && !isPaused && getCurrentElapsedSeconds() >= targetSeconds) {
+                Log.i(TAG, "restoreFromPersistedPrefs: target reached while service was stopped. Triggering completion.")
+                onTimerTargetReached()
+                return START_NOT_STICKY
+            }
+
             val notification = buildTimerNotification()
             startInForeground(notification)
             startNotificationWatchdog()
+            scheduleServiceWatchdog(this)
             if (!isPaused) {
                 acquireWakeLock()
                 scheduleFinishCheckIfNeeded()
@@ -436,6 +510,8 @@ class TimerForegroundService : Service() {
     private val strictHandler = Handler(Looper.getMainLooper())
     private var isStrictMonitoringRunning = false
     private var lastBlockedLaunchTime = 0L
+    @Volatile
+    private var lastObservedForegroundPkg: String? = null
 
     private val strictRunnable = object : Runnable {
         override fun run() {
@@ -491,13 +567,14 @@ class TimerForegroundService : Service() {
 
         // 1. If Study.io is currently in the foreground, do not check or block anything.
         if (MainActivity.isAppInForeground) {
+            lastObservedForegroundPkg = packageName
             return
         }
 
         val usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
 
         val endTime = System.currentTimeMillis()
-        val startTime = endTime - 1000 * 8 // Look back 8 seconds
+        val startTime = endTime - 120_000L // Look back 2 minutes so already-open blocked apps are still caught
 
         var currentPkg: String? = null
         var lastTime: Long = 0
@@ -523,11 +600,16 @@ class TimerForegroundService : Service() {
             }
         }
 
-        if (currentPkg == null) {
+        if (currentPkg != null) {
+            lastObservedForegroundPkg = currentPkg
+        } else {
             val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startTime, endTime)
             val recent = stats?.maxByOrNull { it.lastTimeUsed }
-            if (recent != null && (endTime - recent.lastTimeUsed) < 8000) {
+            if (recent != null && (endTime - recent.lastTimeUsed) < 120_000L) {
                 currentPkg = recent.packageName
+                lastObservedForegroundPkg = currentPkg
+            } else {
+                currentPkg = lastObservedForegroundPkg
             }
         }
 
@@ -732,6 +814,7 @@ class TimerForegroundService : Service() {
             val strictPrefs = getSharedPreferences("studyio_strict_prefs", Context.MODE_PRIVATE)
             isStrictActive = strictPrefs.getBoolean("enabled", false)
             isUltraStrict = strictPrefs.getBoolean("is_ultra", false)
+            isUninstallProtection = strictPrefs.getBoolean("uninstall_protection", true)
             strictAllowedPackages = strictPrefs.getStringSet("allowed_packages", emptySet()) ?: emptySet()
         } catch (e: Exception) {
             Log.w(TAG, "Failed reading studyio_strict_prefs on create", e)
@@ -769,6 +852,7 @@ class TimerForegroundService : Service() {
                 startNotificationWatchdog()
                 scheduleFinishCheckIfNeeded()
                 startStrictMonitoring()
+                scheduleServiceWatchdog(this)
             }
 
             ACTION_UPDATE -> {
@@ -790,6 +874,7 @@ class TimerForegroundService : Service() {
                 if (isRunning && !isPaused) {
                     acquireWakeLock()
                     scheduleFinishCheckIfNeeded()
+                    scheduleServiceWatchdog(this)
                 }
             }
 
@@ -914,6 +999,7 @@ class TimerForegroundService : Service() {
         startNotificationWatchdog()
         scheduleFinishCheckIfNeeded()
         startStrictMonitoring()
+        scheduleServiceWatchdog(this)
         Log.d(TAG, "Timer resumed at base elapsed: $baseElapsedSeconds seconds")
     }
 
@@ -922,6 +1008,7 @@ class TimerForegroundService : Service() {
         hasCompletedCurrentTarget = false
         stopNotificationWatchdog()
         cancelScheduledFinishCheck()
+        cancelServiceWatchdog(this)
         releaseWakeLock()
         stopStrictMonitoring()
         clearPersistedState()
@@ -1381,6 +1468,7 @@ class TimerForegroundService : Service() {
             isPaused = true
             isRunning = false
             cancelScheduledFinishCheck()
+            cancelServiceWatchdog(this)
             releaseWakeLock()
             stopStrictMonitoring()
 
@@ -1577,6 +1665,7 @@ class TimerForegroundService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         Log.d(TAG, "onTaskRemoved: app closed from recent menu.")
+        MainActivity.isAppInForeground = false
         val prefs = getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
         val wasPersistedRunning = prefs.getBoolean("is_running", false)
 
@@ -1593,7 +1682,9 @@ class TimerForegroundService : Service() {
                 startStrictMonitoring()
             }
             reanchorNotification()
+            scheduleServiceWatchdog(this, 1500L)
         } else {
+            cancelServiceWatchdog(this)
             handleStop()
         }
     }
@@ -1602,6 +1693,7 @@ class TimerForegroundService : Service() {
         super.onDestroy()
         stopNotificationWatchdog()
         cancelScheduledFinishCheck()
+        cancelServiceWatchdog(this)
         releaseWakeLock()
         stopStrictMonitoring()
         instance = null
@@ -1614,22 +1706,7 @@ class TimerForegroundService : Service() {
                 !prefs.getBoolean("is_completed", false)
             if (stillActive && !hasCompletedCurrentTarget) {
                 Log.w(TAG, "TimerForegroundService destroyed unexpectedly while timer active — scheduling recovery")
-                val recoverIntent = Intent(this, TimerNotificationReceiver::class.java).apply {
-                    action = TimerNotificationReceiver.ACTION_RECOVER_SERVICE
-                }
-                val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-                val pending = PendingIntent.getBroadcast(
-                    this,
-                    890,
-                    recoverIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val triggerAt = SystemClock.elapsedRealtime() + 1000L
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-                } else {
-                    alarmManager?.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
-                }
+                scheduleServiceWatchdog(this, 1000L)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to schedule service recovery in onDestroy", e)

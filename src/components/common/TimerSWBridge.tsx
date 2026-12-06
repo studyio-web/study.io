@@ -206,9 +206,14 @@ export function TimerSWBridge() {
           TimerNotification.cancelAlarm().catch(() => {});
         }
 
-        // Check for battery optimization on native Android so background timer is never restricted after 2 mins
-        if (!localStorage.getItem('studyio_battery_prompt_checked')) {
+        // Check for battery optimization on native Android so background timer & Ultra Strict blocking are never restricted
+        const shouldCheckBattery = !localStorage.getItem('studyio_battery_prompt_checked') ||
+          (isUltraStrict && !sessionStorage.getItem('studyio_ultra_battery_checked'));
+        if (shouldCheckBattery) {
           localStorage.setItem('studyio_battery_prompt_checked', '1');
+          if (isUltraStrict) {
+            sessionStorage.setItem('studyio_ultra_battery_checked', '1');
+          }
           TimerNotification.isBatteryOptimized()
             .then(({ isIgnoringBatteryOptimizations }) => {
               if (!isIgnoringBatteryOptimizations) {

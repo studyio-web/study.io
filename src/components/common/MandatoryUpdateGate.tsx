@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import { isNativeAndroid } from '@/lib/timerNotificationPlugin';
+import { isNativeAndroid, TimerNotification } from '@/lib/timerNotificationPlugin';
 import { startApkDownload, LATEST_APK_CDN_URL } from '@/lib/apkDownload';
 import { isOlderVersion, fetchServerAppVersion, VersionData } from '@/lib/appVersion';
 import { Logo } from '@/components/Logo';
@@ -21,15 +21,38 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.8');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.8 introduces full Offline Mode — keep studying with Stopwatch, Pomodoro, or Countdown even without internet, and your sessions will sync automatically when you reconnect. Includes streak & late-night grace fixes and a 75% smaller app.'
+    'Study.io v2.9 keeps Ultra Strict Mode app blocking and your timer notification running reliably in the background even after closing the app, plus full Offline Mode.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
   const [apkSize, setApkSize] = useState<string>('25 MB');
   const hasMountedRef = useRef(false);
   const lastCheckAtRef = useRef<number>(0);
+  const [isDeferredByUltraStrict, setIsDeferredByUltraStrict] = useState(false);
+
+  const isUltraStrictSessionActive = useCallback(async (): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const ultraEnabled = localStorage.getItem('studyio_ultra_strict_enabled') === 'true';
+      if (!ultraEnabled) return false;
+      const nativeState = await TimerNotification.getServiceTimerState().catch(() => null);
+      if (nativeState) {
+        return Boolean(
+          nativeState.isRunning &&
+          !nativeState.isCompleted &&
+          (nativeState.targetSeconds <= 0 || nativeState.elapsedSeconds < nativeState.targetSeconds)
+        );
+      }
+      return (
+        localStorage.getItem('studyio_timer_running') === 'true' &&
+        localStorage.getItem('studyio_timer_countdown_completed') !== 'true'
+      );
+    } catch {
+      return false;
+    }
+  }, []);
 
   const checkVersion = useCallback(async () => {
     // Only enforce mandatory update on native Android application environments
@@ -79,11 +102,18 @@ export function MandatoryUpdateGate() {
       );
 
       if (requiresUpdate) {
+        if (await isUltraStrictSessionActive()) {
+          setIsDeferredByUltraStrict(true);
+          setIsUpdateRequired(false);
+          return;
+        }
+        setIsDeferredByUltraStrict(false);
         setIsUpdateRequired(true);
         try {
           localStorage.setItem(STORAGE_KEY_MANDATORY, 'true');
         } catch {}
       } else {
+        setIsDeferredByUltraStrict(false);
         setIsUpdateRequired(false);
         try {
           localStorage.removeItem(STORAGE_KEY_MANDATORY);
@@ -98,16 +128,31 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.8',
-            cachedMinBuild || '5'
+            cachedMinVersion || '2.9',
+            cachedMinBuild || '6'
           );
           if (requiresUpdate) {
+            if (await isUltraStrictSessionActive()) {
+              setIsDeferredByUltraStrict(true);
+              setIsUpdateRequired(false);
+              return;
+            }
+            setIsDeferredByUltraStrict(false);
             setIsUpdateRequired(true);
           }
         }
       } catch {}
     }
-  }, []);
+  }, [isUltraStrictSessionActive]);
+
+  // Re-check periodically while deferred by an active Ultra Strict session so the update gate appears right after it ends
+  useEffect(() => {
+    if (!isDeferredByUltraStrict) return;
+    const id = setInterval(() => {
+      checkVersion();
+    }, 10000);
+    return () => clearInterval(id);
+  }, [isDeferredByUltraStrict, checkVersion]);
 
   useEffect(() => {
     if (!hasMountedRef.current) {

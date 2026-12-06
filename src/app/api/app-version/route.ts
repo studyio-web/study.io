@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.8',
-    buildCode: 5,
-    minRequiredVersion: '2.8',
-    minRequiredBuild: 5,
+    version: '2.9',
+    buildCode: 6,
+    minRequiredVersion: '2.9',
+    minRequiredBuild: 6,
     releaseDate: '2026-12-06',
-    title: 'Study.io v2.8 Required Update',
-    message: 'Study.io v2.8 introduces full Offline Mode — keep studying with Stopwatch, Pomodoro, or Countdown even without internet, and your sessions will sync automatically when you reconnect. Includes streak & late-night grace fixes and a 75% smaller app.',
+    title: 'Study.io v2.9 Required Update',
+    message: 'Study.io v2.9 keeps Ultra Strict Mode app blocking and your timer notification running reliably in the background even after closing the app, alongside full Offline Mode.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '25 MB',

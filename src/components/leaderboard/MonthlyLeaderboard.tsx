@@ -663,8 +663,6 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                 <div className="inline-flex items-center p-1 bg-fg/[0.03] border border-fg/[0.07] rounded-xl gap-1 relative overflow-x-auto max-w-full shadow-card">
                   {(
                     [
-                      { label: 'Today', value: 'today' },
-                      { label: 'This Week', value: 'week' },
                       { label: 'This Month', value: 'month' },
                       { label: 'All Time', value: 'all' },
                     ] as const

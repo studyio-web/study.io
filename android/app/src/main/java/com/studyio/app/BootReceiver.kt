@@ -41,6 +41,9 @@ class BootReceiver : BroadcastReceiver() {
                     .putLong("ultra_ends_at", 0L)
                     .apply()
                 Log.i(TAG, "Released Ultra Strict lock on boot because lockdown period expired while powered off.")
+            } else if ((isRunning || timerPrefs.getBoolean("is_paused", false)) && !timerPrefs.getBoolean("is_completed", false)) {
+                Log.i(TAG, "Active timer/strict session found on boot. Restoring TimerForegroundService...")
+                TimerForegroundService.recoverNotification(context)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Error checking expired Ultra Strict lock on reboot", e)

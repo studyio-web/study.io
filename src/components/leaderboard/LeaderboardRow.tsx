@@ -15,7 +15,7 @@ export const TIER_COLORS: Record<string, string> = {
   Bronze: '#C98A4B',
   Silver: '#A8B4C2',
   Gold: '#D4A017',
-  Platinum: '#10B981',
+  Platinum: '#CBD5E1',
   Diamond: '#6FA8DC',
   Champion: '#B24FE8',
   Master: '#5B4FE8',
@@ -135,10 +135,10 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
     rank === 1
       ? 'linear-gradient(90deg, rgba(212, 160, 23, 0.08) 0%, rgba(212, 160, 23, 0) 65%)'
       : rank === 2
-        ? 'linear-gradient(90deg, rgba(168, 180, 194, 0.06) 0%, rgba(168, 180, 194, 0) 65%)'
-        : rank === 3
-          ? 'linear-gradient(90deg, rgba(201, 138, 75, 0.07) 0%, rgba(201, 138, 75, 0) 65%)'
-          : undefined;
+      ? 'linear-gradient(90deg, rgba(168, 180, 194, 0.06) 0%, rgba(168, 180, 194, 0) 65%)'
+      : rank === 3
+      ? 'linear-gradient(90deg, rgba(201, 138, 75, 0.07) 0%, rgba(201, 138, 75, 0) 65%)'
+      : undefined;
 
   // #1 row static soft glow
   const rankOneGlow = isFirst
@@ -156,11 +156,13 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
       onClick={() => onSelectScholar?.(row)}
       role="button"
       tabIndex={0}
-      className={`relative w-full overflow-hidden transition-colors duration-150 flex items-center justify-between px-4 sm:px-6 cursor-pointer select-none border-l-2 ${isTop3 ? 'min-h-[72px] py-3.5' : 'min-h-[60px] py-2.5'
-        } ${isCurrentUser
+      className={`relative w-full overflow-hidden transition-colors duration-150 flex items-center justify-between px-4 sm:px-6 cursor-pointer select-none border-l-2 ${
+        isTop3 ? 'min-h-[72px] py-3.5' : 'min-h-[60px] py-2.5'
+      } ${
+        isCurrentUser
           ? 'border-l-amber-400 bg-fg/[0.04] hover:bg-fg/[0.06]'
           : 'border-l-transparent hover:bg-fg/[0.03]'
-        }`}
+      }`}
       style={{
         backgroundImage: washGradient,
         boxShadow: rankOneGlow,
@@ -237,8 +239,9 @@ export const LeaderboardRow = React.memo(function LeaderboardRow({
             {/* Rank Movement Delta (Only shown if any row has real delta) */}
             {hasAnyDelta && deltaInfo && deltaInfo.delta !== 0 && (
               <span
-                className={`inline-flex items-center text-[10px] font-mono font-bold ml-1 ${deltaInfo.delta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
+                className={`inline-flex items-center text-[10px] font-mono font-bold ml-1 ${
+                  deltaInfo.delta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
                 title={deltaInfo.delta > 0 ? `+${deltaInfo.delta}` : `${deltaInfo.delta}`}
               >
                 {deltaInfo.delta > 0 ? (

@@ -109,18 +109,15 @@ export function SingleTabGuard() {
       }
     }
 
-    // 1. Check existing lock in localStorage
-    const checkExistingLock = () => {
+    // 1. Check existing lock in localStorage (do not block immediately if BroadcastChannel can verify liveness)
+    const hasFreshExternalLock = () => {
       try {
         const raw = localStorage.getItem(storageKey);
         if (raw) {
           const lock: TabLockData = JSON.parse(raw);
           const now = Date.now();
           const isFresh = now - (lock.lastHeartbeat || 0) < 5500;
-
-          // If lock belongs to another tab and is still alive
           if (lock.tabId && lock.tabId !== myTabId && isFresh) {
-            setIsBlocked(true);
             return true;
           }
         }
@@ -129,18 +126,27 @@ export function SingleTabGuard() {
       return false;
     };
 
-    const hasOtherActiveTab = checkExistingLock();
+    const hasOtherActiveTab = hasFreshExternalLock();
+    let pongReceived = false;
+    let verifyLeaderTimer: ReturnType<typeof setTimeout> | null = null;
 
     if (!hasOtherActiveTab) {
       // Claim leadership since no other active tab holds a fresh lock
       claimActiveTab(channel, userId);
     } else if (channel) {
-      // Ping the active tab to confirm it's truly alive
+      // Ping the active tab to verify whether it is actually open (reloaded/closed tabs won't reply)
       channel.postMessage({
         type: 'PING_LEADER',
         fromTabId: myTabId,
         userId,
       });
+      verifyLeaderTimer = setTimeout(() => {
+        if (!pongReceived) {
+          claimActiveTab(channel, userId);
+        }
+      }, 180);
+    } else {
+      setIsBlocked(true);
     }
 
     // 2. BroadcastChannel Message Listener
@@ -173,8 +179,13 @@ export function SingleTabGuard() {
           break;
 
         case 'PONG_LEADER':
-          // Another tab responded saying it is active
+          // Another live tab responded saying it is active
           if (data.activeTabId && data.activeTabId !== myTabId) {
+            pongReceived = true;
+            if (verifyLeaderTimer) {
+              clearTimeout(verifyLeaderTimer);
+              verifyLeaderTimer = null;
+            }
             setIsBlocked(true);
           }
           break;
@@ -260,9 +271,12 @@ export function SingleTabGuard() {
     };
 
     window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pagehide', handleUnload);
 
     return () => {
       window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pagehide', handleUnload);
+      if (verifyLeaderTimer) clearTimeout(verifyLeaderTimer);
       if (heartbeatTimerRef.current) clearInterval(heartbeatTimerRef.current);
       if (checkTimerRef.current) clearInterval(checkTimerRef.current);
       if (channel) {
