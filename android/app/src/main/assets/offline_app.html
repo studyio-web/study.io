@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>study.io — Offline Focus</title>
+  <style>
+    :root {
+      --bg: #08090C;
+      --surface: #0F1117;
+      --surface-2: #161923;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #F97316;
+      --accent-soft: rgba(249, 115, 22, 0.16);
+      --green: #22C55E;
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --red: #EF4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
+      padding: calc(env(safe-area-inset-top, 16px) + 12px) 16px calc(env(safe-area-inset-bottom, 16px) + 20px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .shell {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 12px rgba(249, 115, 22, 0.7);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      background: var(--accent-soft);
+      color: #FDBA74;
+      border: 1px solid rgba(249, 115, 22, 0.3);
+    }
+    .badge.online {
+      background: var(--green-soft);
+      color: #86EFAC;
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 18px;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+    }
+    .tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 10px 6px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--text);
+      color: #08090C;
+    }
+    .tab:disabled { opacity: 0.45; }
+    .timer-wrap {
+      text-align: center;
+      padding: 12px 0 18px;
+    }
+    .phase-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .clock {
+      font-variant-numeric: tabular-nums;
+      font-size: 54px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+    .presets {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #FDBA74;
+    }
+    .field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    select {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .actions.single { grid-template-columns: 1fr; }
+    .btn {
+      height: 48px;
+      border: 0;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #08090C;
+    }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      color: #FCA5A5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .btn-online {
+      width: 100%;
+      background: var(--text);
+      color: #08090C;
+      margin-top: 10px;
+    }
+    .sync-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .muted { color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .sessions-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .session-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1E293B;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid rgba(255,255,255,0.12);
+      display: none;
+      z-index: 50;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div class="brand"><span class="brand-dot"></span> study.io</div>
+      <div id="netBadge" class="badge">Offline Mode</div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="tab active" data-mode="stopwatch" onclick="setMode('stopwatch')">Stopwatch</button>
+        <button class="tab" data-mode="countdown" onclick="setMode('countdown')">Countdown</button>
+        <button class="tab" data-mode="pomodoro" onclick="setMode('pomodoro')">Pomodoro</button>
+      </div>
+
+      <div class="timer-wrap">
+        <div id="phaseLabel" class="phase-label">READY TO FOCUS</div>
+        <div id="clock" class="clock">00:00:00</div>
+        <div id="presets" class="presets" style="display:none;">
+          <button class="chip active" onclick="setTargetMinutes(25, this)">25m</button>
+          <button class="chip" onclick="setTargetMinutes(45, this)">45m</button>
+          <button class="chip" onclick="setTargetMinutes(60, this)">60m</button>
+          <button class="chip" onclick="setTargetMinutes(90, this)">90m</button>
+        </div>
+      </div>
+
+      <label class="field-label" for="subjectSelect">Subject</label>
+      <select id="subjectSelect"></select>
+
+      <div id="idleActions" class="actions single">
+        <button class="btn btn-primary" onclick="startTimer()">Start Focus Session</button>
+      </div>
+      <div id="runningActions" class="actions" style="display:none;">
+        <button id="pauseBtn" class="btn btn-secondary" onclick="togglePause()">Pause</button>
+        <button class="btn btn-danger" onclick="finishSession()">Finish &amp; Save</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sync-row">
+        <div>
+          <div style="font-weight:700;">Offline Sync Queue</div>
+          <div id="queueInfo" class="muted">Sessions saved locally auto-sync when online.</div>
+        </div>
+        <div id="queueCount" style="font-weight:800;font-size:18px;color:var(--accent);">0</div>
+      </div>
+      <div id="recentList" class="sessions-list"></div>
+      <button id="reconnectBtn" class="btn btn-online" onclick="tryGoOnline()">Reconnect &amp; Sync</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      const OUTBOX_KEY = 'studyio_sync_outbox';
+      let mode = localStorage.getItem('studyio_timer_mode') || 'stopwatch';
+      if (!['stopwatch', 'countdown', 'pomodoro'].includes(mode)) mode = 'stopwatch';
+      let targetSeconds = parseInt(localStorage.getItem('studyio_timer_countdown_target') || '1500', 10) || 1500;
+      let isRunning = false;
+      let isPaused = false;
+      let startedAtMs = 0;
+      let pausedAccumulatedSec = 0;
+      let sessionStartedIso = null;
+      let tickHandle = null;
+      let subjects = [];
+
+      function getPlugin(name) {
+        try {
+          return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]
+            ? window.Capacitor.Plugins[name]
+            : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function uuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          return window.crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          const r = (Math.random() * 16) | 0;
+          const v = c === 'x' ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.style.display = 'block';
+        clearTimeout(el._t);
+        el._t = setTimeout(function () { el.style.display = 'none'; }, 2800);
+      }
+
+      function formatHMS(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+        return pad(h) + ':' + pad(m) + ':' + pad(r);
+      }
+
+      function loadSubjects() {
+        const candidates = [];
+        try {
+          const uid = localStorage.getItem('studyio_cached_user_id');
+          if (uid) candidates.push('study_io_subjects_' + uid);
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.indexOf('study_io_subjects_') === 0 && candidates.indexOf(k) === -1) {
+              candidates.push(k);
+            }
+          }
+          candidates.push('study_io_subjects_guest', 'studypulse_subjects');
+          for (let i = 0; i < candidates.length; i++) {
+            const raw = localStorage.getItem(candidates[i]);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              subjects = parsed;
+              break;
+            }
+          }
+        } catch (e) {}
+
+        if (!subjects.length) {
+          subjects = [{ id: 'general', name: 'General Study' }];
+        }
+
+        const sel = document.getElementById('subjectSelect');
+        sel.innerHTML = '';
+        subjects.forEach(function (sub) {
+          const opt = document.createElement('option');
+          opt.value = sub.id || 'general';
+          opt.textContent = sub.name || 'General Study';
+          sel.appendChild(opt);
+        });
+        const savedSubId = localStorage.getItem('studypulse_selected_subject_id');
+        if (savedSubId && Array.from(sel.options).some(function (o) { return o.value === savedSubId; })) {
+          sel.value = savedSubId;
+        }
+      }
+
+      function getSelectedSubject() {
+        const sel = document.getElementById('subjectSelect');
+        const opt = sel.options[sel.selectedIndex];
+        return {
+          id: sel.value || null,
+          name: opt ? opt.textContent : 'General Study',
+        };
+      }
+
+      function getElapsedSeconds() {
+        if (!isRunning && !isPaused) return 0;
+        if (isPaused) return pausedAccumulatedSec;
+        return pausedAccumulatedSec + Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+      }
+
+      function renderClock() {
+        const elapsed = getElapsedSeconds();
+        const displaySec = mode === 'stopwatch'
+          ? elapsed
+          : Math.max(0, (mode === 'pomodoro' ? 1500 : targetSeconds) - elapsed);
+        document.getElementById('clock').textContent = formatHMS(displaySec);
+
+        const phaseEl = document.getElementById('phaseLabel');
+        if (isPaused) phaseEl.textContent = 'PAUSED (OFFLINE)';
+        else if (isRunning) phaseEl.textContent = 'FOCUSING OFFLINE';
+        else phaseEl.textContent = 'READY TO FOCUS';
+
+        if (isRunning && !isPaused && mode !== 'stopwatch' && displaySec <= 0) {
+          finishSession(true);
+        }
+      }
+
+      function syncUIState() {
+        document.querySelectorAll('.tab').forEach(function (btn) {
+          btn.classList.toggle('active', btn.dataset.mode === mode);
+          btn.disabled = isRunning || isPaused;
+        });
+        document.getElementById('presets').style.display = (!isRunning && !isPaused && mode === 'countdown') ? 'flex' : 'none';
+        document.getElementById('idleActions').style.display = (isRunning || isPaused) ? 'none' : 'grid';
+        document.getElementById('runningActions').style.display = (isRunning || isPaused) ? 'grid' : 'none';
+        document.getElementById('pauseBtn').textContent = isPaused ? 'Resume' : 'Pause';
+        renderClock();
+      }
+
+      function persistLocalTimerState() {
+        try {
+          localStorage.setItem('studyio_timer_mode', mode);
+          localStorage.setItem('studyio_timer_is_active', (isRunning || isPaused) ? 'true' : 'false');
+          localStorage.setItem('studyio_timer_is_paused', isPaused ? 'true' : 'false');
+          localStorage.setItem('studyio_timer_seconds', String(getElapsedSeconds()));
+          localStorage.setItem('studyio_timer_start_time', String(startedAtMs || Date.now()));
+          localStorage.setItem('studyio_timer_countdown_target', String(targetSeconds));
+        } catch (e) {}
+      }
+
+      function clearLocalTimerState() {
+        try {
+          localStorage.setItem('studyio_timer_is_active', 'false');
+          localStorage.setItem('studyio_timer_is_paused', 'false');
+          localStorage.setItem('studyio_timer_seconds', '0');
+        } catch (e) {}
+      }
+
+      window.setMode = function (nextMode) {
+        if (isRunning || isPaused) return;
+        mode = nextMode;
+        syncUIState();
+      };
+
+      window.setTargetMinutes = function (mins, chip) {
+        if (isRunning || isPaused) return;
+        targetSeconds = mins * 60;
+        document.querySelectorAll('#presets .chip').forEach(function (c) { c.classList.remove('active'); });
+        if (chip) chip.classList.add('active');
+        renderClock();
+      };
+
+      window.startTimer = async function () {
+        isRunning = true;
+        isPaused = false;
+        pausedAccumulatedSec = 0;
+        startedAtMs = Date.now();
+        sessionStartedIso = new Date().toISOString();
+        persistLocalTimerState();
+        syncUIState();
+
+        clearInterval(tickHandle);
+        tickHandle = setInterval(renderClock, 500);
+
+        const sub = getSelectedSubject();
+        const plugin = getPlugin('TimerNotification');
+        if (plugin && typeof plugin.start === 'function') {
+          try {
+            await plugin.start({
+              mode: mode,
+              phase: 'work',
+              elapsedSeconds: 0,
+              targetSeconds: mode === 'stopwatch' ? 0 : (mode === 'pomodoro' ? 1500 : targetSeconds),
+              subject: sub.name,
+              isUltraStrict: localStorage.getItem('studyio_ultra_strict_enabled') === 'true'
+            });
+          } catch (e) {}
+        }
+      };
+
+      window.togglePause = async function () {
+        const plugin = getPlugin('TimerNotification');
+        if (!isPaused) {
+          pausedAccumulatedSec = getElapsedSeconds();
+          isPaused = true;
+          persistLocalTimerState();
+          if (plugin && typeof plugin.pause === 'function') {
+            try { await plugin.pause({ elapsedSeconds: pausedAccumulatedSec }); } catch (e) {}
+          }
+        } else {
+          startedAtMs = Date.now();
+          isPaused = false;
+          persistLocalTimerState();
+          if (plugin && typeof plugin.resume === 'function') {
+            try { await plugin.resume({ elapsedSeconds: pausedAccumulatedSec }); } catch (e) {}
+          }
+        }
+        syncUIState();
+      };
+
+      window.finishSession = async function (autoCompleted) {
+        const elapsed = Math.max(0, getElapsedSeconds());
+        clearInterval(tickHandle);
+        isRunning = false;
+        isPaused = false;
+        clearLocalTimerState();
+
+        const plugin = getPlugin('TimerNotification');
+        if (plugin && typeof plugin.stop === 'function') {
+          try { await plugin.stop(); } catch (e) {}
+        }
+
+        if (elapsed >= 5 || autoCompleted) {
+          const sub = getSelectedSubject();
+          const endedIso = new Date().toISOString();
+          const startedIso = sessionStartedIso || new Date(Date.now() - elapsed * 1000).toISOString();
+          const clientSessionId = uuid();
+          const payload = {
+            client_session_id: clientSessionId,
+            duration_seconds: elapsed,
+            started_at: startedIso,
+            ended_at: endedIso,
+            subject_id: sub.id === 'general' ? null : sub.id,
+            mode: mode,
+            notes: 'Offline focus session'
+          };
+          const event = {
+            event_id: uuid(),
+            entity_type: 'session',
+            action: 'create',
+            entity_id: clientSessionId,
+            client_ts: endedIso,
+            updated_at: endedIso,
+            payload: payload,
+            attempts: 0,
+            last_attempt: 0
+          };
+          try {
+            const raw = localStorage.getItem(OUTBOX_KEY);
+            const list = raw ? JSON.parse(raw) : [];
+            const queue = Array.isArray(list) ? list : [];
+            queue.push(event);
+            localStorage.setItem(OUTBOX_KEY, JSON.stringify(queue));
+            showToast('Saved offline (' + formatHMS(elapsed) + '). Will sync online.');
+          } catch (e) {
+            showToast('Could not save to local storage');
+          }
+        } else {
+          showToast('Session under 5s discarded.');
+        }
+
+        pausedAccumulatedSec = 0;
+        sessionStartedIso = null;
+        syncUIState();
+        renderQueue();
+      };
+
+      function renderQueue() {
+        let queue = [];
+        try {
+          const raw = localStorage.getItem(OUTBOX_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) queue = parsed;
+        } catch (e) {}
+
+        document.getElementById('queueCount').textContent = String(queue.length);
+        const listEl = document.getElementById('recentList');
+        listEl.innerHTML = '';
+        queue.slice(-4).reverse().forEach(function (ev) {
+          const p = ev && ev.payload ? ev.payload : {};
+          const row = document.createElement('div');
+          row.className = 'session-item';
+          row.innerHTML = '<span>' + (p.mode || 'focus').toUpperCase() + ' · Pending sync</span><strong>' + formatHMS(p.duration_seconds || 0) + '</strong>';
+          listEl.appendChild(row);
+        });
+      }
+
+      window.tryGoOnline = function () {
+        if (!navigator.onLine) {
+          showToast('Still offline. Connect to Wi-Fi or mobile data.');
+          return;
+        }
+        window.location.replace('https://studyio-web.vercel.app/dashboard');
+      };
+
+      function updateOnlineIndicator() {
+        const badge = document.getElementById('netBadge');
+        const btn = document.getElementById('reconnectBtn');
+        if (navigator.onLine) {
+          badge.textContent = 'Back Online';
+          badge.classList.add('online');
+          btn.textContent = 'Open Full App & Sync';
+        } else {
+          badge.textContent = 'Offline Mode';
+          badge.classList.remove('online');
+          btn.textContent = 'Reconnect & Sync';
+        }
+      }
+
+      async function restoreNativeTimerIfRunning() {
+        const plugin = getPlugin('TimerNotification');
+        if (plugin && typeof plugin.getState === 'function') {
+          try {
+            const st = await plugin.getState();
+            if (st && (st.isRunning || st.isPaused)) {
+              mode = st.mode || mode;
+              targetSeconds = st.targetSeconds || targetSeconds;
+              isRunning = true;
+              isPaused = Boolean(st.isPaused);
+              pausedAccumulatedSec = st.elapsedSeconds || 0;
+              startedAtMs = Date.now();
+              if (!isPaused) {
+                clearInterval(tickHandle);
+                tickHandle = setInterval(renderClock, 500);
+              }
+              syncUIState();
+              return;
+            }
+          } catch (e) {}
+        }
+        if (localStorage.getItem('studyio_timer_is_active') === 'true') {
+          isRunning = true;
+          isPaused = localStorage.getItem('studyio_timer_is_paused') === 'true';
+          pausedAccumulatedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10) || 0;
+          startedAtMs = parseInt(localStorage.getItem('studyio_timer_start_time') || String(Date.now()), 10) || Date.now();
+          if (!isPaused) {
+            pausedAccumulatedSec = 0;
+            clearInterval(tickHandle);
+            tickHandle = setInterval(renderClock, 500);
+          }
+        }
+        syncUIState();
+      }
+
+      window.addEventListener('online', updateOnlineIndicator);
+      window.addEventListener('offline', updateOnlineIndicator);
+      window.addEventListener('studyio:network-restored', updateOnlineIndicator);
+
+      loadSubjects();
+      renderQueue();
+      updateOnlineIndicator();
+      restoreNativeTimerIfRunning();
+    })();
+  </script>
+</body>
+</html>

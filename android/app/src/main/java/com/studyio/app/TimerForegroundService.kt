@@ -387,7 +387,7 @@ class TimerForegroundService : Service() {
             }
         }
 
-        fun recoverNotification(context: Context) {
+        fun recoverNotification(context: Context, allowFgsStart: Boolean = true) {
             val inst = instance
             if (inst != null && (inst.isRunning || inst.isPaused) && !inst.hasCompletedCurrentTarget) {
                 if (!isNotificationVisible(context)) {
@@ -407,6 +407,14 @@ class TimerForegroundService : Service() {
             val wasCompleted = prefs.getBoolean("is_completed", false)
             if ((wasRunning || wasPaused) && !wasCompleted) {
                 scheduleServiceWatchdog(context)
+                if (!allowFgsStart) {
+                    Log.d(TAG, "Background recovery (JobService): maintaining standalone Chronometer notification & strict mode without FGS start")
+                    if (!isNotificationVisible(context)) {
+                        postStandaloneTimerNotificationFromPrefs(context)
+                    }
+                    enforceStrictModeFromPrefs(context)
+                    return
+                }
                 val intent = Intent(context, TimerForegroundService::class.java).apply {
                     action = ACTION_RECOVER_NOTIFICATION
                 }
@@ -1445,8 +1453,8 @@ class TimerForegroundService : Service() {
         stopSelf()
     }
 
-    private fun startInForeground(notification: Notification) {
-        try {
+    private fun startInForeground(notification: Notification): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(
                     this,
@@ -1457,10 +1465,16 @@ class TimerForegroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID_RUNNING, notification)
             }
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to startForeground: ", e)
-            val notificationManager = NotificationManagerCompat.from(this)
-            notificationManager.notify(NOTIFICATION_ID_RUNNING, notification)
+            Log.e(TAG, "Failed to startForeground (posting standalone notification & stopping service to avoid FGS timeout crash): ", e)
+            try {
+                NotificationManagerCompat.from(this).notify(NOTIFICATION_ID_RUNNING, notification)
+            } catch (_: SecurityException) {
+            }
+            enforceStrictModeFromPrefs(applicationContext)
+            stopSelf()
+            false
         }
     }
 

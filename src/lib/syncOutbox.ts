@@ -61,18 +61,22 @@ function setLocalFallback(events: SyncOutboxEvent[]): void {
 export async function getSyncOutboxQueue(): Promise<SyncOutboxEvent[]> {
   if (typeof window === 'undefined') return [];
 
+  const localEvents = getLocalFallback();
   try {
     if (db && db.outbox) {
-      const records = await db.outbox.orderBy('client_ts').toArray();
+      const records = (await db.outbox.orderBy('client_ts').toArray()) as SyncOutboxEvent[];
       if (records && records.length > 0) {
-        return records as SyncOutboxEvent[];
+        if (localEvents.length === 0) return records;
+        const seen = new Set(records.map((r) => r.event_id));
+        const merged = [...records, ...localEvents.filter((e) => !seen.has(e.event_id))];
+        return merged;
       }
     }
   } catch (err) {
     console.warn('[SyncOutbox] Dexie read error, falling back to localStorage:', err);
   }
 
-  return getLocalFallback();
+  return localEvents;
 }
 
 /**

@@ -75,7 +75,7 @@ class TimerWatchdogJobService : JobService() {
 
         if ((wasRunning || wasPaused) && !wasCompleted) {
             Log.d(TAG, "JobScheduler watchdog tick (jobId=${params?.jobId}): ensuring notification & service active")
-            TimerForegroundService.recoverNotification(applicationContext)
+            TimerForegroundService.recoverNotification(applicationContext, allowFgsStart = false)
             schedule(applicationContext)
         } else {
             cancel(applicationContext)

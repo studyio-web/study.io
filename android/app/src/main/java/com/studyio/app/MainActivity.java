@@ -236,6 +236,7 @@ public class MainActivity extends BridgeActivity {
                                     if (getBridge() != null && getBridge().getWebView() != null) {
                                         WebView wv = getBridge().getWebView();
                                         wv.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                                        wv.evaluateJavascript("window.dispatchEvent(new Event('studyio:network-restored'));", null);
                                     }
                                 });
                             }
@@ -279,8 +280,33 @@ public class MainActivity extends BridgeActivity {
                 }
 
                 @Override
+                public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse errorResponse) {
+                    if (request != null && request.isForMainFrame() && errorResponse != null && errorResponse.getStatusCode() >= 500) {
+                        String url = request.getUrl() != null ? request.getUrl().toString() : "";
+                        handleOfflineFallback(view, url);
+                        return;
+                    }
+                    super.onReceivedHttpError(view, request, errorResponse);
+                }
+
+                @Override
                 public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                     handleOfflineFallback(view, failingUrl);
+                }
+
+                private String readBundledOfflineHtml() {
+                    try (java.io.InputStream is = getAssets().open("offline_app.html");
+                         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                        }
+                        return out.toString("UTF-8");
+                    } catch (Exception e) {
+                        Log.e(TAG, "Failed to read bundled offline_app.html", e);
+                        return "<!doctype html><html><body style='background:#08090C;color:#fff;font-family:sans-serif;padding:24px'><h2>study.io Offline</h2><button onclick=\"location.replace('https://studyio-web.vercel.app')\">Reconnect</button></body></html>";
+                    }
                 }
 
                 private void handleOfflineFallback(WebView view, String url) {
@@ -288,17 +314,17 @@ public class MainActivity extends BridgeActivity {
                     if (!hasRetriedFromCache) {
                         hasRetriedFromCache = true;
                         view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app");
+                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/dashboard");
                         return;
                     }
 
-                    // Already retried from cache; try root shell from cache if a sub-route failed, otherwise render sleek offline retry UI
+                    // Already retried from cache; try root/dashboard shell from cache once, otherwise load bundled offline focus app
                     view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
-                    if (url != null && !url.equals("https://studyio-web.vercel.app") && !url.equals("https://studyio-web.vercel.app/")) {
-                        view.loadUrl("https://studyio-web.vercel.app");
+                    if (url != null && !url.equals("https://studyio-web.vercel.app") && !url.equals("https://studyio-web.vercel.app/") && !url.endsWith("/dashboard")) {
+                        view.loadUrl("https://studyio-web.vercel.app/dashboard");
                         return;
                     }
-                    String offlineHtml = "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#08090C;color:#fff;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box}.card{max-width:340px;width:100%;background:#0F1117;border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:24px;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#94a3b8;font-size:13px;line-height:1.5}button{width:100%;height:46px;border:0;border-radius:12px;background:#fff;color:#000;font-weight:600;font-size:14px}</style></head><body><div class='card'><h1>Offline Mode Not Ready</h1><p>Open study.io once while connected to the internet so it can cache your offline workspace.</p><button onclick=\"location.replace('https://studyio-web.vercel.app')\">Retry</button></div></body></html>";
+                    String offlineHtml = readBundledOfflineHtml();
                     view.loadDataWithBaseURL("https://studyio-web.vercel.app", offlineHtml, "text/html", "UTF-8", null);
                 }
 
