@@ -41,6 +41,18 @@ export function SwipeTabContainer({
   const rafIdRef = useRef<number | null>(null);
   const currentIdxRef = useRef(activeIndex);
   const containerWidthRef = useRef(0);
+  const swipeEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isSwipeActive, setIsSwipeActive] = useState(false);
+
+  const scheduleSwipeDeactivate = useCallback((delayMs: number) => {
+    if (swipeEndTimerRef.current) {
+      clearTimeout(swipeEndTimerRef.current);
+    }
+    swipeEndTimerRef.current = setTimeout(() => {
+      swipeEndTimerRef.current = null;
+      setIsSwipeActive(false);
+    }, delayMs);
+  }, []);
 
   // Keep track of visited tabs to keep them mounted
   const [visitedIndices, setVisitedIndices] = useState<Set<number>>(() => new Set([activeIndex]));
@@ -79,6 +91,7 @@ export function SwipeTabContainer({
   // Synchronize track position when activeTab prop updates (e.g. from navbar clicks or deep links)
   useEffect(() => {
     const idx = Math.max(0, TABS.indexOf(activeTab));
+    const prevIdx = currentIdxRef.current;
     currentIdxRef.current = idx;
     setCurrentTabIdx(idx);
 
@@ -93,10 +106,14 @@ export function SwipeTabContainer({
 
     // Don't interrupt if user is actively dragging or a swipe transition is in flight
     if (trackRef.current && !isDraggingRef.current && !isSwipeTransitioningRef.current) {
+      if (prevIdx !== idx) {
+        setIsSwipeActive(true);
+        scheduleSwipeDeactivate(280);
+      }
       trackRef.current.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
       trackRef.current.style.transform = `translate3d(-${idx * (100 / TABS.length)}%, 0, 0)`;
     }
-  }, [activeTab]);
+  }, [activeTab, scheduleSwipeDeactivate]);
 
   // Safeguard: Ensure container never retains rogue horizontal scrollLeft from child focus events
   const handleScroll = useCallback(() => {
@@ -152,6 +169,11 @@ export function SwipeTabContainer({
       isHorizontalLockRef.current = null;
       isDraggingRef.current = false;
       dragXRef.current = 0;
+      if (swipeEndTimerRef.current) {
+        clearTimeout(swipeEndTimerRef.current);
+        swipeEndTimerRef.current = null;
+      }
+      setIsSwipeActive(true);
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -181,6 +203,7 @@ export function SwipeTabContainer({
           // Vertical scroll dominant: pass control entirely to browser native scroll
           isHorizontalLockRef.current = false;
           touchStartRef.current = null;
+          setIsSwipeActive(false);
           return;
         }
       }
@@ -224,6 +247,7 @@ export function SwipeTabContainer({
         touchStartRef.current = null;
         isHorizontalLockRef.current = null;
         isDraggingRef.current = false;
+        setIsSwipeActive(false);
         return;
       }
 
@@ -270,10 +294,12 @@ export function SwipeTabContainer({
           isSwipeTransitioningRef.current = false;
           onChangeTab(TABS[targetIdx]);
         }, 170);
+        scheduleSwipeDeactivate(280);
       } else {
         setTimeout(() => {
           isSwipeTransitioningRef.current = false;
         }, 240);
+        scheduleSwipeDeactivate(260);
       }
     };
 
@@ -290,8 +316,11 @@ export function SwipeTabContainer({
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
       }
+      if (swipeEndTimerRef.current) {
+        clearTimeout(swipeEndTimerRef.current);
+      }
     };
-  }, [isNonSwipable, onChangeTab]);
+  }, [isNonSwipable, onChangeTab, scheduleSwipeDeactivate]);
 
   return (
     <div
@@ -300,24 +329,23 @@ export function SwipeTabContainer({
       className="w-full h-full min-h-0 overflow-hidden relative flex-1 flex flex-col select-none touch-pan-y"
       style={{
         touchAction: 'pan-y pinch-zoom',
-        contain: 'layout size',
       }}
     >
-      {/* Dynamic Sliding Track (GPU-accelerated translate3d compositor) */}
+      {/* Dynamic Sliding Track (GPU transform promoted only during active swipe/transition) */}
       <div
         ref={trackRef}
-        className="flex w-full h-full min-h-0 flex-1 will-change-transform"
+        className="flex w-full h-full min-h-0 flex-1"
         style={{
           width: `${TABS.length * 100}%`,
           transform: `translate3d(-${currentTabIdx * (100 / TABS.length)}%, 0, 0)`,
-          backfaceVisibility: 'hidden',
-          WebkitBackfaceVisibility: 'hidden',
+          willChange: isSwipeActive ? 'transform' : undefined,
         }}
       >
         {TABS.map((tab, idx) => {
           const isActive = idx === currentTabIdx;
           const isNeighbor = Math.abs(idx - currentTabIdx) <= 1;
           const shouldRender = isActive || visitedIndices.has(idx);
+          const isVisible = isActive || (isSwipeActive && isNeighbor);
 
           // Dedicated per-tab layout and padding: stays stable across all swipes
           let tabPaddingClasses = 'tab-pane-content overflow-y-auto pt-3.5 px-3 sm:px-4 md:px-0';
@@ -335,9 +363,8 @@ export function SwipeTabContainer({
               }`}
               style={{
                 width: `${100 / TABS.length}%`,
-                visibility: isNeighbor ? 'visible' : 'hidden',
+                visibility: isVisible ? 'visible' : 'hidden',
                 WebkitOverflowScrolling: 'touch',
-                contain: 'content',
               }}
             >
               <div className={`w-full ${tab === 'timer' || tab === 'rooms' ? 'h-full flex-1 min-h-0' : 'min-h-full flex-1'} flex flex-col items-center`}>

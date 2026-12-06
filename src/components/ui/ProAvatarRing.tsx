@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useId } from 'react';
-import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
 export interface ProAvatarRingProps {
@@ -31,7 +30,7 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
         <div className={cn('relative inline-flex items-center justify-center rounded-full shrink-0', className)}>
           <div
             className={cn(
-              'rounded-full p-[2px] bg-[#09090b] transition-all duration-300 flex items-center justify-center',
+              'rounded-full p-[2px] bg-[#09090b] transition-colors duration-300 flex items-center justify-center',
               isStudying
                 ? 'border-2 border-emerald-500/70 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
                 : 'border border-white/10'
@@ -57,40 +56,23 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
         className
       )}
     >
-      {/* Layer 1: Ambient Background Radial Glow */}
-      <motion.div
-        animate={
-          isStudying
-            ? {
-                opacity: [0.75, 0.95, 0.75],
-                scale: [0.98, 1.04, 0.98],
-              }
-            : {
-                opacity: [0.35, 0.6, 0.35],
-                scale: 1,
-              }
-        }
-        transition={{
-          duration: isStudying ? 2.5 : 4,
-          repeat: Infinity,
-          ease: 'easeInOut',
-        }}
-        className="absolute inset-[-8px] rounded-full pointer-events-none -z-10 will-change-transform transform-gpu"
+      {/* Layer 1: Ambient Background Radial Glow (no expensive filter: blur pass) */}
+      <div
+        className={cn(
+          'absolute inset-[-12px] rounded-full pointer-events-none -z-10',
+          isStudying ? 'animate-pro-glow-studying' : 'animate-pro-glow-idle'
+        )}
         style={{
           background: isStudying
-            ? 'radial-gradient(circle, rgba(16,185,129,0.45) 0%, transparent 72%)'
-            : 'radial-gradient(circle, rgba(245,158,11,0.2) 0%, transparent 68%)',
-          filter: 'blur(8px)',
+            ? 'radial-gradient(circle, rgba(16,185,129,0.42) 0%, rgba(16,185,129,0.14) 45%, transparent 72%)'
+            : 'radial-gradient(circle, rgba(245,158,11,0.2) 0%, rgba(245,158,11,0.06) 45%, transparent 70%)',
         }}
       />
 
-      {/* Layer 2: 60fps GPU Animated SVG Focus Rings */}
+      {/* Layer 2: Compositor-driven CSS Animated SVG Focus Rings (no SVG drop-shadow or permanent will-change) */}
       <svg
         viewBox="0 0 100 100"
-        className="absolute inset-[-14px] w-[calc(100%+28px)] h-[calc(100%+28px)] pointer-events-none select-none overflow-visible z-0 will-change-transform transform-gpu"
-        style={{
-          filter: isStudying ? 'drop-shadow(0 0 6px rgba(16,185,129,0.85))' : undefined,
-        }}
+        className="absolute inset-[-14px] w-[calc(100%+28px)] h-[calc(100%+28px)] pointer-events-none select-none overflow-visible z-0"
       >
         <defs>
           <linearGradient id={`cyberCyan_${uniqueId}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -107,17 +89,7 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
 
         {!isStudying ? (
           /* STATE: PAUSED / IDLE IN ROOMS (Subtle breathing amber dashed focus ring) */
-          <motion.g
-            animate={{
-              rotate: [0, 360],
-              opacity: [0.6, 0.9, 0.6],
-            }}
-            transition={{
-              rotate: { duration: 32, repeat: Infinity, ease: 'linear' },
-              opacity: { duration: 4.5, repeat: Infinity, ease: 'easeInOut' },
-            }}
-            style={{ transformOrigin: '50px 50px' }}
-          >
+          <g className="animate-pro-ring-idle">
             <circle
               cx="50"
               cy="50"
@@ -129,16 +101,12 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
               strokeLinecap="round"
               opacity="0.85"
             />
-          </motion.g>
+          </g>
         ) : (
           /* STATE: ACTIVELY STUDYING IN ROOMS (Signature Dual Pulse Focus Ring Matrix) */
           <g>
             {/* Outer Neon Cyan Tech Ring (Rotating Counter-Clockwise) with 2 Nodes */}
-            <motion.g
-              animate={{ rotate: [360, 0] }}
-              transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
-              style={{ transformOrigin: '50px 50px' }}
-            >
+            <g className="animate-pro-ring-ccw">
               <circle
                 cx="50"
                 cy="50"
@@ -148,19 +116,15 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
                 strokeWidth="1.6"
                 strokeDasharray="18 6 4 6"
               />
-              {/* Outer Tech Nodes at 90Â° and 270Â° */}
+              {/* Outer Tech Nodes at 90° and 270° */}
               <circle cx={50 + (ringRadius + 2.5)} cy="50" r="2.4" fill="#06B6D4" />
               <circle cx={50 + (ringRadius + 2.5)} cy="50" r="1.2" fill="#FFFFFF" />
               <circle cx={50 - (ringRadius + 2.5)} cy="50" r="2.4" fill="#06B6D4" />
               <circle cx={50 - (ringRadius + 2.5)} cy="50" r="1.2" fill="#FFFFFF" />
-            </motion.g>
+            </g>
 
             {/* Inner Emerald Pulse Ring (Rotating Clockwise) with 2 Nodes */}
-            <motion.g
-              animate={{ rotate: [0, 360] }}
-              transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
-              style={{ transformOrigin: '50px 50px' }}
-            >
+            <g className="animate-pro-ring-cw">
               <circle
                 cx="50"
                 cy="50"
@@ -170,12 +134,12 @@ export const ProAvatarRing = React.memo(function ProAvatarRing({
                 strokeWidth="1.8"
                 strokeDasharray="14 4 4 4"
               />
-              {/* Inner Emerald Nodes at 0Â° and 180Â° */}
+              {/* Inner Emerald Nodes at 0° and 180° */}
               <circle cx="50" cy={50 - (ringRadius - 1.5)} r="2.2" fill="#10B981" />
               <circle cx="50" cy={50 - (ringRadius - 1.5)} r="1.1" fill="#FFFFFF" />
               <circle cx="50" cy={50 + (ringRadius - 1.5)} r="2.2" fill="#10B981" />
               <circle cx="50" cy={50 + (ringRadius - 1.5)} r="1.1" fill="#FFFFFF" />
-            </motion.g>
+            </g>
 
             {/* 4 Cardinal Tech Micro-Accents */}
             <line x1="50" y1="6" x2="50" y2="10" stroke="#06B6D4" strokeWidth="1.5" opacity="0.85" />

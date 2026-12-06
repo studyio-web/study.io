@@ -130,14 +130,11 @@ export function Navbar({
       baselineHeightRef.current = getViewportHeight();
     }
 
+    let rafId: number | null = null;
+    const focusTimers: ReturnType<typeof setTimeout>[] = [];
+    let orientationTimer: ReturnType<typeof setTimeout> | null = null;
+
     const checkKeyboard = () => {
-      const currentHeight = getViewportHeight();
-
-      // If user rotated or resized window, adapt baseline
-      if (currentHeight > baselineHeightRef.current) {
-        baselineHeightRef.current = currentHeight;
-      }
-
       const activeEl = document.activeElement as HTMLElement | null;
       const isInput = Boolean(
         activeEl &&
@@ -146,36 +143,64 @@ export function Navbar({
           activeEl.isContentEditable)
       );
 
+      // Fast-path during desktop zoom/resize: skip layout viewport reads when no input is focused
+      if (!isInput) {
+        setIsKeyboardActive((prev) => (prev ? false : prev));
+        return;
+      }
+
+      const currentHeight = getViewportHeight();
+
+      // If user rotated or resized window, adapt baseline
+      if (currentHeight > baselineHeightRef.current) {
+        baselineHeightRef.current = currentHeight;
+      }
+
       // Keyboard is active ONLY IF an input is focused AND the viewport has contracted by > 120px
       const vvDiff = window.visualViewport ? window.innerHeight - window.visualViewport.height : 0;
       const heightShrunk = baselineHeightRef.current - currentHeight > 120;
-      const isKeyboardOpen = isInput && (heightShrunk || vvDiff > 120);
+      const isKeyboardOpen = heightShrunk || vvDiff > 120;
 
       setIsKeyboardActive(isKeyboardOpen);
     };
 
-    const handleFocusChange = () => {
-      // Allow slight delay for virtual keyboard animation to begin or complete
-      setTimeout(checkKeyboard, 50);
-      setTimeout(checkKeyboard, 250);
+    const scheduleCheckKeyboard = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        checkKeyboard();
+      });
     };
 
-    window.visualViewport?.addEventListener('resize', checkKeyboard);
-    window.addEventListener('resize', checkKeyboard);
-    window.addEventListener('focusin', handleFocusChange);
-    window.addEventListener('focusout', handleFocusChange);
-    window.addEventListener('orientationchange', () => {
-      setTimeout(() => {
+    const handleFocusChange = () => {
+      // Allow slight delay for virtual keyboard animation to begin or complete
+      focusTimers.push(setTimeout(checkKeyboard, 50));
+      focusTimers.push(setTimeout(checkKeyboard, 250));
+    };
+
+    const handleOrientationChange = () => {
+      if (orientationTimer) clearTimeout(orientationTimer);
+      orientationTimer = setTimeout(() => {
         baselineHeightRef.current = getViewportHeight();
         checkKeyboard();
       }, 300);
-    });
+    };
+
+    window.visualViewport?.addEventListener('resize', scheduleCheckKeyboard);
+    window.addEventListener('resize', scheduleCheckKeyboard);
+    window.addEventListener('focusin', handleFocusChange);
+    window.addEventListener('focusout', handleFocusChange);
+    window.addEventListener('orientationchange', handleOrientationChange);
 
     return () => {
-      window.visualViewport?.removeEventListener('resize', checkKeyboard);
-      window.removeEventListener('resize', checkKeyboard);
+      window.visualViewport?.removeEventListener('resize', scheduleCheckKeyboard);
+      window.removeEventListener('resize', scheduleCheckKeyboard);
       window.removeEventListener('focusin', handleFocusChange);
       window.removeEventListener('focusout', handleFocusChange);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      focusTimers.forEach(clearTimeout);
+      if (orientationTimer) clearTimeout(orientationTimer);
     };
   }, []);
 

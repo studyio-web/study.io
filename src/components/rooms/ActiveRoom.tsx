@@ -574,6 +574,18 @@ export default function ActiveRoom({
   const isRoomHorizontalLockRef = useRef<boolean | null>(null);
   const roomRafIdRef = useRef<number | null>(null);
   const roomContainerWidthRef = useRef(0);
+  const roomSwipeEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isRoomSwipeActive, setIsRoomSwipeActive] = useState(false);
+
+  const scheduleRoomSwipeDeactivate = useCallback((delayMs: number) => {
+    if (roomSwipeEndTimerRef.current) {
+      clearTimeout(roomSwipeEndTimerRef.current);
+    }
+    roomSwipeEndTimerRef.current = setTimeout(() => {
+      roomSwipeEndTimerRef.current = null;
+      setIsRoomSwipeActive(false);
+    }, delayMs);
+  }, []);
 
   const handleSelectRoomTab = useCallback((targetTab: 'home' | 'chat' | 'settings') => {
     hapticTick();
@@ -693,13 +705,18 @@ export default function ActiveRoom({
   // Sync track when roomTab changes (e.g. from header button click)
   useEffect(() => {
     const idx = Math.max(0, roomTabs.indexOf(roomTab));
+    const prevIdx = currentRoomIdxRef.current;
     currentRoomIdxRef.current = idx;
 
     if (roomSwipeTrackRef.current && !isRoomDraggingRef.current && !isRoomSwipeTransitioningRef.current) {
+      if (prevIdx !== idx) {
+        setIsRoomSwipeActive(true);
+        scheduleRoomSwipeDeactivate(280);
+      }
       roomSwipeTrackRef.current.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
       roomSwipeTrackRef.current.style.transform = `translate3d(-${idx * (100 / roomTabs.length)}%, 0, 0)`;
     }
-  }, [roomTab, roomTabs]);
+  }, [roomTab, roomTabs, scheduleRoomSwipeDeactivate]);
 
   // If host status changes and user is on settings when not host, fall back to chat
   useEffect(() => {
@@ -761,6 +778,11 @@ export default function ActiveRoom({
       isRoomHorizontalLockRef.current = null;
       isRoomDraggingRef.current = false;
       roomDragXRef.current = 0;
+      if (roomSwipeEndTimerRef.current) {
+        clearTimeout(roomSwipeEndTimerRef.current);
+        roomSwipeEndTimerRef.current = null;
+      }
+      setIsRoomSwipeActive(true);
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -790,6 +812,7 @@ export default function ActiveRoom({
           // Vertical scroll dominant: pass control entirely to native browser vertical scroll
           isRoomHorizontalLockRef.current = false;
           roomTouchStartRef.current = null;
+          setIsRoomSwipeActive(false);
           return;
         }
       }
@@ -833,6 +856,7 @@ export default function ActiveRoom({
         roomTouchStartRef.current = null;
         isRoomHorizontalLockRef.current = null;
         isRoomDraggingRef.current = false;
+        setIsRoomSwipeActive(false);
         return;
       }
 
@@ -877,10 +901,12 @@ export default function ActiveRoom({
         setTimeout(() => {
           isRoomSwipeTransitioningRef.current = false;
         }, 240);
+        scheduleRoomSwipeDeactivate(280);
       } else {
         setTimeout(() => {
           isRoomSwipeTransitioningRef.current = false;
         }, 240);
+        scheduleRoomSwipeDeactivate(260);
       }
     };
 
@@ -897,8 +923,11 @@ export default function ActiveRoom({
       if (roomRafIdRef.current !== null) {
         cancelAnimationFrame(roomRafIdRef.current);
       }
+      if (roomSwipeEndTimerRef.current) {
+        clearTimeout(roomSwipeEndTimerRef.current);
+      }
     };
-  }, [isRoomNonSwipable, roomTabs]);
+  }, [isRoomNonSwipable, roomTabs, scheduleRoomSwipeDeactivate]);
 
   // Host Settings Form State
   const [editName, setEditName] = useState('');
@@ -3195,28 +3224,7 @@ CREATE POLICY "Hosts can update their own study rooms"
         isScreenShaking ? 'animate-classic-nudge-shake' : ''
       }`}
     >
-      <style>{`
-        @keyframes classicNudgeShake {
-          0%, 100% { transform: translate(0, 0) rotate(0deg); }
-          15% { transform: translate(-5px, 3px) rotate(-0.75deg); }
-          30% { transform: translate(5px, -3px) rotate(0.75deg); }
-          45% { transform: translate(-4px, 2px) rotate(-0.5deg); }
-          60% { transform: translate(4px, -2px) rotate(0.5deg); }
-          75% { transform: translate(-2px, 1px) rotate(-0.25deg); }
-          90% { transform: translate(1px, -0.5px) rotate(0deg); }
-        }
-        .animate-classic-nudge-shake {
-          animation: classicNudgeShake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-        }
-        @keyframes classicNudgePulse {
-          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0)); }
-          50% { transform: scale(1.08); filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.85)); }
-        }
-        .animate-nudged-avatar {
-          animation: classicNudgePulse 0.75s ease-in-out infinite;
-        }
-      `}</style>
-      <header className="shrink-0 flex items-center justify-between px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3.5 border-b border-[var(--border)] md:border-b-0 bg-[#0c1017]/95 md:bg-transparent backdrop-blur-xl md:backdrop-blur-none pt-[max(env(safe-area-inset-top,0px)+12px,32px)] sm:pt-2.5 md:pt-4 z-30 transition-all">
+      <header className="shrink-0 flex items-center justify-between px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3.5 border-b border-[var(--border)] md:border-b-0 bg-[#0c1017]/95 md:bg-transparent pt-[max(env(safe-area-inset-top,0px)+12px,32px)] sm:pt-2.5 md:pt-4 z-30">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -3224,7 +3232,7 @@ CREATE POLICY "Hosts can update their own study rooms"
               hapticTick();
               onBack();
             }}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] border border-white/10 hover:border-white/20 text-slate-200 hover:text-white transition-all flex items-center justify-center cursor-pointer shrink-0 touch-manipulation shadow-sm active:scale-95"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:bg-white/[0.18] border border-white/10 hover:border-white/20 text-slate-200 hover:text-white transition-colors duration-150 flex items-center justify-center cursor-pointer shrink-0 touch-manipulation shadow-sm active:scale-95"
             aria-label="Leave study room"
             title="Leave study room"
           >
@@ -3249,11 +3257,11 @@ CREATE POLICY "Hosts can update their own study rooms"
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="flex bg-black/60 border border-[var(--border)] p-1 rounded-full shadow-inner backdrop-blur-md gap-0.5 sm:gap-1">
+          <div className="flex bg-black/80 border border-[var(--border)] p-1 rounded-full shadow-inner gap-0.5 sm:gap-1">
             <button
               type="button"
               onClick={() => handleSelectRoomTab('home')}
-              className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-all min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none active:scale-95 ${
+              className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-colors duration-150 min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                 roomTab === 'home'
                   ? 'bg-white/[0.14] border border-white/20 text-white shadow-sm'
                   : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
@@ -3265,7 +3273,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             <button
               type="button"
               onClick={() => handleSelectRoomTab('chat')}
-              className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-all min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none relative active:scale-95 ${
+              className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-colors duration-150 min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none relative active:scale-95 ${
                 roomTab === 'chat'
                   ? 'bg-white/[0.14] border border-white/20 text-white shadow-sm'
                   : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
@@ -3286,7 +3294,7 @@ CREATE POLICY "Hosts can update their own study rooms"
               <button
                 type="button"
                 onClick={() => handleSelectRoomTab('settings')}
-                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-all min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none active:scale-95 ${
+                className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-colors duration-150 min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none active:scale-95 ${
                   roomTab === 'settings'
                     ? 'bg-white/[0.14] border border-white/20 text-white shadow-sm'
                     : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
@@ -3306,22 +3314,22 @@ CREATE POLICY "Hosts can update their own study rooms"
         className="flex-1 min-h-0 w-full overflow-hidden relative select-none touch-pan-y"
         style={{
           touchAction: 'pan-y pinch-zoom',
-          contain: 'layout size',
         }}
       >
         <div
           ref={roomSwipeTrackRef}
-          className="flex w-full h-full min-h-0 flex-1 will-change-transform"
+          className="flex w-full h-full min-h-0 flex-1"
           style={{
             width: `${roomTabs.length * 100}%`,
             transform: `translate3d(-${activeRoomTabIdx * (100 / roomTabs.length)}%, 0, 0)`,
             transition: 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
-            backfaceVisibility: 'hidden',
-            WebkitBackfaceVisibility: 'hidden',
+            willChange: isRoomSwipeActive ? 'transform' : undefined,
           }}
         >
-          {roomTabs.map((tab) => {
+          {roomTabs.map((tab, idx) => {
             const isActive = tab === roomTab;
+            const isNeighbor = Math.abs(idx - activeRoomTabIdx) <= 1;
+            const isVisible = isActive || (isRoomSwipeActive && isNeighbor);
             return (
               <div
                 key={tab}
@@ -3330,6 +3338,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                 }`}
                 style={{
                   width: `${100 / roomTabs.length}%`,
+                  visibility: isVisible ? 'visible' : 'hidden',
                   WebkitOverflowScrolling: 'touch',
                 }}
               >
@@ -3354,7 +3363,7 @@ CREATE POLICY "Hosts can update their own study rooms"
               return (
                 <div
                   key={u.user_id}
-                  className="flex flex-col items-center gap-2 group relative transition-all duration-300 select-none"
+                  className="flex flex-col items-center gap-2 group relative transition-opacity duration-200 select-none"
                 >
                   <div
                     onClick={() => {
@@ -3395,7 +3404,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                         <p
                           className={`text-sm font-bold truncate max-w-[100px] ${
                             isCurrentUser
-                              ? 'text-amber-400 drop-shadow-[0_0_8px_rgba(245,158,11,0.45)]'
+                              ? 'text-amber-400 [text-shadow:0_0_8px_rgba(245,158,11,0.45)]'
                               : 'text-slate-200'
                           }`}
                           title={u.username}
@@ -3422,7 +3431,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                     <p
                       className={`text-sm font-mono mt-1 font-bold tracking-wider transition-colors ${
                         isStudying
-                          ? 'text-amber-400 drop-shadow-[0_0_8px_rgba(245,158,11,0.5)]'
+                          ? 'text-amber-400 [text-shadow:0_0_8px_rgba(245,158,11,0.5)]'
                           : 'text-slate-300'
                       }`}
                     >
@@ -3486,7 +3495,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                       data-no-room-swipe="true"
                       className="absolute bottom-[max(calc(env(safe-area-inset-bottom,0px)+22px),28px)] sm:bottom-7 md:bottom-8 left-1/2 -translate-x-1/2 z-30 pointer-events-auto select-none animate-in fade-in slide-in-from-bottom-2 duration-200"
                     >
-                      <div className="flex items-center gap-2 sm:gap-3 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-[#0c1017]/95 backdrop-blur-2xl border border-white/20 shadow-[0_12px_40px_rgba(0,0,0,0.85)] transition-all">
+                      <div className="flex items-center gap-2 sm:gap-3 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-[#0c1017]/[0.97] border border-white/20 shadow-[0_12px_40px_rgba(0,0,0,0.85)]">
                         {/* Live Indicator & Timer Readout */}
                         <div className="flex items-center gap-2 pr-2.5 border-r border-white/15">
                           <span className="relative flex h-2.5 w-2.5">
@@ -3738,7 +3747,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 src={avatarUrl}
                                 name={username}
                                 size={36}
-                                className={`rounded-full border transition-all ${
+                                className={`rounded-full border transition-colors duration-150 ${
                                   isStudying
                                     ? 'border-amber-500 ring-2 ring-amber-500/30 shadow-[0_0_8px_rgba(245,158,11,0.4)]'
                                     : 'border-white/10'
@@ -3762,10 +3771,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                                     className="group/msg"
                                   >
                                     <div
-                                      className={`w-fit max-w-full px-3.5 sm:px-4 py-2 sm:py-2.5 text-sm leading-relaxed transition-all break-words chat-message chat-bubble selectable-text ${
+                                      className={`w-fit max-w-full px-3.5 sm:px-4 py-2 sm:py-2.5 text-sm leading-relaxed transition-colors duration-150 break-words chat-message chat-bubble selectable-text ${
                                         isMe
-                                          ? 'bg-gradient-to-br from-slate-800/95 via-slate-800/85 to-slate-900/95 border border-slate-600/60 text-slate-100 shadow-[0_2px_12px_rgba(0,0,0,0.4)] backdrop-blur-md hover:border-slate-500/70'
-                                          : 'bg-white/[0.05] border border-white/[0.1] text-slate-100 shadow-md hover:border-white/20'
+                                          ? 'bg-gradient-to-br from-slate-800 via-slate-800/95 to-slate-900 border border-slate-600/60 text-slate-100 shadow-[0_2px_12px_rgba(0,0,0,0.4)] hover:border-slate-500/70'
+                                          : 'bg-white/[0.06] border border-white/[0.1] text-slate-100 shadow-md hover:border-white/20'
                                       } ${
                                         isMe
                                           ? `rounded-2xl ${isFirst ? 'rounded-tr-md' : 'rounded-tr-md'} ${isLast ? 'rounded-br-2xl' : 'rounded-br-md'}`
@@ -3781,7 +3790,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                           }}
                                           role="button"
                                           tabIndex={0}
-                                          className={`mb-2 px-2.5 py-1.5 rounded-xl text-xs border-l-2 flex flex-col gap-0.5 cursor-pointer transition-all select-none max-w-full overflow-hidden ${
+                                          className={`mb-2 px-2.5 py-1.5 rounded-xl text-xs border-l-2 flex flex-col gap-0.5 cursor-pointer transition-colors duration-150 select-none max-w-full overflow-hidden ${
                                             isMe
                                               ? 'bg-white/[0.07] border-slate-400 hover:bg-white/[0.12] text-slate-200'
                                               : 'bg-white/[0.05] border-slate-500/60 hover:bg-white/[0.08] text-slate-300'
@@ -3837,11 +3846,11 @@ CREATE POLICY "Hosts can update their own study rooms"
             </div>
 
             {/* Input Form Dock positioned neatly at bottom above safe area / keyboard */}
-            <form onSubmit={handleSendMessage} className="px-3 pt-2 pb-[max(env(safe-area-inset-bottom,0px),12px)] md:pb-4 md:pt-4 md:px-4 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md md:bg-transparent md:border-t-0 md:backdrop-blur-none shrink-0 z-20">
+            <form onSubmit={handleSendMessage} className="px-3 pt-2 pb-[max(env(safe-area-inset-bottom,0px),12px)] md:pb-4 md:pt-4 md:px-4 border-t border-[var(--border)] bg-[var(--surface)]/95 md:bg-transparent md:border-t-0 shrink-0 z-20">
               <div className="max-w-3xl w-full mx-auto relative">
                 {/* Replying Preview Bar */}
                 {replyingTo && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-2 rounded-xl bg-[#0c1017]/95 border border-white/15 backdrop-blur-md shadow-md animate-in fade-in slide-in-from-bottom-1 duration-150">
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-2 rounded-xl bg-[#0c1017]/[0.98] border border-white/15 shadow-md animate-in fade-in slide-in-from-bottom-1 duration-150">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="w-5 h-5 rounded-md bg-white/[0.08] border border-white/15 flex items-center justify-center shrink-0">
                         <Reply className="w-3 h-3 text-slate-300" />
@@ -3868,7 +3877,7 @@ CREATE POLICY "Hosts can update their own study rooms"
 
                 {/* Mention Suggestion Autocomplete Popup */}
                 {mentionQuery !== null && filteredMentionUsers.length > 0 && (
-                  <div className="absolute bottom-full mb-2 left-0 right-0 max-w-sm bg-[#0c1017]/95 backdrop-blur-xl border border-white/15 rounded-2xl p-1.5 shadow-2xl z-30 max-h-48 overflow-y-auto animate-in fade-in slide-in-from-bottom-2 duration-150">
+                  <div className="absolute bottom-full mb-2 left-0 right-0 max-w-sm bg-[#0c1017]/[0.98] border border-white/15 rounded-2xl p-1.5 shadow-2xl z-30 max-h-48 overflow-y-auto animate-in fade-in slide-in-from-bottom-2 duration-150">
                     <div className="px-2 py-1 text-[10px] font-hud font-bold text-neutral-400 uppercase tracking-wider border-b border-white/5 mb-1 flex items-center justify-between">
                       <span>Mention Scholar</span>
                       <span className="text-[9px] font-mono text-neutral-500">@{mentionQuery}</span>
@@ -3901,7 +3910,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                   </div>
                 )}
 
-                <div className="w-full bg-[var(--surface-2)] border border-[var(--border)] focus-within:border-[var(--accent)]/60 focus-within:ring-2 focus-within:ring-[var(--accent)]/20 rounded-2xl p-1.5 pl-4 flex items-center gap-2 transition-all shadow-inner">
+                <div className="w-full bg-[var(--surface-2)] border border-[var(--border)] focus-within:border-[var(--accent)]/60 focus-within:ring-2 focus-within:ring-[var(--accent)]/20 rounded-2xl p-1.5 pl-4 flex items-center gap-2 transition-colors duration-150 shadow-inner">
                   <input
                     ref={chatInputRef}
                     type="text"
@@ -3914,7 +3923,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                   <button
                     type="submit"
                     disabled={!newMessage.trim() || isSending}
-                    className="px-4 sm:px-5 py-2.5 rounded-xl font-hud font-bold text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 shadow-sm"
+                    className="px-4 sm:px-5 py-2.5 rounded-xl font-hud font-bold text-xs uppercase tracking-wider hover:brightness-110 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-opacity duration-150 cursor-pointer flex items-center justify-center gap-1.5 shrink-0 shadow-sm"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 0 15px var(--glow)' }}
                   >
                     <Send className="w-3.5 h-3.5" />
@@ -3931,7 +3940,7 @@ CREATE POLICY "Hosts can update their own study rooms"
           <div className="w-full flex-1 min-h-0 overflow-y-auto p-4 scrollbar-thin" style={{ WebkitOverflowScrolling: 'touch' }}>
             <div className="max-w-2xl mx-auto w-full py-4 sm:py-6 space-y-6 animate-in fade-in duration-200 pb-28 md:pb-24">
             {/* Host Banner */}
-            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-[#0c1017]/95 border border-white/15 p-5 sm:p-6 shadow-xl backdrop-blur-xl">
+            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-[#0c1017]/[0.98] border border-white/15 p-5 sm:p-6 shadow-xl">
               <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/[0.04] rounded-full blur-2xl pointer-events-none" />
               <div className="relative z-10 space-y-2">
                 <div className="flex items-center justify-between gap-3">

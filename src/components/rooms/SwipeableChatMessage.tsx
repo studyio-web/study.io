@@ -174,7 +174,7 @@ export const SwipeableChatMessage = React.memo(function SwipeableChatMessage({
           }}
         >
           <div
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all ${
+            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-transform duration-150 ${
               hasTriggeredHaptic
                 ? 'bg-slate-700/80 text-white border border-slate-500 shadow-[0_0_12px_rgba(255,255,255,0.25)] scale-110'
                 : 'bg-white/[0.08] text-neutral-300 border border-white/15'
@@ -188,7 +188,8 @@ export const SwipeableChatMessage = React.memo(function SwipeableChatMessage({
       {/* Main Draggable Message Bubble */}
       <div
         ref={bubbleRef}
-        className={`w-fit max-w-full will-change-transform relative z-10 flex items-center gap-1.5 ${
+        style={{ willChange: isSwiping ? 'transform' : undefined }}
+        className={`w-fit max-w-full relative z-10 flex items-center gap-1.5 ${
           isMe ? 'flex-row-reverse' : 'flex-row'
         }`}
       >

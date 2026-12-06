@@ -1161,7 +1161,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                 <button
                   type="button"
                   onClick={() => setIsExploreView(false)}
-                  className="p-2 sm:px-3 sm:py-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 font-hud-mono text-xs uppercase"
+                  className="p-2 sm:px-3 sm:py-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 flex items-center gap-1.5 font-hud-mono text-xs uppercase"
                   title="Back to My Rooms"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -1183,7 +1183,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                   type="button"
                   onClick={() => refreshAll(true)}
                   disabled={isLoadingExplorer}
-                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
                   title="Refresh room telemetry"
                   aria-label="Refresh room telemetry"
                 >
@@ -1198,7 +1198,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                     setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
                     setIsCreateModalOpen(true);
                   }}
-                  className="px-3.5 py-2 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm font-hud-mono text-xs font-bold uppercase tracking-wider"
+                  className="px-3.5 py-2 rounded-lg transition-colors duration-150 flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm font-hud-mono text-xs font-bold uppercase tracking-wider"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                   title="Create Room"
                 >
@@ -1219,7 +1219,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             {/* Search & Filter Bar */}
             {(explorerRooms.length > 0 || !isLoadingExplorer) && (
               <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm focus-within:border-[var(--accent)]/50 focus-within:ring-1 focus-within:ring-[var(--accent)]/20 transition-all relative z-10">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm focus-within:border-[var(--accent)]/50 focus-within:ring-1 focus-within:ring-[var(--accent)]/20 transition-colors duration-150 relative z-10">
                   <div className="flex-1 flex items-center gap-3 px-1">
                     <Search className="w-5 h-5 text-[var(--text-dim)] flex-shrink-0" />
                     <input
@@ -1246,7 +1246,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                         key={ft}
                         type="button"
                         onClick={() => setFilterType(ft)}
-                        className={`px-2.5 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer ${filterType === ft
+                        className={`px-2.5 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-colors duration-150 cursor-pointer ${filterType === ft
                             ? 'shadow-sm'
                             : 'bg-fg/[0.04] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
                           }`}
@@ -1312,7 +1312,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                             setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
                             setIsCreateModalOpen(true);
                           }}
-                          className="px-3.5 py-1.5 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
+                          className="px-3.5 py-1.5 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-opacity duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                         >
                           <Plus className="w-3.5 h-3.5 stroke-[3]" />
@@ -1388,7 +1388,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 <button
                                   type="button"
                                   onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                  className={`p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
+                                  className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
                                       ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
                                       : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
                                     }`}
@@ -1404,7 +1404,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                     e.stopPropagation();
                                     handleJoinClick(room);
                                   }}
-                                  className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center gap-1 shadow-sm"
+                                  className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-opacity duration-150 cursor-pointer flex items-center gap-1 shadow-sm"
                                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                                 >
                                   {room.is_private && <Lock className="w-3 h-3" />}
@@ -1517,7 +1517,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                   <button
                                     type="button"
                                     onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                    className={`p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
+                                    className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
                                         ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
                                         : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
                                       }`}
@@ -1533,7 +1533,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                       e.stopPropagation();
                                       handleJoinClick(room);
                                     }}
-                                    className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center gap-1 shadow-sm"
+                                    className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-opacity duration-150 cursor-pointer flex items-center gap-1 shadow-sm"
                                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                                   >
                                     {room.is_private && <Lock className="w-3 h-3" />}
@@ -1573,7 +1573,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                   type="button"
                   onClick={() => refreshAll(true)}
                   disabled={isLoadingMyRooms}
-                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
                   title="Refresh room telemetry"
                   aria-label="Refresh room telemetry"
                 >
@@ -1587,7 +1587,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                     fetchExplorerRooms(explorerRooms.length === 0);
                     setIsExploreView(true);
                   }}
-                  className="px-3.5 py-2 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm"
+                  className="px-3.5 py-2 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider transition-opacity duration-150 flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                   title="Explore Rooms"
                 >
@@ -1655,7 +1655,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                             fetchExplorerRooms(explorerRooms.length === 0);
                             setIsExploreView(true);
                           }}
-                          className="px-4 py-2 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
+                          className="px-4 py-2 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-opacity duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 4px 15px var(--glow)' }}
                         >
                           <Compass className="w-3.5 h-3.5" />
@@ -1728,7 +1728,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                               <button
                                 type="button"
                                 onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                className={`p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
+                                className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
                                     ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
                                     : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
                                   }`}
@@ -1813,7 +1813,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 <button
                                   type="button"
                                   onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                  className={`p-2 rounded-xl transition-all cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
+                                  className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
                                       ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
                                       : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
                                     }`}
