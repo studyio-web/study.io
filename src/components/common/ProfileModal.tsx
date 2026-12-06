@@ -355,7 +355,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: "easeInOut" }}
             onClick={handleClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/80"
             aria-hidden="true"
           />
 
@@ -366,11 +366,11 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             exit={{ opacity: 0, scale: 0.95 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
             data-no-swipe="true"
-            className="bg-white/[0.07] backdrop-blur-3xl border border-white/20 rounded-2xl w-full max-w-md my-auto max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-[0_8px_32px_rgba(0,0,0,0.7)] relative z-10 touch-pan-y"
+            className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl w-full max-w-md my-auto max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-2xl relative z-10 touch-pan-y"
             style={{ touchAction: 'pan-y' }}
           >
             {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-white/10 shrink-0 bg-white/[0.02]">
+        <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-[var(--border)] shrink-0 bg-[var(--surface)]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
               <User className="w-5 h-5" />
@@ -395,7 +395,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
 
         <div className="p-6 space-y-6">
           {/* Compact Top Header with Avatar Picker */}
-          <div className="flex flex-col gap-3 bg-white/[0.05] backdrop-blur-xl border border-white/10 p-4 rounded-xl shadow-[inset_0_1px_10px_rgba(255,255,255,0.02)]">
+          <div className="flex flex-col gap-3 bg-[var(--surface-2)] border border-[var(--border)] p-4 rounded-xl">
             <div className="flex items-center gap-4">
               <button
                 type="button"
@@ -424,7 +424,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                 <div className="font-bold text-base text-white truncate">{displayName || resolveScholarName(user)}</div>
                 <div className="text-sm text-neutral-400 font-mono truncate mt-0.5">@{cleanedHandle || resolveScholarHandle(user) || 'handle'}</div>
                 
-                <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border bg-white/[0.05] backdrop-blur-sm" style={{ borderColor: getRankTheme(userRank.tier).accent, color: getRankTheme(userRank.tier).accent }}>
+                <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border bg-[var(--surface)]" style={{ borderColor: getRankTheme(userRank.tier).accent, color: getRankTheme(userRank.tier).accent }}>
                   <span className="text-[10px] font-black uppercase tracking-wider">
                     {userRank.name.toUpperCase()}
                   </span>
@@ -434,7 +434,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             
             {/* Presets Row - Perfectly fits all 6 presets + vault trigger without horizontal overflow or swiping */}
             <div className="pt-2 mt-2 border-t border-white/5 pb-1 w-full overflow-hidden" data-no-swipe="true">
-              <div className="flex items-center justify-between w-full p-1.5 sm:p-2 bg-white/[0.02] border border-white/[0.06] rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between w-full p-1.5 sm:p-2 bg-[var(--bg)] border border-[var(--border)] rounded-xl overflow-hidden">
                 {PRESET_AVATARS.map((url, i) => {
                   const resolvedPreset = resolveAvatarImage(url);
                   const isActive = normalizeAvatar(avatarUrl) === normalizeAvatar(url);
@@ -458,7 +458,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                 <button
                   type="button"
                   onClick={() => setIsVaultOpen(true)}
-                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl border border-dashed border-white/20 bg-white/[0.03] flex items-center justify-center text-zinc-400 hover:text-amber-400 hover:border-amber-400/50 hover:bg-amber-500/[0.05] transition-all cursor-pointer shrink-0"
+                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl border border-dashed border-white/20 bg-[var(--surface)] flex items-center justify-center text-zinc-400 hover:text-amber-400 hover:border-amber-400/50 hover:bg-amber-500/[0.05] transition-all cursor-pointer shrink-0"
                   title="More Avatars"
                 >
                   <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -492,10 +492,10 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                 maxLength={30}
                 value={displayName}
                 onChange={e => setDisplayName(e.target.value)}
-                className={`w-full bg-white/[0.05] backdrop-blur-xl border rounded-lg px-4 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:ring-1 transition-all font-mono shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] ${
+                className={`w-full bg-[var(--surface-2)] border rounded-lg px-4 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:ring-1 transition-all font-mono shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] ${
                   !displayNameIsAppropriate
                     ? 'border-amber-500/80 focus:border-amber-500 focus:ring-amber-500'
-                    : 'border-white/10 focus:border-cyan-500/80 focus:ring-cyan-500/80'
+                    : 'border-[var(--border)] focus:border-cyan-500/80 focus:ring-cyan-500/80'
                 }`}
               />
               {!displayNameIsAppropriate && (
@@ -519,7 +519,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                   value={username}
                   disabled={isCooldownActive}
                   onChange={(e) => setUsername(sanitizeHandleInput(e.target.value.replace(/^@/, '')))}
-                  className="w-full bg-white/[0.05] backdrop-blur-xl border border-white/10 rounded-lg pl-9 pr-4 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-cyan-500/80 focus:ring-1 focus:ring-cyan-500/80 transition-all font-mono disabled:opacity-50 disabled:cursor-not-allowed shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)]"
+                  className="w-full bg-[var(--surface-2)] border border-[var(--border)] rounded-lg pl-9 pr-4 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-cyan-500/80 focus:ring-1 focus:ring-cyan-500/80 transition-all font-mono disabled:opacity-50 disabled:cursor-not-allowed shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)]"
                 />
               </div>
               <div className="mt-1.5 text-[10px] font-mono">
@@ -545,7 +545,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                 type="button"
                 onClick={handleClose}
                 disabled={isSaving}
-                className="flex-1 py-3 px-4 rounded-lg border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] backdrop-blur-xl text-neutral-200 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)]"
+                className="flex-1 py-3 px-4 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] hover:bg-white/[0.08] text-neutral-200 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -589,7 +589,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2, ease: "easeInOut" }}
               onClick={() => setIsVaultOpen(false)}
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+              className="fixed inset-0 bg-black/80"
               aria-hidden="true"
             />
 
@@ -599,11 +599,11 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ type: "spring", damping: 25, stiffness: 300 }}
               data-no-swipe="true"
-              className="bg-white/[0.07] backdrop-blur-3xl border border-amber-500/20 rounded-2xl w-full max-w-xl my-auto max-h-[85vh] overflow-y-auto overflow-x-hidden shadow-[0_8px_32px_rgba(0,0,0,0.7)] relative flex flex-col z-10 touch-pan-y"
+              className="bg-[var(--surface)] border border-amber-500/20 rounded-2xl w-full max-w-xl my-auto max-h-[85vh] overflow-y-auto overflow-x-hidden shadow-2xl relative flex flex-col z-10 touch-pan-y"
               style={{ touchAction: 'pan-y' }}
             >
             {/* Vault Header */}
-            <div className="flex items-center justify-between px-6 py-5 border-b border-white/10 shrink-0 bg-white/[0.02]">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-[var(--border)] shrink-0 bg-[var(--surface)]">
               <div>
                 <h3 className="font-bold text-lg text-white leading-tight uppercase tracking-wider">
                   CHOOSE SCHOLAR AVATAR

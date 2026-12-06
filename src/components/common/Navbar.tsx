@@ -670,7 +670,7 @@ export function Navbar({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: -6 }}
                 transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-                className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-[var(--surface)] backdrop-blur-2xl border border-[var(--border)] shadow-card p-4 z-50 overflow-hidden"
+                className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-4 z-50 overflow-hidden"
               >
                 {/* Subtle ambient accent glow */}
                 <div
@@ -714,7 +714,7 @@ export function Navbar({
                 </div>
 
                 {/* Gamification Progress Card */}
-                <div className="my-3 p-3 rounded-xl bg-fg/[0.03] backdrop-blur-md border border-fg/[0.08] relative z-10">
+                <div className="my-3 p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] relative z-10">
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <span className="text-[var(--text-dim)] font-hud text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5">
                       <Trophy className="w-3.5 h-3.5 text-amber-400" />
