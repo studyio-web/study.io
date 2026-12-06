@@ -60,7 +60,7 @@ export async function applyScholarProfileUpdate(
       };
     }
 
-    const [{ data: currentProfile }, { data: existing }] = await Promise.all([
+    let [{ data: currentProfile, error: currentProfileError }, { data: existing }] = await Promise.all([
       dbClient
         .from('profiles')
         .select('username, username_updated_at, is_onboarded')
@@ -73,6 +73,28 @@ export async function applyScholarProfileUpdate(
         .neq('id', user.id)
         .maybeSingle(),
     ]);
+
+    if (
+      dbClient !== client &&
+      currentProfileError?.message?.toLowerCase().includes('api key')
+    ) {
+      dbClient = client;
+      const fallbackRes = await Promise.all([
+        dbClient
+          .from('profiles')
+          .select('username, username_updated_at, is_onboarded')
+          .eq('id', user.id)
+          .maybeSingle(),
+        dbClient
+          .from('profiles')
+          .select('id')
+          .eq('username', cleanHandle)
+          .neq('id', user.id)
+          .maybeSingle(),
+      ]);
+      currentProfile = fallbackRes[0].data;
+      existing = fallbackRes[1].data;
+    }
 
     const prevHandle = (currentProfile?.username || '').trim().toLowerCase();
     const isPrevPlaceholder = !prevHandle || prevHandle === 'scholar';
@@ -116,6 +138,21 @@ export async function applyScholarProfileUpdate(
       .upsert(updatePayload, { onConflict: 'id' })
       .select('*')
       .maybeSingle();
+
+    // Retry with authenticated user client if service-role admin client returned an Invalid API key error
+    if (
+      dbClient !== client &&
+      upsertError?.message?.toLowerCase().includes('api key')
+    ) {
+      dbClient = client;
+      const retryUserClient = await dbClient
+        .from('profiles')
+        .upsert(updatePayload, { onConflict: 'id' })
+        .select('*')
+        .maybeSingle();
+      upserted = retryUserClient.data;
+      upsertError = retryUserClient.error;
+    }
 
     // Retry cleanly if any optional schema column (e.g. username_updated_at / daily_goal_minutes) is absent
     if (upsertError && upsertError.code === '42703') {
