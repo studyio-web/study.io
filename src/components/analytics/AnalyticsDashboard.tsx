@@ -17,8 +17,7 @@ import {
 } from '../../lib/utils';
 import {
   calculateNonOverlappingSeconds,
-  calculateNonOverlappingSecondsInRange,
-  expandSessionsByLocalDay,
+  expandSessionsWithLateNightGrace,
 } from '../../lib/nonOverlappingTime';
 import {
   Calendar as CalendarIcon,
@@ -111,7 +110,7 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
   const dailyGoalSeconds = dailyGoalHours * 3600;
 
   // -------------------------------------------------------------
-  // Helper: Expand valid sessions at local midnight boundaries & index by date
+  // Helper: Expand valid sessions at local midnight + 4 AM grace boundaries & index by date
   // -------------------------------------------------------------
   const validLocalSegments = useMemo(() => {
     const valid = sessions.filter(s => {
@@ -119,7 +118,7 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
       const duration = Number((s as any).credited_seconds ?? (s as any).creditedSeconds ?? s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? (s as any).seconds ?? 0);
       return rawName !== 'unassigned' && duration > 0;
     });
-    return expandSessionsByLocalDay(valid);
+    return expandSessionsWithLateNightGrace(valid);
   }, [sessions]);
 
   const sessionsByDateMap = useMemo(() => {
@@ -144,25 +143,30 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
     const now = new Date();
     const validSegments = validLocalSegments.filter(seg => {
       const rawName = ((seg as any).subject_name || seg.subjectName || (seg as any).subject?.name || (seg as any).subject || '').trim().toLowerCase();
-      return Boolean(rawName) && rawName !== 'unassigned' && seg.segmentSeconds > 0;
+      return rawName !== 'unassigned' && seg.segmentSeconds > 0;
     });
 
-    // 1. Focus Time of This Month (local calendar month clipped cleanly at boundaries)
-    const startOfMonthMs = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).getTime();
-    const endOfMonthExclusiveMs = new Date(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
-    const thisMonthFocusSec = calculateNonOverlappingSecondsInRange(validSegments, startOfMonthMs, endOfMonthExclusiveMs);
+    // 1. Focus Time of This Month
+    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const thisMonthFocusSec = calculateNonOverlappingSeconds(
+      validSegments.filter(seg => seg.dateKey.startsWith(monthPrefix))
+    );
 
-    // 2. Focus Time of This Week (Monday 00:00 - next Monday 00:00 local)
+    // 2. Focus Time of This Week (Monday - Sunday)
     const dayOfWeek = now.getDay();
     const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const currentWeekMonStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon, 0, 0, 0, 0);
-    const nextWeekMonStart = new Date(currentWeekMonStart.getFullYear(), currentWeekMonStart.getMonth(), currentWeekMonStart.getDate() + 7, 0, 0, 0, 0);
-    const thisWeekFocusSec = calculateNonOverlappingSecondsInRange(validSegments, currentWeekMonStart.getTime(), nextWeekMonStart.getTime());
+    const currentWeekMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    const weekStartStr = getLocalDateString(currentWeekMon);
+    const weekEndStr = getLocalDateString(currentWeekMon, 6);
+    const thisWeekFocusSec = calculateNonOverlappingSeconds(
+      validSegments.filter(seg => seg.dateKey >= weekStartStr && seg.dateKey <= weekEndStr)
+    );
 
-    // 3. Focus Time of Today (00:00 local today - 00:00 local tomorrow)
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
-    const todayFocusSec = calculateNonOverlappingSecondsInRange(validSegments, todayStart.getTime(), tomorrowStart.getTime());
+    // 3. Focus Time of Today
+    const currentTodayStr = getLocalDateString(now);
+    const todayFocusSec = calculateNonOverlappingSeconds(
+      validSegments.filter(seg => seg.dateKey === currentTodayStr)
+    );
 
     return {
       thisMonthFocusSec,
@@ -1222,7 +1226,7 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
       </div>
 
       {/* Premium Weekly Report Card */}
-      <WeeklyReportCard />
+      <WeeklyReportCard sessions={sessions} subjects={subjects} />
     </div>
   );
 }

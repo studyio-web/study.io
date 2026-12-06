@@ -233,11 +233,20 @@ export type LocalDaySessionSegment<T extends SessionWithTime> = T & {
   segmentSeconds: number;
 };
 
+export const LATE_NIGHT_GRACE_HOUR = 4; // Sessions starting 00:00–03:59 local can bridge an immediately prior missed day
+
 function toLocalDateKey(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+export function shiftLocalDateKey(dateKey: string, offsetDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+  dt.setDate(dt.getDate() + offsetDays);
+  return toLocalDateKey(dt);
 }
 
 /**
@@ -341,5 +350,78 @@ export function expandSessionsByLocalDay<T extends SessionWithTime>(
       result.push(seg);
     }
   }
+  return result;
+}
+
+/**
+ * Expands sessions across local calendar midnights and applies the 4:00 AM late-night grace rule:
+ * when a user had an active study day on D-2, logged nothing before midnight on D-1, and studied
+ * during [00:00, graceHour) local time on D, those pre-graceHour segments are attributed to D-1
+ * so stats charts, calendar cells, and reports stay consistent with streak tracking.
+ */
+export function expandSessionsWithLateNightGrace<T extends SessionWithTime>(
+  sessions: T[],
+  graceHour: number = LATE_NIGHT_GRACE_HOUR
+): LocalDaySessionSegment<T>[] {
+  const segments = expandSessionsByLocalDay(sessions).filter(
+    (seg) => Boolean(seg.dateKey) && (seg.segmentSeconds || 0) > 0
+  );
+  if (segments.length === 0) return [];
+
+  const isGraceSegment = (seg: LocalDaySessionSegment<T>): boolean => {
+    const startMs =
+      typeof seg.segmentStartMs === 'number' && !isNaN(seg.segmentStartMs)
+        ? seg.segmentStartMs
+        : null;
+    return startMs !== null && new Date(startMs).getHours() < graceHour;
+  };
+
+  const dayMeta = new Map<
+    string,
+    { hasGrace: boolean; hasDaytime: boolean; segs: LocalDaySessionSegment<T>[] }
+  >();
+
+  for (const seg of segments) {
+    const existing = dayMeta.get(seg.dateKey) || {
+      hasGrace: false,
+      hasDaytime: false,
+      segs: [],
+    };
+    if (isGraceSegment(seg)) {
+      existing.hasGrace = true;
+    } else {
+      existing.hasDaytime = true;
+    }
+    existing.segs.push(seg);
+    dayMeta.set(seg.dateKey, existing);
+  }
+
+  const creditedDays = new Set<string>();
+  const sortedDays = Array.from(dayMeta.keys()).sort();
+  const result: LocalDaySessionSegment<T>[] = [];
+
+  for (const dKey of sortedDays) {
+    const meta = dayMeta.get(dKey)!;
+    const prevKey = shiftLocalDateKey(dKey, -1);
+    const prev2Key = shiftLocalDateKey(dKey, -2);
+    const shouldBridgePrevDay =
+      meta.hasGrace && !creditedDays.has(prevKey) && creditedDays.has(prev2Key);
+
+    if (shouldBridgePrevDay) {
+      creditedDays.add(prevKey);
+      if (meta.hasDaytime) {
+        creditedDays.add(dKey);
+      }
+      for (const seg of meta.segs) {
+        result.push(isGraceSegment(seg) ? { ...seg, dateKey: prevKey } : seg);
+      }
+    } else {
+      creditedDays.add(dKey);
+      for (const seg of meta.segs) {
+        result.push(seg);
+      }
+    }
+  }
+
   return result;
 }

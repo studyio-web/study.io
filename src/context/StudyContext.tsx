@@ -58,7 +58,7 @@ import {
   TimerOutboxEvent,
 } from '../lib/timerOutbox';
 import { db } from '../lib/db';
-import { enqueueSyncEvent, subscribeSyncOutbox, flushSyncOutbox, registerAutoSync } from '../lib/syncOutbox';
+import { enqueueSyncEvent, subscribeSyncOutbox, flushSyncOutbox, registerAutoSync, getSyncOutboxQueue } from '../lib/syncOutbox';
 import { calculateNonOverlappingSeconds, calculateNonOverlappingSecondsInRange } from '../lib/nonOverlappingTime';
 import { notify, initNotificationChannels, requestNotificationPermission as requestNotifyPermission } from '../lib/notifications';
 import { isNativeAndroid, TimerNotification } from '../lib/timerNotificationPlugin';
@@ -404,6 +404,41 @@ export function getStoredSessions(uid?: string, subjectList: Subject[] = [], cur
     }
   } catch { }
   return [];
+}
+
+async function getPendingOutboxSessions(
+  uid?: string,
+  subjectList: Subject[] = [],
+  currentUser?: UserProfile
+): Promise<StudySession[]> {
+  if (typeof window === 'undefined' || !uid) return [];
+  try {
+    const queue = await getSyncOutboxQueue();
+    if (!Array.isArray(queue) || queue.length === 0) return [];
+    const rawPending = queue
+      .filter(
+        (ev) =>
+          ev &&
+          ev.entity_type === 'session' &&
+          ev.payload &&
+          (!ev.payload.user_id || ev.payload.user_id === uid)
+      )
+      .map((ev) => ({
+        id: ev.payload.client_session_id || ev.entity_id || ev.event_id,
+        client_session_id: ev.payload.client_session_id || ev.entity_id,
+        user_id: ev.payload.user_id || uid,
+        subject_id: ev.payload.subject_id || null,
+        duration_seconds: Number(ev.payload.duration_seconds || 0),
+        started_at: ev.payload.started_at,
+        ended_at: ev.payload.ended_at,
+        notes: ev.payload.notes || '',
+        mode: ev.payload.mode || 'stopwatch',
+        created_at: ev.client_ts || ev.payload.ended_at || ev.payload.started_at,
+      }));
+    return normalizeStudySessions(rawPending, subjectList, currentUser);
+  } catch {
+    return [];
+  }
 }
 
 export function persistSessionsToLocalStorage(sessions: StudySession[], uid?: string) {
@@ -3602,14 +3637,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           } else if (dbSessions) {
             const subjectList = latestSubjects;
             const mappedSessions = normalizeStudySessions(dbSessions, subjectList, user);
+            const pendingOffline = await getPendingOutboxSessions(activeUserId, subjectList, user);
+            const mergedSessions =
+              pendingOffline.length > 0
+                ? mergeAndDeduplicateSessions(mappedSessions, pendingOffline)
+                : mappedSessions;
 
-            setSessions(mappedSessions);
-            persistSessionsToLocalStorage(mappedSessions, activeUserId);
+            setSessions(mergedSessions);
+            persistSessionsToLocalStorage(mergedSessions, activeUserId);
 
             // Update real streak, total study seconds, and evaluate official monthly Season RP from all DB rows
-            const realStreak = calculateStreak(mappedSessions);
-            setCachedStreak(realStreak, getLastStreakStudyDate(mappedSessions), activeUserId);
-            const realTotalSeconds = calculateNonOverlappingSeconds(mappedSessions);
+            const realStreak = calculateStreak(mergedSessions);
+            setCachedStreak(realStreak, getLastStreakStudyDate(mergedSessions), activeUserId);
+            const realTotalSeconds = calculateNonOverlappingSeconds(mergedSessions);
             const liveStats = resolveLiveSeasonStats(userRef.current, dbSessions);
             const currentSeasonRp = liveStats.seasonRp;
             const carryoverRp = liveStats.startingRp;
@@ -3753,9 +3793,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     return found;
   }, [selectedSubjectId, subjects]);
 
-  // Synchronize pending sessions from localStorage fallback to Supabase
+  // Synchronize pending sessions from outbox queue to Supabase when online
   const syncPendingSessions = useCallback(async () => {
-    return;
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      await flushSyncOutbox().catch(() => {});
+    }
   }, []);
 
   // 1. Hydrate Session History on Mount & Re-fetch all historical sessions
@@ -3824,7 +3866,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 color: s.color || '#10B981',
                 userId: s.user_id,
                 createdAt: s.created_at,
-                is_archived: Boolean(s.is_archived),
+                is_archived: Boolean(s.is_archived) || isPlaceholderSubjectName(s.name),
                 daily_goal_minutes: s.daily_goal_minutes ?? s.target_minutes ?? 60,
                 targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
               }));
@@ -3835,11 +3877,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
 
         const mappedSessions = normalizeStudySessions(dbSessions, subjectsToUse, currentUser);
+        const pendingOffline = await getPendingOutboxSessions(activeUserId, subjectsToUse, currentUser);
+        const sessionsToUse =
+          pendingOffline.length > 0
+            ? mergeAndDeduplicateSessions(mappedSessions, pendingOffline)
+            : mappedSessions;
 
-        setSessions(mappedSessions);
-        persistSessionsToLocalStorage(mappedSessions, activeUserId);
+        setSessions(sessionsToUse);
+        persistSessionsToLocalStorage(sessionsToUse, activeUserId);
 
-        const sessionsToUse = mappedSessions;
         const realStreak = calculateStreak(sessionsToUse);
         setCachedStreak(realStreak, getLastStreakStudyDate(sessionsToUse), activeUserId);
         const realTotalSeconds = calculateNonOverlappingSeconds(sessionsToUse);

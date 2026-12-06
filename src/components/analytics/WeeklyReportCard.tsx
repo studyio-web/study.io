@@ -16,6 +16,13 @@ import { useReducedMotion } from 'framer-motion';
 import { usePremium } from '../../context/PremiumContext';
 import { getSupabase } from '../../lib/supabase';
 import { useRankTheme } from '../../hooks/useRankTheme';
+import { StudySession, Subject } from '../../types';
+import { buildClientWeeklyReport } from '../../lib/weeklyReport';
+
+interface WeeklyReportCardProps {
+  sessions?: StudySession[];
+  subjects?: Subject[];
+}
 
 export interface WeeklyReportData {
   this_week_seconds: number;
@@ -86,7 +93,7 @@ function formatMinutes(seconds: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
-export function WeeklyReportCard() {
+export function WeeklyReportCard({ sessions = [], subjects = [] }: WeeklyReportCardProps = {}) {
   const shouldReduceMotion = useReducedMotion();
   const { isPremium, loading: premiumLoading, refresh, openPremiumModal } = usePremium();
   const { theme } = useRankTheme();
@@ -143,8 +150,31 @@ export function WeeklyReportCard() {
     }
   }, [premiumLoading, isPremium, fetchWeeklyReport]);
 
-  // Use real data for premium, fixed sample data for free
-  const displayData = isPremium && realData ? realData : SAMPLE_WEEKLY_REPORT;
+  const clientWeeklyReport = useMemo(() => {
+    if (!isPremium || !Array.isArray(sessions) || sessions.length === 0) return null;
+    return buildClientWeeklyReport(sessions, subjects);
+  }, [isPremium, sessions, subjects]);
+
+  // Use reconciled client data (includes late-night grace & unsynced sessions) when available for premium, else RPC/sample
+  const displayData = useMemo(() => {
+    if (!isPremium) return SAMPLE_WEEKLY_REPORT;
+    if (
+      clientWeeklyReport &&
+      (clientWeeklyReport.this_week_seconds > 0 ||
+        clientWeeklyReport.last_week_seconds > 0 ||
+        !realData)
+    ) {
+      return {
+        ...clientWeeklyReport,
+        longest_session_seconds: Math.max(
+          clientWeeklyReport.longest_session_seconds,
+          realData?.longest_session_seconds || 0
+        ),
+        top_subject: clientWeeklyReport.top_subject || realData?.top_subject || null,
+      };
+    }
+    return realData || SAMPLE_WEEKLY_REPORT;
+  }, [isPremium, clientWeeklyReport, realData]);
 
   // Percentage vs last week
   const changeComparison = useMemo(() => {

@@ -1,5 +1,11 @@
 import { Subject, StudySession, TodoItem, StudyRoom, RoomMember, UserProfile } from '../types';
-import { calculateNonOverlappingSeconds, expandSessionsByLocalDay } from './nonOverlappingTime';
+import {
+  LATE_NIGHT_GRACE_HOUR,
+  calculateNonOverlappingSeconds,
+  expandSessionsWithLateNightGrace,
+} from './nonOverlappingTime';
+
+export { LATE_NIGHT_GRACE_HOUR };
 
 export const INITIAL_USER: UserProfile = {
   id: 'user-scholar-1',
@@ -135,15 +141,6 @@ export function getTodayDateString(offsetDays = 0, baseDate: Date = new Date()):
   return `${year}-${month}-${day}`;
 }
 
-export const LATE_NIGHT_GRACE_HOUR = 4; // Sessions starting 00:00–03:59 local can bridge an immediately prior missed day when maintaining an active streak
-
-function shiftLocalDateKey(dateKey: string, offsetDays: number): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
-  dt.setDate(dt.getDate() + offsetDays);
-  return getTodayDateString(0, dt);
-}
-
 /**
  * Resolves the effective set of credited local study dates for streak tracking.
  * Applies a 4:00 AM late-night grace bridge: if a user had an active study day on D-2,
@@ -154,41 +151,11 @@ export function getEffectiveStreakStudyDates(sessions: StudySession[] | any[]): 
   const creditedDays = new Set<string>();
   if (!sessions || sessions.length === 0) return creditedDays;
 
-  const segments = expandSessionsByLocalDay(sessions).filter(
-    (seg) => Boolean(seg.dateKey) && (seg.segmentSeconds || 0) > 0
-  );
-  if (segments.length === 0) return creditedDays;
-
-  const dayMeta = new Map<string, { hasGrace: boolean; hasDaytime: boolean }>();
-  for (const seg of segments) {
-    const startMs = typeof seg.segmentStartMs === 'number' && !isNaN(seg.segmentStartMs)
-      ? seg.segmentStartMs
-      : null;
-    const isGraceSegment = startMs !== null && new Date(startMs).getHours() < LATE_NIGHT_GRACE_HOUR;
-    const existing = dayMeta.get(seg.dateKey) || { hasGrace: false, hasDaytime: false };
-    if (isGraceSegment) {
-      existing.hasGrace = true;
-    } else {
-      existing.hasDaytime = true;
+  expandSessionsWithLateNightGrace(sessions, LATE_NIGHT_GRACE_HOUR).forEach(seg => {
+    if (seg.dateKey && (seg.segmentSeconds || 0) > 0) {
+      creditedDays.add(seg.dateKey);
     }
-    dayMeta.set(seg.dateKey, existing);
-  }
-
-  const sortedDays = Array.from(dayMeta.keys()).sort();
-  for (const dKey of sortedDays) {
-    const meta = dayMeta.get(dKey)!;
-    const prevKey = shiftLocalDateKey(dKey, -1);
-    const prev2Key = shiftLocalDateKey(dKey, -2);
-
-    if (meta.hasGrace && !creditedDays.has(prevKey) && creditedDays.has(prev2Key)) {
-      creditedDays.add(prevKey);
-      if (meta.hasDaytime) {
-        creditedDays.add(dKey);
-      }
-    } else {
-      creditedDays.add(dKey);
-    }
-  }
+  });
 
   return creditedDays;
 }
@@ -260,7 +227,7 @@ export function calculateGoalStreak(sessions: StudySession[] | any[], dailyGoalS
   if (!sessions || sessions.length === 0 || dailyGoalSeconds <= 0) return 0;
 
   const segmentsByDate: Record<string, any[]> = {};
-  expandSessionsByLocalDay(sessions).forEach(seg => {
+  expandSessionsWithLateNightGrace(sessions).forEach(seg => {
     if (!seg.dateKey || (seg.segmentSeconds || 0) <= 0) return;
     if (!segmentsByDate[seg.dateKey]) segmentsByDate[seg.dateKey] = [];
     segmentsByDate[seg.dateKey].push(seg);

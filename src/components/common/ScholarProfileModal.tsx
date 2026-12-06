@@ -11,7 +11,7 @@ import { getRankTier, calculateSeasonRp, RANKS, RankTier, RankTierName, RankDivi
 import { getTierColor, formatTierTitle } from '../leaderboard/LeaderboardRow';
 import { FlairFrame, fetchFlairMap } from '../../lib/flair';
 import { calculateStreak } from '../../lib/mockData';
-import { expandSessionsByLocalDay } from '../../lib/nonOverlappingTime';
+import { expandSessionsWithLateNightGrace } from '../../lib/nonOverlappingTime';
 import { resolveAppAvatar, resolveAvatarImage, isAppAvatar } from '@/lib/avatars';
 import { ClassicNudgeButton } from '../rooms/ClassicNudgeButton';
 import { getLevelFromLifetimeXP } from '../../lib/gamification';
@@ -140,7 +140,7 @@ export function ScholarProfileModal({
             const sumSecs = currentUserSessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0);
             const liveStreak = calculateStreak(currentUserSessions);
             const dateSet = new Set(
-              expandSessionsByLocalDay(currentUserSessions)
+              expandSessionsWithLateNightGrace(currentUserSessions)
                 .filter((seg) => (seg.segmentSeconds || 0) > 0 && Boolean(seg.dateKey))
                 .map((seg) => seg.dateKey)
             );
@@ -208,7 +208,7 @@ export function ScholarProfileModal({
         const sumSecs = sessions.reduce((acc, s) => acc + (Number(s.credited_seconds ?? s.duration_seconds) || 0), 0);
 
         const dateSet = new Set(
-          expandSessionsByLocalDay(mappedSessions)
+          expandSessionsWithLateNightGrace(mappedSessions)
             .filter((seg) => (seg.segmentSeconds || 0) > 0 && Boolean(seg.dateKey))
             .map((seg) => seg.dateKey)
         );

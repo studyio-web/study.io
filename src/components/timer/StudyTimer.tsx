@@ -50,7 +50,7 @@ import { loadTimerAlarmEnabled, saveTimerAlarmEnabled } from '../../lib/timerAla
 import {
   calculateNonOverlappingSeconds,
   calculateNonOverlappingSecondsInRange,
-  expandSessionsByLocalDay,
+  expandSessionsWithLateNightGrace,
 } from '../../lib/nonOverlappingTime';
 import { splitSessionAtMidnights, deriveSplitSessionId } from '../../lib/sessionSplitting';
 import { TimerAlarmModal } from './TimerAlarmModal';
@@ -2176,7 +2176,7 @@ export function StudyTimer() {
     }
   }, [isAlarmEnabled, triggerHaptic, soundFx]);
 
-  // Filtered sessions for Today & Yesterday (split cleanly at local midnight boundaries)
+  // Filtered sessions for Today & Yesterday (split cleanly at local midnight + 4 AM grace boundaries)
   const localDaySegments = useMemo(() => {
     const valid = sessions.filter(s => {
       const duration = Number(s.durationSeconds ?? (s as any).duration_seconds ?? (s as any).duration ?? 0);
@@ -2184,7 +2184,7 @@ export function StudyTimer() {
       const rawName = (s.subject_name || s.subjectName || (s as any).subject?.name || (s as any).subject || '').trim().toLowerCase();
       return rawName !== 'unassigned';
     });
-    return expandSessionsByLocalDay(valid);
+    return expandSessionsWithLateNightGrace(valid);
   }, [sessions]);
 
   const todaySessions = useMemo(() => {

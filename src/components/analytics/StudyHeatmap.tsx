@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { StudySession } from '../../types';
 import { formatHoursAndMins, getLocalDateString } from '../../lib/utils';
-import { calculateNonOverlappingSeconds, expandSessionsByLocalDay } from '../../lib/nonOverlappingTime';
+import { calculateNonOverlappingSeconds, expandSessionsWithLateNightGrace } from '../../lib/nonOverlappingTime';
 import { Flame, Calendar, Sparkles } from 'lucide-react';
 
 interface StudyHeatmapProps {
@@ -19,9 +19,9 @@ export function StudyHeatmap({ sessions, streakDays }: StudyHeatmapProps) {
   const now = new Date();
   const days = [];
 
-  // Group session intervals by local calendar date YYYY-MM-DD (splitting across midnight & deduping overlaps per day)
+  // Group session intervals by local calendar date YYYY-MM-DD (including 4 AM late-night grace bridge & deduping overlaps per day)
   const sessionsByDate: Record<string, any[]> = {};
-  expandSessionsByLocalDay(sessions).forEach(seg => {
+  expandSessionsWithLateNightGrace(sessions).forEach(seg => {
     if (seg.dateKey && seg.segmentSeconds > 0) {
       if (!sessionsByDate[seg.dateKey]) sessionsByDate[seg.dateKey] = [];
       sessionsByDate[seg.dateKey].push(seg);
