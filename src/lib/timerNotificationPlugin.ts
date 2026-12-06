@@ -91,6 +91,7 @@ export interface TimerNotificationPlugin {
   checkAlarmPermissions(): Promise<AlarmPermissionsResult>;
   requestExactAlarmPermission(): Promise<void>;
   requestFullScreenPermission(): Promise<void>;
+  openAutostartSettings(): Promise<void>;
   testAlarm(options?: { seconds?: number }): Promise<{ success: boolean; delaySeconds?: number }>;
 
   addListener(
@@ -154,6 +155,7 @@ const NativeTimerNotification = registerPlugin<TimerNotificationPlugin>('TimerNo
     }),
     requestExactAlarmPermission: async () => {},
     requestFullScreenPermission: async () => {},
+    openAutostartSettings: async () => {},
     testAlarm: async () => ({ success: true, delaySeconds: 10 }),
     addListener: async () => ({
       remove: async () => {},

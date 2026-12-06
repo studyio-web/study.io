@@ -207,9 +207,10 @@ export function TimerSWBridge() {
         }
 
         // Check for battery optimization on native Android so background timer & Ultra Strict blocking are never restricted
-        const shouldCheckBattery = !localStorage.getItem('studyio_battery_prompt_checked') ||
+        const shouldCheckBattery = !localStorage.getItem('studyio_battery_prompt_v292') ||
           (isUltraStrict && !sessionStorage.getItem('studyio_ultra_battery_checked'));
         if (shouldCheckBattery) {
+          localStorage.setItem('studyio_battery_prompt_v292', '1');
           localStorage.setItem('studyio_battery_prompt_checked', '1');
           if (isUltraStrict) {
             sessionStorage.setItem('studyio_ultra_battery_checked', '1');

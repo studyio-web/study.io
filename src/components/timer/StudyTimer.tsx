@@ -850,7 +850,7 @@ export function StudyTimer() {
   }, [selectedSubject, selectedSubjectId, subjects]);
 
   // Streamlined control handlers cleanly controlling synchronized StudyContext timer engine
-  const handleStartSession = useCallback(() => {
+  const handleStartSession = useCallback(async () => {
     if (isStudying || isRemoteSession) {
       return;
     }
@@ -900,15 +900,17 @@ export function StudyTimer() {
         uninstallProtection: Boolean(isUltraStrict && isDeviceAdminActive),
       }).catch(() => { });
 
-      if (timerMode === 'countdown' && typeof window !== 'undefined') {
-        try {
-          if (!localStorage.getItem('studyio_alarm_setup_checked')) {
+      try {
+        if (!localStorage.getItem('studyio_alarm_setup_checked') || !localStorage.getItem('studyio_alarm_setup_v292')) {
+          const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
+          if (!localStorage.getItem('studyio_alarm_setup_checked') || perms?.batteryOptimized || !perms?.notifications) {
             pendingStartSubjectIdRef.current = activeSub.id;
             setIsAlarmSetupOpen(true);
             return;
           }
-        } catch { }
-      }
+          localStorage.setItem('studyio_alarm_setup_v292', '1');
+        }
+      } catch { }
     }
     startTimer(activeSub.id);
   }, [isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
@@ -936,6 +938,18 @@ export function StudyTimer() {
         isUltraStrict: isUltraStrict,
         uninstallProtection: Boolean(isUltraStrict && isDeviceAdminActive),
       }).catch(() => { });
+
+      try {
+        if (!localStorage.getItem('studyio_alarm_setup_v292')) {
+          const perms = await TimerNotification.checkAlarmPermissions().catch(() => null);
+          if (perms?.batteryOptimized) {
+            pendingStartSubjectIdRef.current = subId;
+            setIsAlarmSetupOpen(true);
+            return;
+          }
+          localStorage.setItem('studyio_alarm_setup_v292', '1');
+        }
+      } catch { }
     }
     hapticMedium();
     startTimer(subId);
@@ -3162,11 +3176,19 @@ export function StudyTimer() {
         <AlarmSetupModal
           isOpen={isAlarmSetupOpen}
           onClose={() => {
+            try {
+              localStorage.setItem('studyio_alarm_setup_checked', '1');
+              localStorage.setItem('studyio_alarm_setup_v292', '1');
+            } catch {}
             setIsAlarmSetupOpen(false);
             const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
             if (subId) startTimer(subId);
           }}
           onProceed={() => {
+            try {
+              localStorage.setItem('studyio_alarm_setup_checked', '1');
+              localStorage.setItem('studyio_alarm_setup_v292', '1');
+            } catch {}
             setIsAlarmSetupOpen(false);
             const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
             if (subId) startTimer(subId);

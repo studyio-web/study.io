@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.9.1',
-    buildCode: 7,
-    minRequiredVersion: '2.9.1',
-    minRequiredBuild: 7,
+    version: '2.9.2',
+    buildCode: 8,
+    minRequiredVersion: '2.9.2',
+    minRequiredBuild: 8,
     releaseDate: '2026-12-06',
-    title: 'Study.io v2.9.1 Required Update',
-    message: 'Study.io v2.9.1 isolates the background timer and Ultra Strict app blocker into a dedicated system process so your timer notification stays visible even after closing the app from Recents.',
+    title: 'Study.io v2.9.2 Required Update',
+    message: 'Study.io v2.9.2 eliminates background wake-lock & alarm throttling so Android OEM battery managers stop killing your live timer notification and Ultra Strict Mode after a few minutes.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '25 MB',

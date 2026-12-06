@@ -26,12 +26,6 @@ class TimerWatchdogJobService : JobService() {
                 val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
                 val component = ComponentName(context, TimerWatchdogJobService::class.java)
 
-                val quickBuilder = JobInfo.Builder(QUICK_JOB_ID, component)
-                    .setMinimumLatency(12_000L)
-                    .setOverrideDeadline(25_000L)
-                    .setPersisted(true)
-                scheduler.schedule(quickBuilder.build())
-
                 val hasPeriodic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     scheduler.getPendingJob(PERIODIC_JOB_ID) != null
                 } else {
@@ -44,7 +38,21 @@ class TimerWatchdogJobService : JobService() {
                     scheduler.schedule(periodicBuilder.build())
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to schedule TimerWatchdogJobService", e)
+                Log.w(TAG, "Failed to schedule periodic TimerWatchdogJobService", e)
+            }
+        }
+
+        fun scheduleQuickRecovery(context: Context) {
+            try {
+                val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+                val component = ComponentName(context, TimerWatchdogJobService::class.java)
+                val quickBuilder = JobInfo.Builder(QUICK_JOB_ID, component)
+                    .setMinimumLatency(5_000L)
+                    .setOverrideDeadline(15_000L)
+                    .setPersisted(true)
+                scheduler.schedule(quickBuilder.build())
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to schedule quick recovery job", e)
             }
         }
 
@@ -68,9 +76,7 @@ class TimerWatchdogJobService : JobService() {
         if ((wasRunning || wasPaused) && !wasCompleted) {
             Log.d(TAG, "JobScheduler watchdog tick (jobId=${params?.jobId}): ensuring notification & service active")
             TimerForegroundService.recoverNotification(applicationContext)
-            if (params?.jobId == QUICK_JOB_ID) {
-                schedule(applicationContext)
-            }
+            schedule(applicationContext)
         } else {
             cancel(applicationContext)
         }

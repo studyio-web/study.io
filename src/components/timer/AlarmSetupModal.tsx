@@ -143,7 +143,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80">
         <motion.div
           initial={{ opacity: 0, scale: 0.94, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -280,7 +280,14 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Notice for {brandInfo.brand} devices</span>
               </div>
-              <p className="text-[11px] text-blue-200/80 leading-relaxed">{brandInfo.hint}</p>
+              <p className="text-[11px] text-blue-200/80 leading-relaxed mb-2">{brandInfo.hint}</p>
+              <button
+                type="button"
+                onClick={() => TimerNotification.openAutostartSettings().catch(() => {})}
+                className="px-3 py-1.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-blue-200 text-[11px] font-semibold transition-all active:scale-95"
+              >
+                Open Background / Autostart Settings
+              </button>
             </div>
           )}
 
@@ -312,6 +319,7 @@ export function AlarmSetupModal({ isOpen, onClose, onProceed }: AlarmSetupModalP
               onClick={() => {
                 try {
                   localStorage.setItem('studyio_alarm_setup_checked', '1');
+                  localStorage.setItem('studyio_alarm_setup_v292', '1');
                 } catch {}
                 onProceed();
               }}
