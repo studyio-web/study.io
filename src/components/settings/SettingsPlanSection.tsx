@@ -46,7 +46,11 @@ export function SettingsPlanSection() {
         throw new Error(data.error || 'Failed to refresh subscription status');
       }
       await refresh();
-      toast.success('Subscription status refreshed! ✨');
+      if (data.isPremium) {
+        toast.success('study.io Premium is active!');
+      } else {
+        toast('No active payment found on your account yet.', { icon: 'ℹ️' });
+      }
     } catch (err: any) {
       console.error('Refresh status error:', err);
       toast.error(err.message || 'Error refreshing status');
@@ -140,22 +144,26 @@ export function SettingsPlanSection() {
           </div>
         </div>
 
-        {/* Subscription Management Controls (When Premium) */}
-        {isPremium && (
-          <div className="pt-3 border-t border-[var(--border)] flex items-center justify-start gap-3 text-xs">
-            {/* Refresh Status Button */}
-            <button
-              type="button"
-              id="refresh-subscription-status-btn"
-              onClick={handleRefreshStatus}
-              disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-3)] text-[var(--text-dim)] hover:text-[var(--text)] border border-[var(--border)] transition-colors cursor-pointer disabled:opacity-60"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>{isRefreshing ? 'Syncing...' : 'Refresh status'}</span>
-            </button>
-          </div>
-        )}
+        {/* Subscription Management Controls */}
+        <div className="pt-3 border-t border-[var(--border)] flex items-center justify-start gap-3 text-xs">
+          {/* Refresh / Restore Status Button */}
+          <button
+            type="button"
+            id="refresh-subscription-status-btn"
+            onClick={handleRefreshStatus}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-3)] text-[var(--text-dim)] hover:text-[var(--text)] border border-[var(--border)] transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>
+              {isRefreshing
+                ? 'Checking...'
+                : isPremium
+                ? 'Refresh status'
+                : 'Refresh / Restore purchase'}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

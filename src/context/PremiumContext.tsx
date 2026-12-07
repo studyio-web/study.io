@@ -125,6 +125,7 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   const hasLoggedErrorRef = useRef(false);
   const inFlightEntitlementRef = useRef<Promise<void> | null>(null);
   const lastEntitlementFetchRef = useRef<number>(0);
+  const hasAutoSyncedBillingRef = useRef(false);
 
   const fetchEntitlements = useCallback(async (isInitial = false, force = false) => {
     const supabase = getSupabase();
@@ -311,6 +312,22 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         ) {
           fetchServerProConfirmationSnapshot(supabase, resolvedUid)
             .then((snap) => notifyServerProSnapshot(snap, false))
+            .catch(() => {});
+        } else if (
+          !isPrem &&
+          resolvedUid &&
+          !hasAutoSyncedBillingRef.current &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          // One-time silent check to recover any captured Razorpay payment that failed client verification
+          hasAutoSyncedBillingRef.current = true;
+          fetch('/api/billing/sync', { method: 'POST' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((syncJson) => {
+              if (syncJson?.isPremium && fetchEntitlementsRef.current) {
+                void fetchEntitlementsRef.current(false, true);
+              }
+            })
             .catch(() => {});
         }
       }
