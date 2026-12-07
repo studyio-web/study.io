@@ -630,6 +630,12 @@ export async function POST(req: NextRequest) {
             .eq('client_session_id', session_id)
             .maybeSingle();
           savedRecord = dup || insertPayload;
+        } else if (insertErr) {
+          console.error('[TimerActionAPI] Failed to insert study_sessions on stop:', insertErr);
+          return NextResponse.json(
+            { error: insertErr.message || 'Failed to save study session', code: insertErr.code },
+            { status: 500 }
+          );
         } else {
           savedRecord = inserted || insertPayload;
         }

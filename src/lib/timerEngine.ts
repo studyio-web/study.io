@@ -67,6 +67,23 @@ export class TimerSessionEngine {
   }
 
   /**
+   * Shifts internal server-clock timestamps when client-to-server clock offset is recalibrated,
+   * keeping elapsed duration continuous without sudden jumps.
+   */
+  shiftClockOffset(deltaMs: number): void {
+    if (!deltaMs || !isFinite(deltaMs)) return;
+    if (this.state.startTime !== null) {
+      this.state.startTime += deltaMs;
+    }
+    if (this.state.sessionCreatedAt !== null) {
+      this.state.sessionCreatedAt += deltaMs;
+    }
+    if (this.state.lastPausedAt !== null) {
+      this.state.lastPausedAt += deltaMs;
+    }
+  }
+
+  /**
    * Start a new timer session.
    * Unconditionally discards any prior accumulated time or paused state.
    */

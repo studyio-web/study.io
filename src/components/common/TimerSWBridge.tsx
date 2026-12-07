@@ -7,6 +7,8 @@ import { TimerNotification, isNativeAndroid } from '../../lib/timerNotificationP
 import { requestNotificationPermission } from '../../lib/notifications';
 import { getServerNow } from '../../lib/serverTime';
 import { loadTimerAlarmEnabled } from '../../lib/timerAlarm';
+import { resolveFallbackStudySubject } from '../../lib/timerSyncGuards';
+import type { Subject } from '../../types';
 
 /**
  * Detect touchscreen/mobile devices via the `pointer: coarse` media query.
@@ -32,17 +34,21 @@ const IS_MOBILE = isMobileDevice();
  */
 export function TimerSWBridge() {
   const {
+    subjects = [],
+    selectedSubject,
+    selectedSubjectId,
     isStudying,
     isPaused,
     isRunning,
     elapsedSeconds,
-    selectedSubject,
     timerMode,
     countdownTarget,
     pomodoroWorkDuration,
     pomodoroBreakDuration,
     pomodoroPhase,
     startTimeRef,
+    clientSessionIdRef,
+    restoreTimerSession,
     pauseTimer,
     resumeTimer,
     stopTimer,
@@ -67,6 +73,65 @@ export function TimerSWBridge() {
   const prevPausedRef = useRef(false);
   const prevPhaseRef = useRef(pomodoroPhase);
   const permissionRequestedRef = useRef(false);
+  const isHandlingNativeStopRef = useRef(false);
+  const isStudyingRef = useRef(isStudying);
+  isStudyingRef.current = isStudying;
+
+  const handleNativeStopAction = useCallback(async () => {
+    if (isHandlingNativeStopRef.current) return;
+    isHandlingNativeStopRef.current = true;
+    try {
+      const nativeState = await TimerNotification.getServiceTimerState().catch(() => null);
+      const pending = nativeState?.pendingStop?.hasPendingStop ? nativeState.pendingStop : null;
+      const liveReactElapsed = startTimeRef?.current
+        ? Math.max(elapsedRef.current ?? 0, Math.floor((getServerNow() - startTimeRef.current) / 1000))
+        : (elapsedRef.current ?? 0);
+      const effectiveElapsed = Math.max(
+        pending?.elapsedSeconds ?? 0,
+        nativeState?.isServiceActive ? (nativeState.elapsedSeconds ?? 0) : 0,
+        liveReactElapsed
+      );
+      const subjectLabel = pending?.subject || nativeState?.subject || selectedSubject?.name || '';
+      const sessionId = pending?.sessionId || nativeState?.sessionId || clientSessionIdRef?.current || undefined;
+      const modeStr = pending?.mode || nativeState?.mode;
+      const restoredMode = (modeStr === 'pomodoro' || modeStr === 'countdown' || modeStr === 'stopwatch')
+        ? modeStr
+        : undefined;
+
+      if (pending && (pending.elapsedSeconds ?? 0) > 0) {
+        if (!isStudyingRef.current || !clientSessionIdRef?.current) {
+          restoreTimerSession(effectiveElapsed, restoredMode, subjectLabel || undefined, false, undefined, {
+            skipDbSync: true,
+            sessionIdOverride: sessionId || null,
+          });
+        } else if (sessionId && clientSessionIdRef && !clientSessionIdRef.current) {
+          clientSessionIdRef.current = sessionId;
+        }
+        await TimerNotification.clearPendingStopState().catch(() => { });
+      }
+
+      if (effectiveElapsed > 0 || isStudyingRef.current) {
+        const subMatch = subjectLabel
+          ? subjects.find(s => s && (s.name || '').trim().toLowerCase() === subjectLabel.trim().toLowerCase())
+          : null;
+        const subOverride = subjectLabel
+          ? resolveFallbackStudySubject({
+              subjectOverride: subMatch || {
+                id: 'pending-subject',
+                name: subjectLabel,
+                color: '#10B981',
+              },
+              selectedSubject,
+              selectedSubjectId,
+              subjects,
+            }) as Subject
+          : undefined;
+        await stopTimer(effectiveElapsed > 0 ? effectiveElapsed : undefined, undefined, subOverride);
+      }
+    } finally {
+      isHandlingNativeStopRef.current = false;
+    }
+  }, [startTimeRef, selectedSubject, selectedSubjectId, subjects, clientSessionIdRef, restoreTimerSession, stopTimer]);
 
   // Request notification permission on first timer start — mobile or native Android
   useEffect(() => {
@@ -105,6 +170,15 @@ export function TimerSWBridge() {
     let timerActionHandle: { remove: () => Promise<void> } | null = null;
     let alarmActionHandle: { remove: () => Promise<void> } | null = null;
 
+    // Recover any pending notification Stop that happened while the Android WebView was dead
+    TimerNotification.getServiceTimerState()
+      .then((state) => {
+        if (state?.pendingStop?.hasPendingStop && (state.pendingStop.elapsedSeconds ?? 0) > 0) {
+          void handleNativeStopAction();
+        }
+      })
+      .catch(() => { });
+
     TimerNotification.addListener('onTimerAction', (data: { action: 'pause' | 'resume' | 'stop' | 'confirm_still_studying' }) => {
       console.log('[Native Timer Bridge] Received onTimerAction:', data.action);
       if (data.action === 'pause') {
@@ -112,7 +186,7 @@ export function TimerSWBridge() {
       } else if (data.action === 'resume') {
         resumeTimer();
       } else if (data.action === 'stop') {
-        stopTimer();
+        void handleNativeStopAction();
       } else if (data.action === 'confirm_still_studying') {
         confirmStillStudying?.();
       }
@@ -142,7 +216,7 @@ export function TimerSWBridge() {
       timerActionHandle?.remove?.();
       alarmActionHandle?.remove?.();
     };
-  }, [pauseTimer, resumeTimer, stopTimer]);
+  }, [pauseTimer, resumeTimer, handleNativeStopAction, confirmStillStudying]);
 
   // Sync timer state transitions to Native Android Foreground Service or Web Service Worker
   useEffect(() => {
@@ -174,17 +248,20 @@ export function TimerSWBridge() {
 
     if (isRunning && !wasRunning) {
       const isResume = wasStudying && wasPaused;
+      const liveElapsed = startTimeRef?.current
+        ? Math.max(elapsedSeconds ?? 0, Math.floor((getServerNow() - startTimeRef.current) / 1000))
+        : (elapsedSeconds ?? 0);
       if (isNative) {
         // ALWAYS dispatch start() with complete timer configuration.
         // If the native service was killed when the app was closed from recents, a parameterless resume()
         // fails because the service has no state. Calling start() ensures the foreground service is safely
         // initialized/updated and the live chronometer notification appears immediately with accurate elapsed time.
-        console.log('[TimerNotif] TimerSWBridge calling start()', { mode: timerMode, sessionId: activeSessionId, elapsed: elapsedSeconds });
+        console.log('[TimerNotif] TimerSWBridge calling start()', { mode: timerMode, sessionId: activeSessionId, elapsed: liveElapsed });
         TimerNotification.start({
           mode: timerMode as 'stopwatch' | 'countdown' | 'pomodoro',
           phase: pomodoroPhase,
           startTime: Date.now(),
-          elapsedSeconds: elapsedSeconds ?? 0,
+          elapsedSeconds: liveElapsed,
           targetSeconds: target,
           subject: subjectName || '',
           sessionId: activeSessionId,
@@ -196,7 +273,7 @@ export function TimerSWBridge() {
         // Schedule exact AlarmManager alarm for countdown or pomodoro completion ONLY if alarm is enabled (or always in Ultra Strict countdown)
         const isAlarmOn = loadTimerAlarmEnabled();
         if ((isAlarmOn || (isUltraStrict && timerMode === 'countdown')) && (timerMode === 'countdown' || timerMode === 'pomodoro')) {
-          const remainingSeconds = Math.max(0, target - elapsedSeconds);
+          const remainingSeconds = Math.max(0, target - liveElapsed);
           if (target > 0 && remainingSeconds > 0) {
             const isBreak = pomodoroPhase === 'shortBreak' || pomodoroPhase === 'longBreak';
             const alarmPhase: 'work' | 'break' = isBreak ? 'break' : 'work';

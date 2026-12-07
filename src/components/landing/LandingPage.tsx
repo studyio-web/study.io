@@ -376,7 +376,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               className="flex sm:hidden min-h-[48px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.12] hover:border-white/20 text-white text-xs sm:text-sm font-medium transition-all items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <Download className="w-4 h-4 text-emerald-400" />
-              <span>Download APK (25 MB)</span>
+              <span>Download APK (34 MB)</span>
             </button>
           </div>
 

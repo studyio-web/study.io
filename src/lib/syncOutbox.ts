@@ -175,7 +175,8 @@ export async function flushSyncOutbox(): Promise<void> {
 
     const remaining: SyncOutboxEvent[] = [];
 
-    for (const event of queue) {
+    for (let i = 0; i < queue.length; i++) {
+      const event = queue[i];
       const now = Date.now();
       const attempts = event.attempts || 0;
       const backoffDelay = Math.min(30000, 1000 * Math.pow(2, attempts));
@@ -243,6 +244,11 @@ export async function flushSyncOutbox(): Promise<void> {
 
         if (res.ok) {
           const json = await res.json().catch(() => ({}));
+          if (json && json.success === false && !json.rejected) {
+            console.warn(`[SyncOutbox] Event ${event.event_id} (${event.entity_type}:${event.action}) reported failure despite 200 OK; retaining queue tail for retry.`, json.error);
+            remaining.push(...queue.slice(i));
+            break;
+          }
           console.log(`[SyncOutbox] Event ${event.event_id} (${event.entity_type}:${event.action}) synced.`);
 
           const overlapAdjusted = Boolean(json.overlap_adjusted ?? json.result?.overlap_adjusted ?? json.result?.session?.overlap_adjusted);
@@ -279,14 +285,14 @@ export async function flushSyncOutbox(): Promise<void> {
           console.error(`[SyncOutbox] Event ${event.event_id} rejected permanently:`, res.status);
           toast.error(`Event sync error: ${event.entity_type}`, { id: `sync-err-${event.event_id}` });
         } else {
-          // Transient error: retain for backoff retry
-          remaining.push(event);
+          // Transient error: retain this event and all subsequent queued events for backoff retry
+          remaining.push(...queue.slice(i));
           break; // preserve FIFO order
         }
       } catch (networkErr) {
         console.warn(`[SyncOutbox] Network error on event ${event.event_id}:`, networkErr);
-        remaining.push(event);
-        break; // stop loop while offline/unreachable
+        remaining.push(...queue.slice(i));
+        break; // stop loop while offline/unreachable without losing tail events
       }
     }
 

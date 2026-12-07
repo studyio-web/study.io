@@ -40,7 +40,7 @@ import {
 } from '../lib/ranks';
 import { getCachedUserState, getTodoStorageKey, isRealUserAccount, saveCachedUserState } from '../lib/userCache';
 import { queryUserStudySessionsDetailed } from '../lib/studySessionQuery';
-import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
+import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, getServerClockOffset, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
 import { TimerSessionEngine } from '../lib/timerEngine';
 import {
   STILL_STUDYING_AFTER_HOURS,
@@ -70,7 +70,15 @@ import {
 import {
   evaluateRemoteStopForSession,
   extractSessionIdFromSyncPayload,
+  hasPersistedActiveTimerStorage,
+  resolveFallbackStudySubject,
 } from '../lib/timerSyncGuards';
+import {
+  generateClientUuid,
+  isUuidString,
+  mergeSubjectsWithOutbox,
+  mergeTasksWithOutbox,
+} from '../lib/offlineMerge';
 
 export const showPushNotification = async (title: string, options?: NotificationOptions) => {
   return notify('custom', {
@@ -186,7 +194,7 @@ interface StudyContextType {
     subjectIdOrName?: string,
     startAsRunning?: boolean,
     startAnchorMs?: number,
-    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean }
+    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean; sessionIdOverride?: string | null }
   ) => void;
   clearPersistedTimer: () => void;
   addSubject: (subject: Omit<Subject, 'id' | 'createdAt'>) => Promise<void>;
@@ -551,9 +559,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     return () => authListener.subscription.unsubscribe();
   }, []);
 
-  // Hydrate persistent device_id from Capacitor Preferences on app launch
+  const syncServerClockSafelyRef = useRef<() => Promise<number>>(async () => 0);
+
+  // Hydrate persistent device_id from Capacitor Preferences and align server clock offset on launch
   useEffect(() => {
     initDeviceId().catch(() => { });
+    void syncServerClockSafelyRef.current().catch(() => { });
   }, []);
 
   // Request native notification permissions
@@ -594,8 +605,23 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   const activeSubjectRef = useRef<Subject | null>(null);
 
-  // When user logs in or user changes, ensure no subject is auto-selected
+  // When user logs in or user changes, avoid clearing an active/paused/pending-save timer's subject!
   useEffect(() => {
+    if (isStudyingRef.current || hasPersistedActiveTimerStorage()) {
+      if (typeof window !== 'undefined' && !selectedSubjectId) {
+        try {
+          const uid = user?.id || 'guest';
+          const storedSubId =
+            localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
+            localStorage.getItem('study_io_selected_subject_guest') ||
+            localStorage.getItem('studypulse_selected_subject_id');
+          if (storedSubId) {
+            setSelectedSubjectIdState(storedSubId);
+          }
+        } catch { }
+      }
+      return;
+    }
     setSelectedSubjectIdState('');
     activeSubjectRef.current = null;
     if (typeof window !== 'undefined') {
@@ -898,7 +924,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const isLeaderTabRef = useRef<boolean>(true);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const idleCheckFiredRef = useRef(false);
-  const recoveryGraceUntilRef = useRef<number>(0);
+  const recoveryGraceUntilRef = useRef<number>(
+    typeof window !== 'undefined' && hasPersistedActiveTimerStorage(window.localStorage)
+      ? Date.now() + 10000
+      : 0
+  );
 
   const confirmIdleCheck = useCallback(() => {
     setIsIdleCheckActive(false);
@@ -933,7 +963,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setSessions([]);
     setTodos(INITIAL_TODOS);
     setSubjectsState([]);
-    setSelectedSubjectIdState('');
+    if (!isStudyingRef.current && !hasPersistedActiveTimerStorage()) {
+      setSelectedSubjectIdState('');
+    }
   }
 
   const prevUserIdRef2 = useRef(user?.id);
@@ -942,7 +974,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setSessions([]);
       setTodos(INITIAL_TODOS);
       setSubjectsState([]);
-      setSelectedSubjectIdState('');
+      if (!isStudyingRef.current && !hasPersistedActiveTimerStorage()) {
+        setSelectedSubjectIdState('');
+      }
       prevUserIdRef2.current = user?.id;
     }
   }, [user?.id]);
@@ -1486,11 +1520,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
-  const checkDebounce = useCallback(() => {
+  const lastActionTimesRef = useRef<Record<string, number>>({});
+  const checkDebounce = useCallback((actionKey: string = 'default') => {
     const now = Date.now();
-    if (now - lastClickTimeRef.current < 500) {
+    const prev = lastActionTimesRef.current[actionKey] || 0;
+    if (now - prev < 450) {
       return false;
     }
+    lastActionTimesRef.current[actionKey] = now;
     lastClickTimeRef.current = now;
     return true;
   }, []);
@@ -1514,11 +1551,46 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   })() : 0;
   const accumulatedSecondsRef = useRef<number>(initialAccumulated);
 
+  const initialClientSessionId = typeof window !== 'undefined' ? (() => {
+    try {
+      const existing = localStorage.getItem('studyio_timer_session_id');
+      if (existing && existing.trim()) return existing.trim();
+      if (initialStartTime !== null || initialAccumulated > 0) {
+        const generated =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `sess_${Date.now()}`;
+        localStorage.setItem('studyio_timer_session_id', generated);
+        return generated;
+      }
+    } catch { }
+    return null;
+  })() : null;
   const sessionStartTimeRef = useRef<Date | null>(initialStartTime ? new Date(initialStartTime) : null);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const lastTickTimeRef = useRef<number | null>(null);
-  const clientSessionIdRef = useRef<string | null>(null);
+  const clientSessionIdRef = useRef<string | null>(initialClientSessionId);
   const timerEngineRef = useRef<TimerSessionEngine>(new TimerSessionEngine());
+
+  const syncServerClockSafely = useCallback(async () => {
+    const prevOffset = getServerClockOffset();
+    const nextOffset = await syncServerClockOffset();
+    const deltaOffset = nextOffset - prevOffset;
+    if (deltaOffset !== 0) {
+      if (startTimeRef.current !== null) {
+        startTimeRef.current += deltaOffset;
+        try {
+          localStorage.setItem('studyio_timer_start_time', String(startTimeRef.current));
+        } catch { }
+      }
+      if (sessionStartTimeRef.current) {
+        sessionStartTimeRef.current = new Date(sessionStartTimeRef.current.getTime() + deltaOffset);
+      }
+      timerEngineRef.current.shiftClockOffset(deltaOffset);
+    }
+    return nextOffset;
+  }, []);
+  syncServerClockSafelyRef.current = syncServerClockSafely;
   const lastLocalActionRef = useRef<{ timestamp: number; status: string } | null>(null);
   const lastLocalStopTimeRef = useRef<number>(0);
   const recentlyStoppedSessionIdsRef = useRef<Set<string>>(new Set());
@@ -1654,21 +1726,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     if (!isStudyingRef.current || isPausedRef.current) return;
 
     if (startTimeRef.current === null) {
-      startTimeRef.current = Date.now() - (accumulatedSecondsRef.current * 1000);
+      startTimeRef.current = getServerNow() - (accumulatedSecondsRef.current * 1000);
     }
-    lastTickTimeRef.current = Date.now();
+    lastTickTimeRef.current = getServerNow();
 
-    const initialElapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+    const initialElapsed = Math.max(0, Math.floor((getServerNow() - startTimeRef.current) / 1000));
     accumulatedSecondsRef.current = initialElapsed;
     setElapsedSeconds(initialElapsed);
 
     timerIntervalRef.current = setInterval(() => {
       if (startTimeRef.current === null) return;
 
-      const now = Date.now();
+      const now = getServerNow();
       lastTickTimeRef.current = now;
 
-      const actualElapsed = Math.floor((now - startTimeRef.current) / 1000);
+      const actualElapsed = Math.max(0, Math.floor((now - startTimeRef.current) / 1000));
 
       const prevWaterCount = Math.floor(accumulatedSecondsRef.current / 1800);
       const newWaterCount = Math.floor(actualElapsed / 1800);
@@ -1827,7 +1899,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handlePageHide = () => {
       if (isStudying && !isPaused && startTimeRef.current !== null) {
-        const actualElapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+        const actualElapsed = Math.max(0, Math.floor((getServerNow() - startTimeRef.current) / 1000));
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
@@ -2469,7 +2541,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           try {
             localStorage.setItem('studyio_timer_pomodoro_completed', 'work');
             if (!localStorage.getItem('studyio_timer_completed_at')) {
-              localStorage.setItem('studyio_timer_completed_at', String(Date.now()));
+              localStorage.setItem('studyio_timer_completed_at', String(getServerNow()));
             }
             localStorage.setItem('studyio_timer_is_paused', 'true');
             localStorage.setItem('studyio_timer_accumulated', String(target));
@@ -2556,6 +2628,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     let appStateHandle: any = null;
 
     const handleForegroundResume = async () => {
+      void syncServerClockSafely().catch(() => { });
       if (isNativeAndroid()) {
         try {
           const serviceState = await TimerNotification.getServiceTimerState().catch(() => null);
@@ -2568,6 +2641,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               elapsedSeconds: sElapsed,
               targetSeconds: sTarget,
               subject: sSubject,
+              sessionId: sSessionId,
             } = serviceState;
 
             const validatedMode = (sMode === 'pomodoro' || sMode === 'stopwatch' || sMode === 'countdown' ? sMode : 'stopwatch') as TimerMode;
@@ -2576,20 +2650,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             const isUltraLocked = isUltraStrictRef.current && (validatedMode === 'countdown' || validatedMode === 'pomodoro') && sTarget > 0 && sElapsed < sTarget;
 
             if (isValidCompleted) {
-              restoreTimerSessionRef.current?.(sTarget > 0 ? sTarget : sElapsed, validatedMode, sSubject, false);
+              restoreTimerSessionRef.current?.(sTarget > 0 ? sTarget : sElapsed, validatedMode, sSubject, false, undefined, {
+                sessionIdOverride: sSessionId || undefined,
+              });
               return;
             }
 
             if (sRunning || isUltraLocked) {
-              const now = Date.now();
+              const now = getServerNow();
               const resolvedElapsed = isStudyingRef.current && !isPausedRef.current && startTimeRef.current !== null
                 ? Math.max(sElapsed, Math.floor((now - startTimeRef.current) / 1000))
                 : sElapsed;
               const newAnchor = now - (resolvedElapsed * 1000);
-              restoreTimerSessionRef.current?.(resolvedElapsed, validatedMode, sSubject, true, newAnchor);
+              restoreTimerSessionRef.current?.(resolvedElapsed, validatedMode, sSubject, true, newAnchor, {
+                sessionIdOverride: sSessionId || undefined,
+              });
               return;
             } else if (sPaused) {
-              restoreTimerSessionRef.current?.(sElapsed, validatedMode, sSubject, false);
+              restoreTimerSessionRef.current?.(sElapsed, validatedMode, sSubject, false, undefined, {
+                sessionIdOverride: sSessionId || undefined,
+              });
               return;
             }
           }
@@ -2600,7 +2680,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       // Web or fallback: immediately re-anchor and re-arm interval
       if (isStudyingRef.current && !isPausedRef.current && startTimeRef.current !== null) {
-        const now = Date.now();
+        const now = getServerNow();
         const actual = Math.max(0, Math.floor((now - startTimeRef.current) / 1000));
         accumulatedSecondsRef.current = actual;
         setElapsedSeconds(actual);
@@ -3413,7 +3493,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const hub = supabase.channel('study_rooms_realtime_hub');
     hub.on('broadcast', { event: 'ping_focus_status' }, () => {
       if (isStudying && !isPaused && startTimeRef.current !== null) {
-        const elapsed = Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000));
+        const elapsed = Math.max(0, Math.floor((getServerNow() - startTimeRef.current) / 1000));
         const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
         const baseToday = Math.max(0, todayTotal - elapsed);
         hub.send({
@@ -3506,6 +3586,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         let latestSubjects = Array.isArray(subjects) ? subjects : [];
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid);
 
+        if (typeof navigator !== 'undefined' && navigator.onLine) {
+          await flushSyncOutbox().catch(() => {});
+        }
+        const pendingOutboxQueue = await getSyncOutboxQueue().catch(() => []);
+
         // Fetch Subjects, Study Sessions, and Todos in parallel (saves 2 sequential DB hops on startup)
         const [subjectsRes, sessionsRes, todosRes] = await Promise.all([
           supabase
@@ -3556,7 +3641,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
           }));
 
-          const merged = deduplicateSubjects([...mappedSubjects, ...localCached]);
+          const outboxMergedSubjects = mergeSubjectsWithOutbox(mappedSubjects, localCached, pendingOutboxQueue, uid);
+          const merged = deduplicateSubjects(outboxMergedSubjects);
           saveSubjects(merged);
           latestSubjects = merged;
 
@@ -3584,18 +3670,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         } else if (subError) {
           console.warn("Supabase subjects fetch error, retaining local cached subjects:", subError);
           // Retain cached subjects! Do NOT reset to []
-          if (localCached.length > 0) {
-            saveSubjects(localCached);
-            latestSubjects = localCached;
+          const outboxMergedSubjects = mergeSubjectsWithOutbox([], localCached, pendingOutboxQueue, uid);
+          if (outboxMergedSubjects.length > 0) {
+            saveSubjects(deduplicateSubjects(outboxMergedSubjects));
+            latestSubjects = deduplicateSubjects(outboxMergedSubjects);
           }
         } else {
-          // Supabase returned 0 rows. Check if we have cached subjects created locally:
-          if (localCached.length > 0) {
-            console.log("Supabase subjects empty but cached subjects found; preserving and syncing to cloud:", localCached);
-            saveSubjects(localCached);
-            latestSubjects = localCached;
+          // Supabase returned 0 rows. Check if we have cached/outbox subjects created locally:
+          const outboxMergedSubjects = mergeSubjectsWithOutbox([], localCached, pendingOutboxQueue, uid);
+          if (outboxMergedSubjects.length > 0) {
+            console.log("Supabase subjects empty but cached subjects found; preserving and syncing to cloud:", outboxMergedSubjects);
+            saveSubjects(deduplicateSubjects(outboxMergedSubjects));
+            latestSubjects = deduplicateSubjects(outboxMergedSubjects);
             // Sync local cached subjects to Supabase
-            localCached.forEach(async (cachedSub) => {
+            outboxMergedSubjects.forEach(async (cachedSub) => {
               try {
                 if (!cachedSub.name) return;
                 const sanitized: Record<string, any> = {
@@ -3734,8 +3822,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             subjectColor: t.subjects?.color,
             createdAt: t.created_at,
           }));
-          setTodos(mappedTodos);
-          try { localStorage.setItem(getTodoStorageKey(user.id), JSON.stringify(mappedTodos)); } catch { }
+          const refreshedOutbox = await getSyncOutboxQueue().catch(() => pendingOutboxQueue);
+          setTodos(prev => {
+            const mergedTodos = mergeTasksWithOutbox<TodoItem>(mappedTodos, prev, refreshedOutbox, uid, (ev) => ({
+              id: String(ev.entity_id || ev.payload?.id),
+              userId: ev.payload?.user_id || uid,
+              title: ev.payload?.task || ev.payload?.title || 'Untitled Task',
+              completed: Boolean(ev.payload?.is_completed ?? ev.payload?.completed),
+              date: ev.payload?.due_date || new Date().toISOString().split('T')[0],
+              priority: ev.payload?.priority || 'medium',
+              estimatedMinutes: ev.payload?.estimated_minutes,
+              subjectId: ev.payload?.subject_id || undefined,
+              createdAt: ev.payload?.created_at || ev.client_ts || new Date().toISOString(),
+            }));
+            try { localStorage.setItem(getTodoStorageKey(user.id), JSON.stringify(mergedTodos)); } catch { }
+            return mergedTodos;
+          });
         }
       } catch {
         // fallback to local data
@@ -3870,7 +3972,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 daily_goal_minutes: s.daily_goal_minutes ?? s.target_minutes ?? 60,
                 targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
               }));
-              subjectsToUse = deduplicateSubjects([...mappedDbSubs, ...subjectsToUse]);
+              const outboxQueue = await getSyncOutboxQueue().catch(() => []);
+              subjectsToUse = deduplicateSubjects(
+                mergeSubjectsWithOutbox(mappedDbSubs, subjectsToUse, outboxQueue, activeUserId)
+              );
               setSubjectsState(subjectsToUse);
             }
           } catch {}
@@ -4108,8 +4213,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               .map((s: any): StudySession | null => {
                 const subjectList = Array.isArray(subjects) ? subjects : [];
                 const localSub = subjectList.find(sub => sub && sub.id === s.subject_id);
-                const resolvedName = localSub?.name || 'Unknown';
-                if (!resolvedName || resolvedName.trim().toLowerCase() === 'unassigned' || !s.subject_id) {
+                const resolvedName = localSub?.name || (!s.subject_id ? 'General Study' : 'Study Session');
+                if (isPlaceholderSubjectName(localSub?.name)) {
                   return null;
                 }
                 const resolvedColor = localSub?.color || '#10B981';
@@ -4118,7 +4223,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                   userId: s.user_id,
                   userName: user.displayName,
                   userAvatar: user.avatarUrl,
-                  subjectId: s.subject_id || '',
+                  subjectId: s.subject_id || 'default-study-session',
                   subjectName: resolvedName,
                   subjectColor: resolvedColor,
                   subject_name: resolvedName,
@@ -4141,8 +4246,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     // Fallback to local sessions
     return sessions.filter(s => {
-      const name = (s.subject_name || s.subjectName || '').trim().toLowerCase();
-      if (!name || name === 'unassigned' || !s.subjectId) return false;
+      if (isPlaceholderSubjectName(s.subject_name || s.subjectName)) return false;
       const t = new Date(s.startTime).getTime();
       return t >= startOfDay.getTime() && t <= endOfDay.getTime();
     });
@@ -4150,7 +4254,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Start Timer - sets anchor timestamp, starts real-time delta tracking, and syncs to Supabase
   const startTimer = useCallback((subjectId?: string, taskId?: string) => {
-    if (!checkDebounce()) return false;
+    if (!checkDebounce('start')) return false;
+    void syncServerClockSafely().catch(() => { });
     if (isStudyingRef.current || isRemoteSessionRef.current) {
       console.warn('[StudyContext] startTimer blocked: an active or remote session is already in progress.');
       return false;
@@ -4248,7 +4353,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Pause Timer - freeze accumulatedSeconds = actualElapsed, clear interval, and sync to Supabase
   const pauseTimer = useCallback(() => {
-    if (!checkDebounce()) return;
+    if (!checkDebounce('pause')) return;
 
     if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
@@ -4327,7 +4432,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Resume Timer - recalculate startTimeRef.current = Date.now() - (accumulatedSeconds * 1000) and sync to Supabase
   const resumeTimer = useCallback(() => {
-    if (!checkDebounce()) return;
+    if (!checkDebounce('resume')) return;
 
     if (timerMode === 'countdown' && countdownTarget > 0 && accumulatedSecondsRef.current >= countdownTarget) {
       console.warn('[Timer] resumeTimer rejected: Countdown already completed');
@@ -4414,7 +4519,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     subjectIdOrName?: string,
     startAsRunning: boolean = false,
     startAnchorMs?: number,
-    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean }
+    options?: { isRemote?: boolean; isUltraStrict?: boolean; skipDbSync?: boolean; sessionIdOverride?: string | null }
   ) => {
     if (seconds < 0) return;
     if (timerIntervalRef.current) {
@@ -4422,16 +4527,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       timerIntervalRef.current = null;
     }
     accumulatedSecondsRef.current = seconds;
-    const now = Date.now();
+    const now = getServerNow();
     const anchor = startAnchorMs ?? (now - (seconds * 1000));
     startTimeRef.current = startAsRunning ? anchor : null;
     if (startAsRunning) {
       sessionStartTimeRef.current = new Date(anchor);
     }
 
-    // Restore or generate clientSessionIdRef
-    let restoredSessionId: string | null = null;
-    if (typeof window !== 'undefined') {
+    // Restore or generate clientSessionIdRef (preferring native / caller override when present)
+    let restoredSessionId: string | null =
+      options?.sessionIdOverride && options.sessionIdOverride.trim()
+        ? options.sessionIdOverride.trim()
+        : null;
+    if (!restoredSessionId && typeof window !== 'undefined') {
       try {
         restoredSessionId = localStorage.getItem('studyio_timer_session_id');
       } catch { }
@@ -4597,43 +4705,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       const preSessionKnownRp = getAuthoritativeKnownSeasonRp(userRef.current);
       const subjectList = Array.isArray(subjects) ? subjects : [];
-      let activeSubject =
-        subjectOverride ||
-        activeSubjectRef.current ||
-        selectedSubject ||
-        subjectList.find(s => s && s.id === selectedSubjectId && !s.is_archived) ||
-        null;
-
-      if (!activeSubject && typeof window !== 'undefined') {
-        try {
-          const uid = userRef.current?.id || 'guest';
-          const storedSubId =
-            localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
-            localStorage.getItem('study_io_selected_subject_guest') ||
-            localStorage.getItem('studypulse_selected_subject_id');
-          const storedSubs =
-            localStorage.getItem(getSubjectStorageKey(uid)) ||
-            localStorage.getItem('study_io_subjects_guest') ||
-            localStorage.getItem('studypulse_subjects');
-          if (storedSubs) {
-            const parsed = JSON.parse(storedSubs);
-            if (Array.isArray(parsed)) {
-              activeSubject = parsed.find((s: any) => s && s.id === (selectedSubjectId || storedSubId));
-            }
-          }
-        } catch { }
-      }
-
-      if (!activeSubject || !activeSubject.id || (activeSubject.name || '').trim().toLowerCase() === 'unassigned') {
-        if (typeof window !== 'undefined') {
-          alert("Please choose a subject before recording focus time.");
-        }
-        console.warn("persistCompletedSession: No active subject selected. Recording aborted.");
-        return false;
-      }
+      const uidForSub = userRef.current?.id || 'guest';
+      const activeSubject = resolveFallbackStudySubject({
+        subjectOverride,
+        activeSubjectRef: activeSubjectRef.current,
+        selectedSubject,
+        selectedSubjectId,
+        subjects: subjectList,
+        userId: uidForSub,
+        selectedSubjectStorageKey: getSelectedSubjectStorageKey(uidForSub),
+        subjectsStorageKey: getSubjectStorageKey(uidForSub),
+      }) as Subject;
 
       const duration = secondsToSave;
-      let completedMs = Date.now();
+      let completedMs = getServerNow();
       if (typeof window !== 'undefined' && (timerMode === 'pomodoro' || timerMode === 'countdown')) {
         try {
           const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
@@ -4803,7 +4888,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const effectiveSeconds = activePayloads.reduce((acc, p) => acc + Math.max(0, p.duration_seconds || 0), 0);
       if (effectiveSeconds <= 0) {
         recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
-        return false;
+        return sessionPayloads.some(p => p.isDuplicateOrDiscarded);
       }
 
       recordLocalStop(activeClientSessionId || sessionPayloads[0]?.client_session_id);
@@ -4986,7 +5071,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     notesOverride?: string,
     subjectOverride?: Subject | null
   ) => {
-    if (!checkDebounce()) return;
+    if (durationOverride === undefined && !checkDebounce('stop')) return;
 
     if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
@@ -5012,13 +5097,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // Freeze timer immediately before async save buffers so dial stops ticking
     freezeTimerAt(seconds);
 
-    const activeSub = subjectOverride || activeSubjectRef.current || selectedSubject;
-    if (!activeSub || !activeSub.id || (activeSub.name || '').trim().toLowerCase() === 'unassigned') {
-      if (typeof window !== 'undefined') {
-        alert("Please choose a subject before recording focus time.");
-      }
-      return;
-    }
+    const uidForStop = userRef.current?.id || 'guest';
+    const activeSub = resolveFallbackStudySubject({
+      subjectOverride,
+      activeSubjectRef: activeSubjectRef.current,
+      selectedSubject,
+      selectedSubjectId,
+      subjects: Array.isArray(subjects) ? subjects : [],
+      userId: uidForStop,
+      selectedSubjectStorageKey: getSelectedSubjectStorageKey(uidForStop),
+      subjectsStorageKey: getSubjectStorageKey(uidForStop),
+    }) as Subject;
 
     const prevSessionId = clientSessionIdRef.current;
 
@@ -5083,6 +5172,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     isPaused,
     elapsedSeconds,
     selectedSubject,
+    selectedSubjectId,
+    subjects,
     persistCompletedSession,
     clearPersistedTimer,
     syncActiveSessionToDb,
@@ -5148,7 +5239,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Save completed Pomodoro Focus session to Supabase and switch to Break mode in PAUSED state
   const saveAndStartBreak = useCallback(async () => {
-    if (!checkDebounce() || isPersistingSessionRef.current) return;
+    if (!checkDebounce('break') || isPersistingSessionRef.current) return;
 
     const prevWorkSessionId = clientSessionIdRef.current;
     if (timerIntervalRef.current) {
@@ -5159,7 +5250,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // Optimistically clear completion phase so rapid repeated clicks cannot re-trigger
     pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
-    await persistCompletedSession(secondsToSave);
+    const saved = await persistCompletedSession(secondsToSave);
+    if (!saved && secondsToSave > 0) {
+      pomodoroCompletedPhaseRef.current = 'work';
+      setPomodoroCompletedPhase('work');
+      return;
+    }
     recordLocalStop(prevWorkSessionId);
 
     // Switch timer to Break mode in a PAUSED state!
@@ -5184,7 +5280,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Skip Break: Save session and reset timer for another study round
   const skipPomodoroBreak = useCallback(async () => {
-    if (!checkDebounce() || isPersistingSessionRef.current) return;
+    if (!checkDebounce('skip_break') || isPersistingSessionRef.current) return;
 
     const prevWorkSessionId = clientSessionIdRef.current;
     if (timerIntervalRef.current) {
@@ -5195,12 +5291,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // Clear UI timer immediately so Save button cannot be clicked twice
     pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
-    isStudyingRef.current = false;
-    isPausedRef.current = false;
-    setIsStudying(false);
-    setIsPaused(false);
-    setElapsedSeconds(0);
-    await persistCompletedSession(secondsToSave);
+    const saved = await persistCompletedSession(secondsToSave);
+    if (!saved && secondsToSave > 0) {
+      pomodoroCompletedPhaseRef.current = 'work';
+      setPomodoroCompletedPhase('work');
+      return;
+    }
     recordLocalStop(prevWorkSessionId);
 
     // Reset timer for another study round
@@ -5222,7 +5318,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Explicitly start the break countdown from paused break state
   const startPomodoroBreak = useCallback(() => {
-    if (!checkDebounce()) return;
+    if (!checkDebounce('start_break')) return;
 
     const nowAnchor = getServerNow();
     setPomodoroPhase('shortBreak');
@@ -5390,39 +5486,48 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const tempId = `sub-${Date.now()}`;
+    const tempId = generateClientUuid();
     const targetUserId = user?.id || newSub.userId || '';
     const targetDailyMins = newSub.daily_goal_minutes || newSub.targetMinutesPerDay || 60;
 
     let finalId = tempId;
     let finalUserId = targetUserId;
+    let syncedRemote = false;
 
     const supabase = getSupabase();
-    if (supabase) {
-      const { data: authData } = await supabase.auth.getUser();
-      const activeUserId = authData?.user?.id || targetUserId;
-      if (activeUserId && !activeUserId.startsWith('user-scholar-')) {
-        const { data, error } = await supabase
-          .from('subjects')
-          .insert({
-            user_id: activeUserId,
-            name: trimmedName,
-            color: newSub.color || '#10B981',
-          })
-          .select()
-          .single();
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    if (supabase && !isOfflineNow && isUuidString(targetUserId)) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        const activeUserId = authData?.user?.id || targetUserId;
+        if (activeUserId && !activeUserId.startsWith('user-scholar-')) {
+          const { data, error } = await supabase
+            .from('subjects')
+            .insert({
+              id: tempId,
+              user_id: activeUserId,
+              name: trimmedName,
+              color: newSub.color || '#10B981',
+            })
+            .select()
+            .single();
 
-        if (error) {
-          console.error("Failed to insert subject into Supabase:", error);
-          if (error.code === '23505') {
-            throw new Error("A subject with this name already exists.");
+          if (error) {
+            if (error.code === '23505') {
+              throw new Error("A subject with this name already exists.");
+            }
+            console.warn("Offline/network fallback queueing subject create:", error);
+          } else if (data) {
+            finalId = data.id;
+            finalUserId = activeUserId;
+            syncedRemote = true;
           }
-          throw error;
         }
-        if (data) {
-          finalId = data.id;
-          finalUserId = activeUserId;
+      } catch (err: any) {
+        if (err?.message === "A subject with this name already exists.") {
+          throw err;
         }
+        console.warn("Subject insert offline fallback, queueing to syncOutbox:", err);
       }
     }
 
@@ -5437,6 +5542,23 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
       is_archived: false,
     };
+
+    if (!syncedRemote && isRealUserAccount(finalUserId)) {
+      await enqueueSyncEvent(
+        'subject',
+        'create',
+        {
+          id: sub.id,
+          user_id: finalUserId,
+          name: sub.name,
+          color: sub.color,
+          is_archived: false,
+          daily_goal_minutes: targetDailyMins,
+        },
+        sub.id,
+        sub.createdAt
+      ).catch(() => {});
+    }
 
     setSubjectsState(prev => {
       const prevList = Array.isArray(prev) ? prev : [];
@@ -5457,22 +5579,48 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
 
     const supabase = getSupabase();
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    if (supabase && user?.id && isUuid) {
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    let syncedRemote = false;
+    if (supabase && !isOfflineNow && user?.id && isUuidString(id)) {
       const dbUpdates: Record<string, any> = {};
       if (trimmedUpdates.name !== undefined) dbUpdates.name = trimmedUpdates.name;
       if (trimmedUpdates.color !== undefined) dbUpdates.color = trimmedUpdates.color;
-      // if (trimmedUpdates.is_archived !== undefined) dbUpdates.is_archived = trimmedUpdates.is_archived; // Schema may not support this yet
       if (Object.keys(dbUpdates).length > 0) {
-        const { error } = await supabase.from('subjects').update(dbUpdates).eq('id', id);
-        if (error) {
-          console.error("Failed to update subject in Supabase:", error);
-          if (error.code === '23505') {
-            throw new Error("A subject with this name already exists.");
+        try {
+          const { error } = await supabase.from('subjects').update(dbUpdates).eq('id', id);
+          if (error) {
+            if (error.code === '23505') {
+              throw new Error("A subject with this name already exists.");
+            }
+            console.warn("Queueing subject update after error:", error);
+          } else {
+            syncedRemote = true;
           }
-          throw error;
+        } catch (err: any) {
+          if (err?.message === "A subject with this name already exists.") throw err;
+          console.warn("Subject update offline fallback, queueing:", err);
         }
+      } else {
+        syncedRemote = true;
       }
+    }
+
+    const uid = userRef.current?.id || user?.id;
+    if (!syncedRemote && isRealUserAccount(uid)) {
+      await enqueueSyncEvent(
+        'subject',
+        'update',
+        {
+          id,
+          user_id: uid,
+          ...(trimmedUpdates.name !== undefined ? { name: trimmedUpdates.name } : {}),
+          ...(trimmedUpdates.color !== undefined ? { color: trimmedUpdates.color } : {}),
+          ...(trimmedUpdates.is_archived !== undefined ? { is_archived: trimmedUpdates.is_archived } : {}),
+          ...(trimmedUpdates.daily_goal_minutes !== undefined ? { daily_goal_minutes: trimmedUpdates.daily_goal_minutes } : {}),
+        },
+        id,
+        new Date().toISOString()
+      ).catch(() => {});
     }
 
     const targetSubject = subjectList.find(s => s && s.id === id);
@@ -5519,27 +5667,33 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     const supabase = getSupabase();
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    if (supabase && user?.id && isUuid) {
+    const uid = userRef.current?.id || user?.id;
+    let syncedRemote = false;
+    if (supabase && typeof navigator !== 'undefined' && navigator.onLine && uid && isUuidString(id)) {
       try {
-        // Schema may not support is_archived column yet.
-        // If it did, we would do:
-        // await supabase.from('subjects').update({ is_archived: true }).eq('id', id);
+        const { error } = await supabase.from('subjects').update({ is_archived: true }).eq('id', id);
+        if (!error || error.code === '42703') {
+          syncedRemote = true;
+        }
       } catch (err) {
-        console.error("Failed to archive subject in Supabase:", err);
+        console.warn("Failed to archive subject in Supabase, queueing for offline sync:", err);
       }
+    }
+    if (!syncedRemote && isRealUserAccount(uid)) {
+      await enqueueSyncEvent('subject', 'delete', { id, user_id: uid }, id, new Date().toISOString()).catch(() => {});
     }
   };
 
   // To-Dos Management
   const addTodo = (newTodo: Omit<TodoItem, 'id' | 'userId' | 'createdAt'>) => {
-    const tempId = `todo-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const tempId = generateClientUuid();
     const subjectList = Array.isArray(subjects) ? subjects : [];
     const targetSub = subjectList.find(s => s && s.id === newTodo.subjectId);
+    const uid = userRef.current?.id || user?.id || '';
     const item: TodoItem = {
       ...newTodo,
       id: tempId,
-      userId: user?.id || '',
+      userId: uid,
       subjectName: targetSub?.name,
       subjectColor: targetSub?.color,
       createdAt: new Date().toISOString(),
@@ -5553,24 +5707,51 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
-    const supabase = getSupabase();
-    if (supabase && user.id && !user.id.startsWith('user-scholar-')) {
-      const isSubUuid = targetSub?.id && targetSub.id.length === 36;
-      supabase
-        .from('todos')
-        .insert({
-          user_id: user.id,
+    const isSubUuid = Boolean(targetSub?.id && isUuidString(targetSub.id));
+    const enqueueTodoCreate = () => {
+      if (!isRealUserAccount(uid)) return;
+      void enqueueSyncEvent(
+        'task',
+        'create',
+        {
+          id: tempId,
+          user_id: uid,
           task: newTodo.title,
           is_completed: newTodo.completed,
           due_date: newTodo.date,
           priority: newTodo.priority,
           estimated_minutes: newTodo.estimatedMinutes || 30,
-          subject_id: isSubUuid ? targetSub.id : null,
+          subject_id: isSubUuid ? targetSub!.id : null,
+          created_at: item.createdAt,
+        },
+        tempId,
+        item.createdAt
+      ).catch(() => {});
+    };
+
+    const supabase = getSupabase();
+    if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isRealUserAccount(uid)) {
+      supabase
+        .from('todos')
+        .insert({
+          id: tempId,
+          user_id: uid,
+          task: newTodo.title,
+          is_completed: newTodo.completed,
+          due_date: newTodo.date,
+          priority: newTodo.priority,
+          estimated_minutes: newTodo.estimatedMinutes || 30,
+          subject_id: isSubUuid ? targetSub!.id : null,
+          created_at: item.createdAt,
         })
         .select()
         .single()
         .then(
-          ({ data }) => {
+          ({ data, error }) => {
+            if (error) {
+              enqueueTodoCreate();
+              return;
+            }
             if (data) {
               setTodos(prev => {
                 const updated = prev.map(t => (t.id === tempId ? { ...t, id: data.id } : t));
@@ -5581,10 +5762,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               });
             }
           },
-          (err: unknown) => {
-            console.warn('Supabase todo insert error:', err);
+          () => {
+            enqueueTodoCreate();
           }
         );
+    } else {
+      enqueueTodoCreate();
     }
   };
 
@@ -5614,16 +5797,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
+    const uid = userRef.current?.id || user?.id;
+    const updatedAt = new Date().toISOString();
+    const enqueueTodoUpdate = () => {
+      if (!isRealUserAccount(uid)) return;
+      void enqueueSyncEvent('task', 'update', { id, user_id: uid, is_completed: nextCompleted }, id, updatedAt).catch(() => {});
+    };
+
     const supabase = getSupabase();
-    if (supabase && id.length === 36) {
+    if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isUuidString(id)) {
       supabase
         .from('todos')
         .update({ is_completed: nextCompleted })
         .eq('id', id)
         .then(
-          () => { },
-          (err: unknown) => console.warn('Supabase todo update error:', err)
+          ({ error }) => { if (error) enqueueTodoUpdate(); },
+          () => enqueueTodoUpdate()
         );
+    } else {
+      enqueueTodoUpdate();
     }
   };
 
@@ -5636,16 +5828,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return filtered;
     });
 
+    const uid = userRef.current?.id || user?.id;
+    const deletedAt = new Date().toISOString();
+    const enqueueTodoDelete = () => {
+      if (!isRealUserAccount(uid)) return;
+      void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => {});
+    };
+
     const supabase = getSupabase();
-    if (supabase && id.length === 36) {
+    if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isUuidString(id)) {
       supabase
         .from('todos')
         .delete()
         .eq('id', id)
         .then(
-          () => { },
-          (err: unknown) => console.warn('Supabase todo delete error:', err)
+          ({ error }) => { if (error) enqueueTodoDelete(); },
+          () => enqueueTodoDelete()
         );
+    } else {
+      enqueueTodoDelete();
     }
   };
 
@@ -5658,16 +5859,25 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
+    const uid = userRef.current?.id || user?.id;
+    const updatedAt = new Date().toISOString();
+    const enqueueTitleUpdate = () => {
+      if (!isRealUserAccount(uid)) return;
+      void enqueueSyncEvent('task', 'update', { id, user_id: uid, task: title }, id, updatedAt).catch(() => {});
+    };
+
     const supabase = getSupabase();
-    if (supabase && id.length === 36) {
+    if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isUuidString(id)) {
       supabase
         .from('todos')
         .update({ task: title })
         .eq('id', id)
         .then(
-          () => { },
-          (err: unknown) => console.warn('Supabase todo update error:', err)
+          ({ error }) => { if (error) enqueueTitleUpdate(); },
+          () => enqueueTitleUpdate()
         );
+    } else {
+      enqueueTitleUpdate();
     }
   };
 
@@ -5682,14 +5892,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return active;
     });
 
+    const uid = userRef.current?.id || user?.id;
+    const deletedAt = new Date().toISOString();
     const supabase = getSupabase();
-    if (supabase) {
-      completedIds.forEach(id => {
-        if (id.length === 36) {
-          supabase.from('todos').delete().eq('id', id).then(() => { }, () => { });
+    completedIds.forEach(id => {
+      const enqueueDelete = () => {
+        if (isRealUserAccount(uid)) {
+          void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => {});
         }
-      });
-    }
+      };
+      if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isUuidString(id)) {
+        supabase
+          .from('todos')
+          .delete()
+          .eq('id', id)
+          .then(
+            ({ error }) => { if (error) enqueueDelete(); },
+            () => enqueueDelete()
+          );
+      } else {
+        enqueueDelete();
+      }
+    });
   };
 
   const confirmStillStudying = useCallback(async () => {
@@ -5754,12 +5978,17 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         window.dispatchEvent(new CustomEvent('studypulse:session-saved'));
       }
     };
+    const handleSyncPullAfterPush = () => {
+      void refetchSessions().catch(() => { });
+    };
     window.addEventListener('studyio:reconnect-synced', handleReconnectSynced);
+    window.addEventListener('studyio:sync-pull-after-push', handleSyncPullAfterPush);
 
     return () => {
       unsubTimer();
       unsubSync();
       window.removeEventListener('studyio:reconnect-synced', handleReconnectSynced);
+      window.removeEventListener('studyio:sync-pull-after-push', handleSyncPullAfterPush);
     };
   }, [refetchSessions]);
 

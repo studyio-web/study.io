@@ -126,14 +126,23 @@ export async function validateAndSaveSession(
     let startTime = rawStartTime;
     let endTime = rawEndTime;
 
-    // A session cannot start in the future relative to server time (allow 30s jitter)
-    if (startTime.getTime() > serverNow.getTime() + 30 * 1000) {
-      startTime = new Date(serverNow.getTime());
+    // A session cannot end in the future relative to server time (allow 30s jitter).
+    // When both startTime and endTime lie ahead of server time due to a fast device clock,
+    // shift the interval uniformly so genuine session duration is preserved while ended_at <= serverNow.
+    const FUTURE_JITTER_MS = 30 * 1000;
+    if (endTime.getTime() > serverNow.getTime() + FUTURE_JITTER_MS) {
+      if (startTime.getTime() > serverNow.getTime()) {
+        const skewMs = endTime.getTime() - serverNow.getTime();
+        endTime = new Date(serverNow.getTime());
+        startTime = new Date(startTime.getTime() - skewMs);
+      } else {
+        endTime = new Date(serverNow.getTime());
+      }
     }
 
-    // Clamp ended_at to current server time if in the future (30s tolerance for network lag)
-    if (endTime.getTime() > serverNow.getTime() + 30 * 1000) {
-      endTime = new Date(serverNow.getTime());
+    // Safety clamp if startTime alone exceeded tolerance
+    if (startTime.getTime() > serverNow.getTime() + FUTURE_JITTER_MS) {
+      startTime = new Date(serverNow.getTime());
     }
 
     // 4. Authoritative duration calculation strictly based on server-verified timestamps

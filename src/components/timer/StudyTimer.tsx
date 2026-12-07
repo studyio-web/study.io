@@ -53,6 +53,7 @@ import {
   expandSessionsWithLateNightGrace,
 } from '../../lib/nonOverlappingTime';
 import { splitSessionAtMidnights, deriveSplitSessionId } from '../../lib/sessionSplitting';
+import { resolveFallbackStudySubject } from '../../lib/timerSyncGuards';
 import { TimerAlarmModal } from './TimerAlarmModal';
 import { StillStudyingModal } from './StillStudyingModal';
 import { AlarmSetupModal } from './AlarmSetupModal';
@@ -1033,7 +1034,7 @@ export function StudyTimer() {
     try {
       // 1. Capture exact real-time duration & freeze timer IMMEDIATELY before any async work or buffering
       const rawSeconds = isRunning && startTimeRef?.current
-        ? Math.max(elapsedSeconds, Math.floor((Date.now() - startTimeRef.current) / 1000))
+        ? Math.max(elapsedSeconds, Math.floor((getServerNow() - startTimeRef.current) / 1000))
         : elapsedSeconds;
 
       const seconds = typeof durationOverride === 'number'
@@ -1074,26 +1075,18 @@ export function StudyTimer() {
         localStorage.removeItem('studyio_timer_pomodoro_completed');
       } catch { }
 
-      // Direct, fresh capture of active subject via ref and state/storage
-      let activeSubject =
-        activeSubjectRef.current ||
-        selectedSubject ||
-        activeSubjects.find(s => s && s.id === selectedSubjectId) ||
-        subjectList.find(s => s && s.id === selectedSubjectId) ||
-        null;
-
-      if (!activeSubject || !activeSubject.id || (activeSubject.name || '').trim().toLowerCase() === 'unassigned') {
-        const fallbackSub: Subject =
-          activeSubjects.find(s => s && s.id && (s.name || '').trim().toLowerCase() !== 'unassigned') ||
-          (Array.isArray(subjects) ? subjects.find(s => s && s.id && (s.name || '').trim().toLowerCase() !== 'unassigned') : null) ||
-          {
-            id: 'default-study-session',
-            name: 'General Study',
-            color: '#10B981',
-            createdAt: new Date().toISOString(),
-          };
-        activeSubject = fallbackSub;
-        setSelectedSubjectId(fallbackSub.id);
+      // Direct, fresh capture of active subject via shared fallback resolver (never aborts studied time)
+      const activeSubject = resolveFallbackStudySubject({
+        subjectOverride: activeSubjectRef.current,
+        selectedSubject,
+        selectedSubjectId,
+        subjects: [...activeSubjects, ...(Array.isArray(subjects) ? subjects : [])],
+        userId: user?.id || 'guest',
+        selectedSubjectStorageKey: user?.id ? `study_io_selected_subject_${user.id}` : undefined,
+        subjectsStorageKey: user?.id ? `study_io_subjects_${user.id}` : undefined,
+      }) as Subject;
+      if (!selectedSubjectId || selectedSubjectId !== activeSubject.id) {
+        setSelectedSubjectId(activeSubject.id);
       }
 
       const selectedSub: Subject = activeSubject as Subject;
@@ -1101,7 +1094,7 @@ export function StudyTimer() {
       let subjectId = isUuid(selectedSub.id) ? selectedSub.id : null;
       const currentMode = timerMode || 'stopwatch';
       const notesToSave = currentNotes?.trim() || null;
-      let completedMs = Date.now();
+      let completedMs = getServerNow();
       if (typeof window !== 'undefined' && (currentMode === 'countdown' || currentMode === 'pomodoro')) {
         try {
           const storedCompletedAt = Number(localStorage.getItem('studyio_timer_completed_at') || '0');
@@ -1367,7 +1360,7 @@ export function StudyTimer() {
           if (!payload.savedOnServer && !payload.isDuplicateOrDiscarded) {
             if (typeof window !== 'undefined' && db && db.sessions) {
               try {
-                db.sessions.put({
+                await db.sessions.put({
                   id: payload.client_session_id,
                   user_id: currentUserId,
                   duration_seconds: payload.duration_seconds,
@@ -1388,7 +1381,7 @@ export function StudyTimer() {
             }
 
             const devId = typeof window !== 'undefined' ? getDeviceId() : null;
-            enqueueSyncEvent(
+            await enqueueSyncEvent(
               'session',
               'create',
               {
@@ -1588,17 +1581,6 @@ export function StudyTimer() {
         subjectColor: selectedSub.color || '#10b981',
       });
 
-      // Background sync cleanup and analytics refetch (never hold UI Saving spinner on background fetches)
-      if (activeUser?.id && supabase) {
-        void (async () => {
-          try {
-            await supabase.from('active_sessions').delete().eq('user_id', activeUser.id);
-          } catch (delErr) {
-            console.warn('StudyTimer: Failed to clear active_session on save:', delErr);
-          }
-        })();
-      }
-
       if (activeUser?.id) {
         void (async () => {
           try {
@@ -1685,7 +1667,7 @@ export function StudyTimer() {
       }
       if (!isPaused) {
         if (!localStorage.getItem('studyio_timer_start_time')) {
-          const anchor = Date.now() - (elapsedSeconds * 1000);
+          const anchor = getServerNow() - (elapsedSeconds * 1000);
           localStorage.setItem('studyio_timer_start_time', String(anchor));
         }
       } else {
@@ -1710,6 +1692,9 @@ export function StudyTimer() {
       try {
         if (isNativeAndroid()) {
           const serviceState = await TimerNotification.getServiceTimerState().catch(() => null);
+          if (serviceState?.pendingStop?.hasPendingStop && (serviceState.pendingStop.elapsedSeconds ?? 0) > 0) {
+            return;
+          }
           if (serviceState && serviceState.isServiceActive && !isCancelled) {
             const {
               isRunning: serviceRunning,
@@ -1720,6 +1705,7 @@ export function StudyTimer() {
               elapsedSeconds: serviceElapsed,
               targetSeconds: serviceTarget,
               subject: serviceSubject,
+              sessionId: serviceSessionId,
             } = serviceState;
             const validatedMode = (serviceMode === 'pomodoro' || serviceMode === 'stopwatch' || serviceMode === 'countdown' ? serviceMode : 'stopwatch') as TimerMode;
 
@@ -1755,7 +1741,9 @@ export function StudyTimer() {
               ((pomoWorkTarget > 0 && currentElapsed >= pomoWorkTarget) || Boolean((serviceState as any).isCompleted))
             ) {
               const completedElapsed = pomoWorkTarget > 0 ? pomoWorkTarget : currentElapsed;
-              restoreTimerSession(completedElapsed, 'pomodoro', serviceSubject, false);
+              restoreTimerSession(completedElapsed, 'pomodoro', serviceSubject, false, undefined, {
+                sessionIdOverride: serviceSessionId || undefined,
+              });
               setPomodoroPhase('work');
               setPomodoroCompletedPhase('work');
               return;
@@ -1767,17 +1755,23 @@ export function StudyTimer() {
               (validatedMode !== 'pomodoro' && Boolean((serviceState as any).isCompleted))
             ) {
               const completedElapsed = serviceTarget > 0 ? serviceTarget : currentElapsed;
-              restoreTimerSession(completedElapsed, validatedMode, serviceSubject, false);
+              restoreTimerSession(completedElapsed, validatedMode, serviceSubject, false, undefined, {
+                sessionIdOverride: serviceSessionId || undefined,
+              });
               setIsCountdownCompleted(true);
               return;
             }
 
             if (serviceRunning) {
-              const startAnchorMs = Date.now() - (currentElapsed * 1000);
-              restoreTimerSession(currentElapsed, validatedMode, serviceSubject, true, startAnchorMs);
+              const startAnchorMs = getServerNow() - (currentElapsed * 1000);
+              restoreTimerSession(currentElapsed, validatedMode, serviceSubject, true, startAnchorMs, {
+                sessionIdOverride: serviceSessionId || undefined,
+              });
               return;
             } else if (servicePaused && currentElapsed > 0) {
-              restoreTimerSession(currentElapsed, validatedMode, serviceSubject, false);
+              restoreTimerSession(currentElapsed, validatedMode, serviceSubject, false, undefined, {
+                sessionIdOverride: serviceSessionId || undefined,
+              });
               return;
             }
           }
@@ -1820,7 +1814,7 @@ export function StudyTimer() {
           }
 
           const liveElapsed = wasActive && savedStartTime > 0
-            ? Math.max(!isNaN(savedSeconds) && savedSeconds > 0 ? savedSeconds : 0, Math.floor((Date.now() - savedStartTime) / 1000))
+            ? Math.max(!isNaN(savedSeconds) && savedSeconds > 0 ? savedSeconds : 0, Math.floor((getServerNow() - savedStartTime) / 1000))
             : (!isNaN(savedSeconds) ? savedSeconds : 0);
 
           if (
@@ -1966,7 +1960,7 @@ export function StudyTimer() {
       try {
         localStorage.setItem('studyio_timer_countdown_completed', 'true');
         if (!localStorage.getItem('studyio_timer_completed_at')) {
-          localStorage.setItem('studyio_timer_completed_at', String(Date.now()));
+          localStorage.setItem('studyio_timer_completed_at', String(getServerNow()));
         }
       } catch { }
       pauseTimer();

@@ -31,6 +31,7 @@ class TimerIpcProvider : ContentProvider() {
         private const val METHOD_GET_UI_FOREGROUND = "get_ui_foreground"
         private const val METHOD_SET_UI_PLUGIN_ACTIVE = "set_ui_plugin_active"
         private const val METHOD_GET_LIVE_STATE = "get_live_state"
+        private const val METHOD_CLEAR_PENDING_STOP = "clear_pending_stop"
         private const val METHOD_IS_SERVICE_RUNNING = "is_service_running"
         private const val METHOD_PAUSE_TIMER = "pause_timer"
         private const val METHOD_RESUME_TIMER = "resume_timer"
@@ -145,13 +146,46 @@ class TimerIpcProvider : ContentProvider() {
                         elapsedSeconds = b.getInt("elapsedSeconds", 0),
                         baseElapsedSeconds = b.getInt("baseElapsedSeconds", 0),
                         targetSeconds = b.getInt("targetSeconds", 0),
-                        subject = b.getString("subject", "") ?: ""
+                        subject = b.getString("subject", "") ?: "",
+                        sessionId = b.getString("sessionId", "") ?: ""
                     )
                 } else {
                     TimerForegroundService.getLiveState(context)
                 }
             } catch (_: Exception) {
                 TimerForegroundService.getLiveState(context)
+            }
+        }
+
+        fun getPendingStopState(context: Context): TimerForegroundService.Companion.PendingStopState {
+            return try {
+                val b = context.contentResolver.call(CONTENT_URI, METHOD_GET_LIVE_STATE, null, null)
+                if (b != null) {
+                    TimerForegroundService.Companion.PendingStopState(
+                        hasPendingStop = b.getBoolean("hasPendingStop", false),
+                        sessionId = b.getString("pendingStopSessionId", "") ?: "",
+                        mode = b.getString("pendingStopMode", "stopwatch") ?: "stopwatch",
+                        phase = b.getString("pendingStopPhase", "work") ?: "work",
+                        startTime = b.getLong("pendingStopStartTime", 0L),
+                        stoppedAtMs = b.getLong("pendingStopStoppedAtMs", 0L),
+                        elapsedSeconds = b.getInt("pendingStopElapsedSeconds", 0),
+                        targetSeconds = b.getInt("pendingStopTargetSeconds", 0),
+                        subject = b.getString("pendingStopSubject", "") ?: "",
+                        isCompleted = b.getBoolean("pendingStopIsCompleted", false)
+                    )
+                } else {
+                    TimerForegroundService.getPendingStopState(context)
+                }
+            } catch (_: Exception) {
+                TimerForegroundService.getPendingStopState(context)
+            }
+        }
+
+        fun clearPendingStopState(context: Context) {
+            try {
+                context.contentResolver.call(CONTENT_URI, METHOD_CLEAR_PENDING_STOP, null, null)
+            } catch (_: Exception) {
+                TimerForegroundService.clearPendingStopState(context)
             }
         }
 
@@ -373,6 +407,7 @@ class TimerIpcProvider : ContentProvider() {
 
             METHOD_GET_LIVE_STATE -> {
                 val state = TimerForegroundService.getLiveState(ctx)
+                val pending = TimerForegroundService.getPendingStopState(ctx)
                 Bundle().apply {
                     putBoolean("isServiceActive", state.isActive)
                     putBoolean("isRunning", state.isRunning)
@@ -385,7 +420,23 @@ class TimerIpcProvider : ContentProvider() {
                     putInt("baseElapsedSeconds", state.baseElapsedSeconds)
                     putInt("targetSeconds", state.targetSeconds)
                     putString("subject", state.subject)
+                    putString("sessionId", state.sessionId)
+                    putBoolean("hasPendingStop", pending.hasPendingStop)
+                    putString("pendingStopSessionId", pending.sessionId)
+                    putString("pendingStopMode", pending.mode)
+                    putString("pendingStopPhase", pending.phase)
+                    putLong("pendingStopStartTime", pending.startTime)
+                    putLong("pendingStopStoppedAtMs", pending.stoppedAtMs)
+                    putInt("pendingStopElapsedSeconds", pending.elapsedSeconds)
+                    putInt("pendingStopTargetSeconds", pending.targetSeconds)
+                    putString("pendingStopSubject", pending.subject)
+                    putBoolean("pendingStopIsCompleted", pending.isCompleted)
                 }
+            }
+
+            METHOD_CLEAR_PENDING_STOP -> {
+                TimerForegroundService.clearPendingStopState(ctx)
+                Bundle().apply { putBoolean("ok", true) }
             }
 
             METHOD_IS_SERVICE_RUNNING -> {

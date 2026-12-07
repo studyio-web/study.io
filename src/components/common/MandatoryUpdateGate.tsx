@@ -21,13 +21,13 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.8');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.9');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.8 restores the classic clean timer notification layout while keeping background foreground-service stability and direct OS permission prompts.'
+    'Study.io v2.9.9 fixes timer persistence & notification stop saving, removes the separate offline screen so the full cached UI stays available offline, and syncs offline data safely when back online.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [apkSize, setApkSize] = useState<string>('25 MB');
+  const [apkSize, setApkSize] = useState<string>('34 MB');
   const hasMountedRef = useRef(false);
   const lastCheckAtRef = useRef<number>(0);
   const [isDeferredByUltraStrict, setIsDeferredByUltraStrict] = useState(false);
@@ -128,8 +128,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.9.8',
-            cachedMinBuild || '14'
+            cachedMinVersion || '2.9.9',
+            cachedMinBuild || '15'
           );
           if (requiresUpdate) {
             if (await isUltraStrictSessionActive()) {

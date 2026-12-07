@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v10';
-const STATIC_CACHE_NAME = 'studyio-static-v10';
-const API_CACHE_NAME    = 'studyio-api-v10';
+const SHELL_CACHE_NAME  = 'studyio-shell-v11';
+const STATIC_CACHE_NAME = 'studyio-static-v11';
+const API_CACHE_NAME    = 'studyio-api-v11';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -33,14 +33,6 @@ function fetchWithTimeout(request, timeoutMs) {
   });
 }
 
-function buildOfflineFallbackResponse() {
-  var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>study.io — Offline</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#08090C;color:#fff;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box}.card{max-width:360px;width:100%;background:#0F1117;border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:24px;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#94a3b8;font-size:13px;line-height:1.5}button{width:100%;height:46px;border:0;border-radius:12px;background:#fff;color:#000;font-weight:600;font-size:14px;cursor:pointer}</style></head><body><div class="card"><h1>You are offline</h1><p>Open study.io once with an internet connection so offline mode can cache the app.</p><button onclick="location.reload()">Retry</button></div></body></html>';
-  return new Response(html, {
-    status: 503,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
-  });
-}
-
 const NOTIF_TAG = 'studyio-timer-running';
 const ICON      = '/icon-192.png';
 const BADGE     = '/icon-192.png';
@@ -48,7 +40,7 @@ const BADGE     = '/icon-192.png';
 const PRECACHE_SHELL = [
   '/',
   '/dashboard',
-  '/manifest.json',
+  '/manifest.webmanifest',
   '/favicon.ico',
   '/favicon.svg',
   '/logo.png',
@@ -460,7 +452,7 @@ self.addEventListener('fetch', function(event) {
               return cache.match('/dashboard', { ignoreSearch: true }).then(function(dashMatch) {
                 if (dashMatch) return dashMatch;
                 return cache.match('/', { ignoreSearch: true }).then(function(rootMatch) {
-                  return rootMatch || buildOfflineFallbackResponse();
+                  return rootMatch || Response.error();
                 });
               });
             });
@@ -514,7 +506,7 @@ self.addEventListener('fetch', function(event) {
               return networkResponse;
             })
             .catch(function() {
-              return cachedResponse;
+              return cachedResponse || Response.error();
             });
         });
       })
@@ -537,7 +529,9 @@ self.addEventListener('fetch', function(event) {
         })
         .catch(function() {
           return caches.open(API_CACHE_NAME).then(function(cache) {
-            return cache.match(event.request);
+            return cache.match(event.request).then(function(hit) {
+              return hit || Response.error();
+            });
           });
         })
     );

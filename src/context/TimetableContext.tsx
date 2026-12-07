@@ -189,11 +189,65 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
 
     let isCancelled = false;
 
+    const getDirtyItemsKey = (uid: string) => `studypulse_timetable_dirty_${uid}`;
+    const getDirtyStreakKey = (uid: string) => `studypulse_timetable_streak_dirty_${uid}`;
+
+    async function pushDirtyLocalChanges(client: ReturnType<typeof getSupabase>, uid: string) {
+      if (!client) return;
+      if (localStorage.getItem(getDirtyItemsKey(uid)) === 'true') {
+        const raw = localStorage.getItem(`studypulse_timetable_v2_items_${uid}`);
+        const localItems: TimetableItem[] = raw ? JSON.parse(raw) : [];
+        await client.from('timetable_schedules').delete().eq('user_id', uid);
+        if (localItems.length > 0) {
+          const rows = localItems.map(it => ({
+            id: isUuid(it.id) ? it.id : undefined,
+            user_id: uid,
+            day_of_week: it.dayOfWeek,
+            subject_name: it.subjectName,
+            subject_id: isUuid(it.subjectId) ? it.subjectId : null,
+            target_seconds: it.targetSeconds,
+            color: it.color,
+          }));
+          const { error } = await client.from('timetable_schedules').insert(rows);
+          if (!error) {
+            localStorage.removeItem(getDirtyItemsKey(uid));
+            setSyncStatus('synced');
+          }
+        } else {
+          localStorage.removeItem(getDirtyItemsKey(uid));
+          setSyncStatus('synced');
+        }
+      }
+      if (localStorage.getItem(getDirtyStreakKey(uid)) === 'true') {
+        const rawStreak = localStorage.getItem(`studypulse_timetable_streaks_${uid}`);
+        if (rawStreak) {
+          const st: GoalStreakState = JSON.parse(rawStreak);
+          const { error } = await client.from('timetable_streaks').upsert({
+            user_id: uid,
+            current_streak: st.currentStreak,
+            longest_streak: st.longestStreak,
+            last_completed_date: st.lastCompletedDate,
+            history: st.history,
+            updated_at: new Date().toISOString(),
+          });
+          if (!error) {
+            localStorage.removeItem(getDirtyStreakKey(uid));
+          }
+        } else {
+          localStorage.removeItem(getDirtyStreakKey(uid));
+        }
+      }
+    }
+
     async function fetchFromSupabase() {
       const client = getSupabase();
-      if (!client || timetableTablesMissing) return;
+      if (!client || timetableTablesMissing || !user?.id) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
       try {
+        // Push dirty offline timetable updates BEFORE fetching cloud state so offline edits are never overwritten
+        await pushDirtyLocalChanges(client, user.id);
+
         const [{ data: scheduleData, error: scheduleError }, { data: streakData, error: streakError }] =
           await Promise.all([
             client.from('timetable_schedules').select('*').eq('user_id', user.id),
@@ -214,7 +268,7 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
           timetableTablesMissing = true;
         }
 
-        if (!scheduleError && scheduleData && scheduleData.length > 0 && !isCancelled) {
+        if (!scheduleError && scheduleData && scheduleData.length > 0 && !isCancelled && localStorage.getItem(getDirtyItemsKey(user.id)) !== 'true') {
           const cleanData = scheduleData.filter(row => !isStarterItem(row));
           const mapped: TimetableItem[] = cleanData.map(row => ({
             id: row.id,
@@ -231,7 +285,7 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
           } catch {}
         }
 
-        if (!streakError && streakData && !isCancelled) {
+        if (!streakError && streakData && !isCancelled && localStorage.getItem(getDirtyStreakKey(user.id)) !== 'true') {
           const loadedStreak: GoalStreakState = {
             currentStreak: Number(streakData.current_streak) || 0,
             longestStreak: Number(streakData.longest_streak) || 0,
@@ -249,9 +303,26 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const handlePushDirty = (e: Event) => {
+      const client = getSupabase();
+      if (!client || timetableTablesMissing || !user?.id) return;
+      const p = pushDirtyLocalChanges(client, user.id).catch(() => {});
+      (e as CustomEvent)?.detail?.register?.(p);
+    };
+
+    const handlePullAfterPush = () => {
+      if (!isCancelled) {
+        void fetchFromSupabase();
+      }
+    };
+
+    window.addEventListener('studyio:push-offline-dirty', handlePushDirty);
+    window.addEventListener('studyio:sync-pull-after-push', handlePullAfterPush);
     fetchFromSupabase();
     return () => {
       isCancelled = true;
+      window.removeEventListener('studyio:push-offline-dirty', handlePushDirty);
+      window.removeEventListener('studyio:sync-pull-after-push', handlePullAfterPush);
     };
   }, [isAuthenticated, user?.id]);
 
@@ -265,7 +336,14 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
       } catch {}
 
       if (isAuthenticated && user?.id && !user.id.startsWith('user-scholar-')) {
+        const dirtyKey = `studypulse_timetable_dirty_${user.id}`;
+        const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         const supabase = getSupabase();
+        if (isOffline || !supabase) {
+          try { localStorage.setItem(dirtyKey, 'true'); } catch {}
+          setSyncStatus('offline');
+          return;
+        }
         if (supabase) {
           setSyncStatus('saving');
           try {
@@ -281,10 +359,13 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
                 target_seconds: it.targetSeconds,
                 color: it.color,
               }));
-              await supabase.from('timetable_schedules').insert(rows);
+              const { error } = await supabase.from('timetable_schedules').insert(rows);
+              if (error) throw error;
             }
+            try { localStorage.removeItem(dirtyKey); } catch {}
             setSyncStatus('synced');
           } catch {
+            try { localStorage.setItem(dirtyKey, 'true'); } catch {}
             setSyncStatus('offline');
           }
         }
@@ -302,10 +383,16 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
       } catch {}
 
       if (isAuthenticated && user?.id && !user.id.startsWith('user-scholar-')) {
+        const dirtyKey = `studypulse_timetable_streak_dirty_${user.id}`;
+        const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         const supabase = getSupabase();
+        if (isOffline || !supabase) {
+          try { localStorage.setItem(dirtyKey, 'true'); } catch {}
+          return;
+        }
         if (supabase) {
           try {
-            await supabase.from('timetable_streaks').upsert({
+            const { error } = await supabase.from('timetable_streaks').upsert({
               user_id: user.id,
               current_streak: newStreak.currentStreak,
               longest_streak: newStreak.longestStreak,
@@ -313,7 +400,11 @@ export function TimetableProvider({ children }: { children: ReactNode }) {
               history: newStreak.history,
               updated_at: new Date().toISOString(),
             });
-          } catch {}
+            if (error) throw error;
+            try { localStorage.removeItem(dirtyKey); } catch {}
+          } catch {
+            try { localStorage.setItem(dirtyKey, 'true'); } catch {}
+          }
         }
       }
     },

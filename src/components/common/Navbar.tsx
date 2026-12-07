@@ -33,6 +33,7 @@ import {
 import { resolveAppAvatar, isAppAvatar } from '@/lib/avatars';
 import { resolveScholarName, resolveScholarHandle } from '@/lib/scholarIdentity';
 import { HelpFeedbackModal } from './HelpFeedbackModal';
+import toast from 'react-hot-toast';
 
 import { Logo } from '../Logo';
 import { calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak } from '../../lib/mockData';
@@ -110,7 +111,7 @@ export function Navbar({
   }, []);
 
   const isOffline = !isOnline;
-  const isSignOutBlocked = isUltra || isStudying || isOffline;
+  const isSignOutBlocked = isUltra || isStudying;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isKeyboardActive, setIsKeyboardActive] = useState(false);
@@ -820,7 +821,14 @@ export function Navbar({
                     )
                   ) : !isSignOutBlocked ? (
                     <button
-                      onClick={() => { setShowPersonaMenu(false); logout(); }}
+                      onClick={() => {
+                        if (isOffline) {
+                          toast('Connect to the internet to sign out safely so local data is preserved.', { icon: 'ℹ️' });
+                          return;
+                        }
+                        setShowPersonaMenu(false);
+                        logout();
+                      }}
                       disabled={isSigningOut}
                       className="w-full text-left px-3 py-2 rounded-xl text-xs font-hud font-semibold tracking-wider text-[var(--text-dim)] hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all flex items-center gap-2.5 cursor-pointer disabled:opacity-60"
                     >
@@ -833,9 +841,7 @@ export function Navbar({
                       <span>
                         {isUltra
                           ? 'LOCKDOWN ACTIVE'
-                          : isStudying
-                          ? 'FOCUS IN PROGRESS'
-                          : 'OFFLINE — SIGN OUT DISABLED'}
+                          : 'FOCUS IN PROGRESS'}
                       </span>
                     </div>
                   )}

@@ -142,6 +142,9 @@ export function FocusGoalProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!premiumLoading && isPremium && isAuthenticated) {
       refreshGoals();
+      const onPull = () => { void refreshGoals(); };
+      window.addEventListener('studyio:sync-pull-after-push', onPull);
+      return () => window.removeEventListener('studyio:sync-pull-after-push', onPull);
     } else {
       setGoals(DEFAULT_GOALS);
       initialTodaySecsRef.current = null;

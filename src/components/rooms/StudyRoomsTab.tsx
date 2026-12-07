@@ -32,7 +32,6 @@ import {
   BellOff,
   Bell,
   MoreVertical,
-  WifiOff,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { updateRoomSettingsAction } from '../../app/actions/rooms';
@@ -47,6 +46,26 @@ interface StudyRoomsTabProps {
 }
 
 const MY_ROOMS_CACHE_PREFIX = 'studyio_my_rooms_cache_';
+const EXPLORER_ROOMS_CACHE_KEY = 'studyio_explorer_rooms_cache';
+
+function loadCachedExplorerRooms(): any[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(EXPLORER_ROOMS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedExplorerRooms(rooms: any[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(EXPLORER_ROOMS_CACHE_KEY, JSON.stringify(rooms));
+  } catch { }
+}
 
 function loadCachedMyRooms(userId?: string | null): any[] {
   if (typeof window === 'undefined' || !userId) return [];
@@ -80,7 +99,7 @@ export default function StudyRoomsTab({
   }, []);
 
   const [myGroups, setMyGroups] = useState<any[]>(() => loadCachedMyRooms(user?.id));
-  const [explorerRooms, setExplorerRooms] = useState<any[]>([]);
+  const [explorerRooms, setExplorerRooms] = useState<any[]>(() => loadCachedExplorerRooms());
   const [isLoadingMyRooms, setIsLoadingMyRooms] = useState(false);
   const [isLoadingExplorer, setIsLoadingExplorer] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
@@ -130,20 +149,6 @@ export default function StudyRoomsTab({
   useEffect(() => {
     onActiveRoomChange?.(Boolean(activeRoomId));
   }, [activeRoomId, onActiveRoomChange]);
-
-  const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
 
   // View mode: false = My Rooms (Joined & Hosted only), true = Explore Rooms Window
   const [isExploreView, setIsExploreView] = useState(false);
@@ -533,6 +538,7 @@ CREATE POLICY "Hosts can update their own study rooms"
         if (!error && data) {
           lastExplorerFetchAtRef.current = Date.now();
           setExplorerRooms(data);
+          saveCachedExplorerRooms(data);
           // Pre-cache members for the first 10 explorer rooms
           prefetchRoomsMembers(data.slice(0, 10));
         } else if (error) {
@@ -558,14 +564,19 @@ CREATE POLICY "Hosts can update their own study rooms"
     await Promise.all(tasks);
   }, [fetchMyGroups, fetchExplorerRooms]);
 
-  // Initial fetch on user change, and fast background sync when switching to Rooms tab
+  // Initial fetch on user change, and fast background sync when switching to Rooms tab or coming back online
   useEffect(() => {
     if (!user?.id) return;
     fetchMyGroups(false);
     if (isActiveTab && isExploreViewRef.current) {
       fetchExplorerRooms(false);
     }
-  }, [user?.id, isActiveTab, fetchMyGroups, fetchExplorerRooms]);
+    const handleAfterPush = () => {
+      void refreshAll(true);
+    };
+    window.addEventListener('studyio:sync-pull-after-push', handleAfterPush);
+    return () => window.removeEventListener('studyio:sync-pull-after-push', handleAfterPush);
+  }, [user?.id, isActiveTab, fetchMyGroups, fetchExplorerRooms, refreshAll]);
 
   // Auto-refresh when window or browser tab gains focus while Rooms tab is active
   useEffect(() => {
@@ -1138,18 +1149,6 @@ CREATE POLICY "Hosts can update their own study rooms"
   return (
     <div className="w-full h-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 md:pb-28 scrollbar-thin text-[var(--text)]">
       <div className="w-full max-w-[1100px] mx-auto flex flex-col gap-6 relative">
-        {/* Offline Banner */}
-        {isOffline && (
-          <div className="w-full p-3 sm:p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-amber-300 animate-in fade-in duration-200">
-            <div className="flex items-center gap-2.5">
-              <WifiOff className="w-4 h-4 text-amber-400 shrink-0" />
-              <div className="text-xs sm:text-sm font-medium">
-                Connect to internet <span className="text-amber-400/70 font-normal">· Study rooms require an active internet connection to join and sync live presence.</span>
-              </div>
-            </div>
-          </div>
-        )}
-
         {isExploreView ? (
           /* ══════════════════════════════════════════════════════════ */
           /* EXPLORE ROOMS WINDOW                                       */
@@ -1264,20 +1263,7 @@ CREATE POLICY "Hosts can update their own study rooms"
 
                 {/* Filtered Rooms List */}
                 {filteredExplorerRooms.length === 0 ? (
-                  isOffline ? (
-                    <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
-                      <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                        <WifiOff className="w-6 h-6" />
-                      </div>
-                      <div className="font-hud-mono text-xs font-bold text-amber-300 tracking-widest uppercase">
-                        CONNECT TO INTERNET
-                      </div>
-                      <p className="text-xs text-[var(--text-dim)] max-w-sm font-mono">
-                        Live room discovery requires an active internet connection. Connect to internet to discover and join public focus halls.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
+                  <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
                       <svg
                         className="w-14 h-14 mx-auto text-neutral-600 opacity-60"
                         viewBox="0 0 64 64"
@@ -1320,7 +1306,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                         </button>
                       </div>
                     </div>
-                  )
                 ) : (
                   <div className="w-full bg-[var(--surface)] border border-[var(--border)] shadow-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
                     {/* Column Headers (Desktop Only) */}
@@ -1609,21 +1594,8 @@ CREATE POLICY "Hosts can update their own study rooms"
             {(myGroups.length > 0 || !isLoadingMyRooms) && (
               <div className="space-y-4">
                 {myGroups.length === 0 ? (
-                  isOffline ? (
-                    <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
-                      <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                        <WifiOff className="w-6 h-6" />
-                      </div>
-                      <div className="font-hud-mono text-xs font-bold text-amber-300 tracking-widest uppercase">
-                        CONNECT TO INTERNET
-                      </div>
-                      <p className="text-xs text-[var(--text-dim)] max-w-sm font-mono">
-                        Study rooms require an active internet connection to load joined rooms and sync live presence.
-                      </p>
-                    </div>
-                  ) : (
-                    /* Telemetry Empty State */
-                    <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
+                  /* Telemetry Empty State */
+                  <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
                       <svg
                         className="w-14 h-14 mx-auto text-neutral-600 opacity-60"
                         viewBox="0 0 64 64"
@@ -1663,7 +1635,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                         </button>
                       </div>
                     </div>
-                  )
                 ) : (
                   /* Table Layout */
                   <div className="w-full bg-[var(--surface)] border border-[var(--border)] shadow-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">

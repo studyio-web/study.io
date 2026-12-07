@@ -54,6 +54,19 @@ export interface AlarmPermissionsResult {
   standbyBucket?: number;
 }
 
+export interface PendingStopTimerState {
+  hasPendingStop: boolean;
+  sessionId?: string;
+  mode: string;
+  phase: string;
+  startTime: number;
+  stoppedAtMs: number;
+  elapsedSeconds: number;
+  targetSeconds: number;
+  subject: string;
+  isCompleted?: boolean;
+}
+
 export interface ServiceTimerState {
   isServiceActive: boolean;
   isRunning: boolean;
@@ -66,6 +79,8 @@ export interface ServiceTimerState {
   baseElapsedSeconds?: number;
   targetSeconds: number;
   subject: string;
+  sessionId?: string;
+  pendingStop?: PendingStopTimerState | null;
 }
 
 export interface NativeAlarmState {
@@ -91,6 +106,7 @@ export interface TimerNotificationPlugin {
   update(options: TimerUpdateOptions): Promise<void>;
   isServiceRunning(): Promise<{ isRunning: boolean }>;
   getServiceTimerState(): Promise<ServiceTimerState>;
+  clearPendingStopState(): Promise<void>;
   isBatteryOptimized(): Promise<{ isIgnoringBatteryOptimizations: boolean }>;
   requestIgnoreBatteryOptimization(): Promise<void>;
 
@@ -143,7 +159,10 @@ const NativeTimerNotification = registerPlugin<TimerNotificationPlugin>('TimerNo
       baseElapsedSeconds: 0,
       targetSeconds: 0,
       subject: '',
+      sessionId: '',
+      pendingStop: null,
     }),
+    clearPendingStopState: async () => {},
     isBatteryOptimized: async () => ({ isIgnoringBatteryOptimizations: true }),
     requestIgnoreBatteryOptimization: async () => {},
     scheduleAlarm: async () => ({ success: true }),

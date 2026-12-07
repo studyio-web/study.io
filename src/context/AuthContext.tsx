@@ -15,6 +15,7 @@ import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar } from '..
 import { getCachedUserState, saveCachedUserState, clearCachedUserState, clearDeviceAccountCache, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
 import { resolveScholarName, resolveScholarHandle, isRawOAuthName, hasInstitutionalCode } from '../lib/scholarIdentity';
 import { queryStudySessionsWithCreditedFallback } from '../lib/studySessionQuery';
+import { getSyncOutboxQueue } from '../lib/syncOutbox';
 
 export type StoredAccount = {
   id: string;
@@ -276,8 +277,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Compute total accumulated study minutes across all rows in study_sessions for the current user
-      let dbSessions = sessionsRes.data;
+      // Compute total accumulated study minutes including any still-queued offline sessions so offline data is never overwritten
+      const rawDbSessions = sessionsRes.data || [];
+      const pendingOutbox = await getSyncOutboxQueue().catch(() => []);
+      const seenClientIds = new Set(rawDbSessions.map((s: any) => s?.client_session_id).filter(Boolean));
+      const pendingOfflineSessions = pendingOutbox
+        .filter(
+          (ev) =>
+            ev &&
+            ev.entity_type === 'session' &&
+            ev.payload &&
+            (!ev.payload.user_id || ev.payload.user_id === authUser.id) &&
+            (!ev.payload.client_session_id || !seenClientIds.has(ev.payload.client_session_id))
+        )
+        .map((ev) => ({
+          id: ev.payload.client_session_id || ev.entity_id || ev.event_id,
+          started_at: ev.payload.started_at,
+          ended_at: ev.payload.ended_at,
+          credited_seconds: Number(ev.payload.duration_seconds || 0),
+          duration_seconds: Number(ev.payload.duration_seconds || 0),
+        }));
+      const dbSessions = [...rawDbSessions, ...pendingOfflineSessions];
 
       const currentMonthStudySeconds = getCurrentMonthFocusSeconds(dbSessions || []);
       const totalStudySeconds = dbSessions
@@ -347,7 +367,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         needsRepair = true;
       }
 
-      if ((needsRepair || calculatedLevel > (profile?.level || 1) || calculatedLifetimeXP > Number(profile?.lifetime_xp || 0)) && authUser.id && !authUser.id.startsWith('user-scholar')) {
+      if (pendingOfflineSessions.length === 0 && (needsRepair || calculatedLevel > (profile?.level || 1) || calculatedLifetimeXP > Number(profile?.lifetime_xp || 0)) && authUser.id && !authUser.id.startsWith('user-scholar')) {
         try {
           const updatePayload: any = { 
             level: Math.round(calculatedLevel), 
@@ -1073,14 +1093,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }).catch(() => {});
     };
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleReconnectAuth);
+      window.addEventListener('studyio:sync-pull-after-push', handleReconnectAuth);
     }
 
     return () => {
       isSubscribed = false;
       subscription.unsubscribe();
       if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleReconnectAuth);
+        window.removeEventListener('studyio:sync-pull-after-push', handleReconnectAuth);
       }
     };
   }, [syncSupabaseProfile]);

@@ -19,6 +19,7 @@ import { PushNotificationBridge } from './PushNotificationBridge';
 import { SingleTabGuard } from './SingleTabGuard';
 import { MandatoryUpdateGate } from './MandatoryUpdateGate';
 import { SigningOutModal } from './SigningOutModal';
+import { ReconnectSyncModal } from './ReconnectSyncModal';
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
@@ -46,6 +47,8 @@ export function Providers({ children }: { children: ReactNode }) {
                         <MandatoryUpdateGate />
                         {/* Global Sign Out Notification Modal */}
                         <SigningOutModal />
+                        {/* Reconnect "Updating app" Sync Popup */}
+                        <ReconnectSyncModal />
                         {children}
                       </RankProvider>
                     </TimetableProvider>

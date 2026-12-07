@@ -435,10 +435,12 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('studypulse:session-saved', handleSessionSaved);
     window.addEventListener('studyio:session-saved', handleSessionSaved);
+    window.addEventListener('studyio:sync-pull-after-push', handleSessionSaved);
 
     return () => {
       window.removeEventListener('studypulse:session-saved', handleSessionSaved);
       window.removeEventListener('studyio:session-saved', handleSessionSaved);
+      window.removeEventListener('studyio:sync-pull-after-push', handleSessionSaved);
     };
   }, [fetchRankData]);
 

@@ -130,43 +130,10 @@ export function computeElapsedSessionSeconds(input: ElapsedCalculationInput): El
 }
 
 /**
- * Synchronizes and updates the local server clock offset.
+ * Internal helper that resolves authoritative server time and reports whether the value came from the server.
  */
-export async function syncServerClockOffset(): Promise<number> {
-  const start = Date.now();
-  const serverTime = await fetchAuthoritativeServerTime();
-  const latency = Math.max(0, Math.floor((Date.now() - start) / 2));
-  serverClockOffsetMs = (serverTime + latency) - Date.now();
-  return serverClockOffsetMs;
-}
-
-/**
- * Fetches the authoritative current server time to prevent local clock manipulation
- * and recover accurately from mobile WebView / browser tab sleep.
- * 
- * Strategy:
- * 1. Attempt Supabase RPC `get_server_time()` if Postgres function is defined.
- * 2. Fall back to `/api/server-time` fast edge/server endpoint.
- * 3. Fall back to local `Date.now()` if completely offline.
- */
-export async function fetchAuthoritativeServerTime(): Promise<number> {
-  // 1. First attempt: Supabase RPC
-  try {
-    const supabase = getSupabase();
-    if (supabase) {
-      const { data, error } = await supabase.rpc('get_server_time');
-      if (!error && data) {
-        const time = new Date(data).getTime();
-        if (!isNaN(time) && time > 0) {
-          return time;
-        }
-      }
-    }
-  } catch {
-    // Ignore RPC error and proceed to HTTP fallback
-  }
-
-  // 2. Second attempt: API endpoint
+async function fetchServerTimeResult(): Promise<{ timestamp: number; authoritative: boolean }> {
+  // 1. In browser contexts, query /api/server-time directly first to avoid failed RPC 404 roundtrips
   if (typeof window !== 'undefined') {
     try {
       const controller = new AbortController();
@@ -186,20 +153,60 @@ export async function fetchAuthoritativeServerTime(): Promise<number> {
       if (res.ok) {
         const data = await res.json();
         if (typeof data.timestamp === 'number' && data.timestamp > 0) {
-          return data.timestamp;
+          return { timestamp: data.timestamp, authoritative: true };
         }
         if (data.serverTime) {
           const t = new Date(data.serverTime).getTime();
-          if (!isNaN(t) && t > 0) return t;
+          if (!isNaN(t) && t > 0) return { timestamp: t, authoritative: true };
         }
       }
     } catch {
-      // Offline or network timeout
+      // Offline or network timeout; fall back to Supabase RPC / local clock
     }
   }
 
-  // 3. Fallback: Local device clock
-  return Date.now();
+  // 2. Fallback attempt: Supabase RPC (used when SSR or when API route is unavailable)
+  try {
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data, error } = await supabase.rpc('get_server_time');
+      if (!error && data) {
+        const time = new Date(data).getTime();
+        if (!isNaN(time) && time > 0) {
+          return { timestamp: time, authoritative: true };
+        }
+      }
+    }
+  } catch {
+    // Ignore RPC error
+  }
+
+  // 3. Fallback: Local device clock (not authoritative)
+  return { timestamp: Date.now(), authoritative: false };
+}
+
+/**
+ * Synchronizes and updates the local server clock offset without overwriting an existing
+ * calibrated offset when offline.
+ */
+export async function syncServerClockOffset(): Promise<number> {
+  const start = Date.now();
+  const { timestamp: serverTime, authoritative } = await fetchServerTimeResult();
+  if (!authoritative) {
+    return serverClockOffsetMs;
+  }
+  const latency = Math.max(0, Math.floor((Date.now() - start) / 2));
+  serverClockOffsetMs = (serverTime + latency) - Date.now();
+  return serverClockOffsetMs;
+}
+
+/**
+ * Fetches the authoritative current server time to prevent local clock manipulation
+ * and recover accurately from mobile WebView / browser tab sleep.
+ */
+export async function fetchAuthoritativeServerTime(): Promise<number> {
+  const res = await fetchServerTimeResult();
+  return res.timestamp;
 }
 
 /**

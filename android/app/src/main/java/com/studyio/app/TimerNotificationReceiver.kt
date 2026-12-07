@@ -63,11 +63,20 @@ class TimerNotificationReceiver : BroadcastReceiver() {
             }
 
             ACTION_TIMER_STOP -> {
+                val isUltraLocked = TimerForegroundService.isUltraStrictLockedNow(context)
+                if (!isUltraLocked) {
+                    // Snapshot timer state BEFORE stopDirect clears studyio_timer_prefs so the session can never be lost
+                    TimerForegroundService.savePendingStopSnapshot(context)
+                }
+                // Deliver action to Capacitor web layer to save session
+                val delivered = if (!isUltraLocked) {
+                    TimerIpcProvider.dispatchPluginEvent(context, "timer", "stop")
+                } else {
+                    false
+                }
                 // Remove notification and stop service immediately
                 TimerForegroundService.stopDirect(context, caller = "NotificationActionStop")
-                // Deliver action to Capacitor web layer to save session
-                val delivered = TimerIpcProvider.dispatchPluginEvent(context, "timer", "stop")
-                if (!delivered) {
+                if (!delivered && !isUltraLocked) {
                     // App was killed/in background without active bridge — launch MainActivity to save
                     launchMainActivityWithAction(context, "stop")
                 }

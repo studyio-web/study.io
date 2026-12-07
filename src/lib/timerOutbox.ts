@@ -198,7 +198,8 @@ export async function flushTimerOutbox(
 
     const remaining: TimerOutboxEvent[] = [];
 
-    for (const event of queue) {
+    for (let i = 0; i < queue.length; i++) {
+      const event = queue[i];
       // Exponential backoff: minimum wait between retries
       const now = Date.now();
       const attempts = event.attempts || 0;
@@ -218,13 +219,13 @@ export async function flushTimerOutbox(
           console.log(`[TimerOutbox] Event ${event.event_id} (${event.type}) synced successfully.`);
         } else {
           console.warn(`[TimerOutbox] Event ${event.event_id} failed:`, result.error);
-          remaining.push(event);
-          // Preserve FIFO ordering on transient errors
+          // Preserve this event and all trailing events for FIFO ordering on retry
+          remaining.push(...queue.slice(i));
           break;
         }
       } catch (err) {
         console.warn(`[TimerOutbox] Network error dispatching event ${event.event_id}:`, err);
-        remaining.push(event);
+        remaining.push(...queue.slice(i));
         break;
       }
     }

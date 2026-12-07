@@ -4,7 +4,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getSupabase } from '../../lib/supabase';
 import { db } from '../../lib/db';
-import { enqueueSyncEvent } from '../../lib/syncOutbox';
+import { enqueueSyncEvent, getSyncOutboxQueue } from '../../lib/syncOutbox';
+import { generateClientUuid, mergeTasksWithOutbox } from '../../lib/offlineMerge';
 import { soundFx } from '../../lib/audio';
 import confetti from 'canvas-confetti';
 import {
@@ -321,16 +322,12 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
 
         if (data) {
           const remoteTodos = data.map((row) => ({ ...normalizeTodo(row), user_id: sessionUid }));
+          const outboxEvents = await getSyncOutboxQueue().catch(() => []);
+          if (!isCurrentEffect || activeUserIdRef.current !== sessionUid || inFlightOpsRef.current > 0) {
+            return;
+          }
           setTodos((prev) => {
-            const pendingLocal = prev.filter(
-              (t) =>
-                (!t.user_id || t.user_id === sessionUid) &&
-                (t.id.startsWith('temp-') || t.id.startsWith('local-'))
-            );
-            const dedupedPending = pendingLocal.filter(
-              (p) => !remoteTodos.some((r) => r.id === p.id || (r.task === p.task && r.created_at === p.created_at))
-            );
-            const merged = [...remoteTodos, ...dedupedPending];
+            const merged = mergeTasksWithOutbox<DailyTodo>(remoteTodos, prev, outboxEvents, sessionUid);
             saveLocal(merged, sessionUid);
             return merged;
           });
@@ -341,6 +338,13 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     };
 
     fetchRemoteTodos();
+
+    const handleAfterReconnectSync = () => {
+      if (isCurrentEffect) {
+        void fetchRemoteTodos(true);
+      }
+    };
+    window.addEventListener('studyio:sync-pull-after-push', handleAfterReconnectSync);
 
     // Listen to Supabase auth state changes (e.g. login/logout) to refresh or clear list
     const supabase = getSupabase();
@@ -360,6 +364,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
         subscription.unsubscribe();
         window.removeEventListener('studypulse_todos_updated', syncFromLocal);
         window.removeEventListener('studyio:account-cleared', handleAccountCleared);
+        window.removeEventListener('studyio:sync-pull-after-push', handleAfterReconnectSync);
       };
     }
 
@@ -367,6 +372,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       isCurrentEffect = false;
       window.removeEventListener('studypulse_todos_updated', syncFromLocal);
       window.removeEventListener('studyio:account-cleared', handleAccountCleared);
+      window.removeEventListener('studyio:sync-pull-after-push', handleAfterReconnectSync);
     };
   }, [activeUserId]);
 
@@ -379,7 +385,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     const now = Date.now();
 
     const optimisticItems: DailyTodo[] = taskTitles.map((task, idx) => ({
-      id: `temp-${now}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+      id: generateClientUuid(),
       task,
       is_completed: false,
       priority: taskPriority,
@@ -448,6 +454,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       }
 
       const rows = optimisticItems.map(item => ({
+        id: item.id,
         task: item.task,
         is_completed: false,
         user_id: authUser.id,
@@ -528,7 +535,7 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     const opUid = activeUserIdRef.current;
     inFlightOpsRef.current += 1;
 
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const tempId = generateClientUuid();
     const optimisticItem: DailyTodo = {
       id: tempId,
       task: newTaskText,
@@ -574,11 +581,13 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       const { data, error } = await supabase
         .from('todos')
         .insert({ 
+          id: tempId,
           task: newTaskText, 
           is_completed: false, 
           user_id: authUser.id,
           priority: taskPriority,
           subject_id: taskSubjectId === 'none' ? null : taskSubjectId,
+          created_at: optimisticItem.created_at,
         })
         .select()
         .single();

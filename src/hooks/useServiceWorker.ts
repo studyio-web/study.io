@@ -24,31 +24,88 @@ type SWCallback = (msg: MessageEvent) => void;
 export function useServiceWorker(onMessage?: SWCallback) {
   const swReadyRef = useRef(false);
 
-  // Register SW
+  // Register SW and keep online shell + lazy chunks cached for seamless offline launches
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
     let delayedCacheTimer: ReturnType<typeof setTimeout> | null = null;
-    const syncLoadedAssetsToSW = (reg: ServiceWorkerRegistration) => {
+    let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const pushNativeShellSnapshot = async () => {
       try {
-        const entries = (typeof performance !== 'undefined' && performance.getEntriesByType)
-          ? performance.getEntriesByType('resource')
-          : [];
-        const urls = entries
-          .map((e) => e.name)
-          .filter((u) =>
+        const bridge = (window as any).AndroidFullscreenBridge;
+        if (!bridge || typeof bridge.saveCachedShellHtml !== 'function' || !('caches' in window)) return;
+        const keys = await caches.keys();
+        const shellKey = keys.find((k) => k.startsWith('studyio-shell-'));
+        if (!shellKey) return;
+        const cache = await caches.open(shellKey);
+        const hit = (await cache.match('/dashboard')) || (await cache.match('/'));
+        if (hit) {
+          const html = await hit.text();
+          if (html && html.includes('/_next/static/')) {
+            bridge.saveCachedShellHtml(html);
+          }
+        }
+      } catch {}
+    };
+
+    const collectLoadedAssetUrls = (): string[] => {
+      const urlSet = new Set<string>();
+      try {
+        const entries =
+          typeof performance !== 'undefined' && performance.getEntriesByType
+            ? performance.getEntriesByType('resource')
+            : [];
+        for (const e of entries) {
+          const u = e.name;
+          if (
             u.includes('/_next/static/') ||
             u.includes('/audio/') ||
+            u.includes('/ranks/') ||
             u.includes('fonts.googleapis.com') ||
             u.includes('fonts.gstatic.com')
-          );
+          ) {
+            urlSet.add(u);
+          }
+        }
+        document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+          const attr = el.getAttribute('src') || el.getAttribute('href');
+          if (!attr) return;
+          const abs = new URL(attr, window.location.origin).toString();
+          if (abs.includes('/_next/static/') || abs.includes('fonts.googleapis.com')) {
+            urlSet.add(abs);
+          }
+        });
+      } catch {}
+      return Array.from(urlSet);
+    };
+
+    const syncLoadedAssetsToSW = (reg: ServiceWorkerRegistration) => {
+      try {
+        const urls = collectLoadedAssetUrls();
         const sw = navigator.serviceWorker.controller || reg.active;
         sw?.postMessage({
           type: 'CACHE_CURRENT_ASSETS',
           urls,
           shellUrls: [window.location.pathname || '/', '/', '/dashboard'],
         });
+        void pushNativeShellSnapshot();
       } catch {}
+    };
+
+    const prefetchDashboardTabsWhenOnline = async (reg: ServiceWorkerRegistration) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      await Promise.allSettled([
+        import('../components/todo/TasksOverview'),
+        import('../components/analytics/AnalyticsDashboard'),
+        import('../components/leaderboard/MonthlyLeaderboard'),
+        import('../components/rooms/StudyRoomsTab'),
+        import('../components/common/SettingsTabContent'),
+        import('../components/common/ProfileModal'),
+        import('../components/common/SettingsModal'),
+        import('../components/timer/FocusModeModal'),
+      ]);
+      syncLoadedAssetsToSW(reg);
     };
 
     navigator.serviceWorker
@@ -62,10 +119,24 @@ export function useServiceWorker(onMessage?: SWCallback) {
         syncLoadedAssetsToSW(reg);
         // Second pass after dynamic chunks (StudyDashboard, StudyTimer, tabs) finish loading
         delayedCacheTimer = setTimeout(() => syncLoadedAssetsToSW(reg), 2500);
+        // Warm all main tab/modal chunks when idle online so offline tabs match the online UI cleanly
+        prefetchTimer = setTimeout(() => {
+          void prefetchDashboardTabsWhenOnline(reg);
+        }, 4000);
       })
       .catch((err) => {
         console.warn('[SW] Registration failed:', err);
       });
+
+    const handleRefreshSwCache = () => {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          reg.update().catch(() => {});
+          syncLoadedAssetsToSW(reg);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('studyio:refresh-sw-cache', handleRefreshSwCache);
 
     // Listen for messages from SW (e.g. SW_PAUSE_TIMER)
     const handler = (event: MessageEvent) => {
@@ -74,6 +145,8 @@ export function useServiceWorker(onMessage?: SWCallback) {
     navigator.serviceWorker.addEventListener('message', handler);
     return () => {
       if (delayedCacheTimer) clearTimeout(delayedCacheTimer);
+      if (prefetchTimer) clearTimeout(prefetchTimer);
+      window.removeEventListener('studyio:refresh-sw-cache', handleRefreshSwCache);
       navigator.serviceWorker.removeEventListener('message', handler);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

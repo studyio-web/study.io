@@ -85,6 +85,22 @@ export async function POST(req: NextRequest) {
     const { event_id, entity_type, action, entity_id, updated_at, payload } = body;
     const incomingUpdatedAt = updated_at ? new Date(updated_at).getTime() : Date.now();
 
+    const isUuid = (val?: string | null): val is string =>
+      typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+
+    const markEventProcessed = async () => {
+      try {
+        await dbClient.from('processed_timer_events').insert({
+          event_id,
+          user_id: user.id,
+          event_type: `${entity_type}:${action}`,
+          processed_at: new Date().toISOString(),
+        });
+      } catch {
+        // Table check fallback
+      }
+    };
+
     // 2. Deduplication check via processed_timer_events table
     try {
       const { data: existingEvent } = await dbClient
@@ -100,13 +116,6 @@ export async function POST(req: NextRequest) {
           message: 'Event was already processed.',
         });
       }
-
-      await dbClient.from('processed_timer_events').insert({
-        event_id,
-        user_id: user.id,
-        event_type: `${entity_type}:${action}`,
-        processed_at: new Date().toISOString(),
-      });
     } catch {
       // Table check fallback
     }
@@ -114,32 +123,36 @@ export async function POST(req: NextRequest) {
     // 3. Process entity writes with Last-Write-Wins (LWW) by updated_at
     if (entity_type === 'task') {
       const taskId = entity_id || payload.id;
+      const validTaskUuid = isUuid(taskId) ? taskId.trim() : null;
 
       if (action === 'delete') {
-        if (taskId) {
-          await dbClient
+        if (validTaskUuid) {
+          const { error: delErr } = await dbClient
             .from('todos')
             .delete()
-            .eq('id', taskId)
+            .eq('id', validTaskUuid)
             .eq('user_id', user.id);
+          if (delErr) {
+            return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+          }
         }
+        await markEventProcessed();
         return NextResponse.json({ success: true, action: 'deleted' });
       }
 
       // Check existing task for LWW conflict resolution
-      if (taskId) {
+      if (validTaskUuid) {
         const { data: existingTask } = await dbClient
           .from('todos')
           .select('id, created_at')
-          .eq('id', taskId)
+          .eq('id', validTaskUuid)
           .eq('user_id', user.id)
           .maybeSingle();
 
         if (existingTask) {
-          // If action is create but already exists, or update:
-          // Check timestamp
           const existingTime = new Date(existingTask.created_at).getTime();
-          if (existingTime > incomingUpdatedAt) {
+          if (existingTime > incomingUpdatedAt && action !== 'update') {
+            await markEventProcessed();
             return NextResponse.json({
               success: true,
               rejected: true,
@@ -153,28 +166,34 @@ export async function POST(req: NextRequest) {
           if (payload.priority !== undefined) updateFields.priority = payload.priority;
           if (payload.due_date !== undefined) updateFields.due_date = payload.due_date;
           if (payload.estimated_minutes !== undefined) updateFields.estimated_minutes = payload.estimated_minutes;
-          if (payload.subject_id !== undefined) updateFields.subject_id = payload.subject_id;
+          if (payload.subject_id !== undefined) updateFields.subject_id = isUuid(payload.subject_id) ? payload.subject_id : null;
 
-          await dbClient
-            .from('todos')
-            .update(updateFields)
-            .eq('id', taskId)
-            .eq('user_id', user.id);
+          if (Object.keys(updateFields).length > 0) {
+            const { error: updErr } = await dbClient
+              .from('todos')
+              .update(updateFields)
+              .eq('id', validTaskUuid)
+              .eq('user_id', user.id);
+            if (updErr) {
+              return NextResponse.json({ success: false, error: updErr.message }, { status: 500 });
+            }
+          }
 
-          return NextResponse.json({ success: true, action: 'updated' });
+          await markEventProcessed();
+          return NextResponse.json({ success: true, action: 'updated', task: existingTask });
         }
       }
 
-      // Insert new task
-      const insertTask = {
-        id: taskId || undefined,
+      // Insert new task (preserving client UUID when valid; idempotent on 23505)
+      const insertTask: Record<string, any> = {
+        ...(validTaskUuid ? { id: validTaskUuid } : {}),
         user_id: user.id,
         task: payload.task || 'Untitled Task',
         is_completed: Boolean(payload.is_completed),
         due_date: payload.due_date || new Date().toISOString().split('T')[0],
         priority: payload.priority || 'medium',
         estimated_minutes: payload.estimated_minutes || 30,
-        subject_id: payload.subject_id || null,
+        subject_id: isUuid(payload.subject_id) ? payload.subject_id : null,
         created_at: payload.created_at || new Date(incomingUpdatedAt).toISOString(),
       };
 
@@ -185,78 +204,119 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error) {
+        if (error.code === '23505' && validTaskUuid) {
+          await markEventProcessed();
+          return NextResponse.json({ success: true, isDuplicate: true, action: 'created' });
+        }
         console.warn('[Sync API] Task insert error:', error);
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
       }
+      await markEventProcessed();
       return NextResponse.json({ success: true, action: 'created', task: created });
     }
 
     if (entity_type === 'subject') {
       const subjectId = entity_id || payload.id;
+      const validSubUuid = isUuid(subjectId) ? subjectId.trim() : null;
 
       if (action === 'delete') {
-        if (subjectId) {
-          await dbClient
+        if (validSubUuid) {
+          const { error: delErr } = await dbClient
             .from('subjects')
             .update({ is_archived: true })
-            .eq('id', subjectId)
+            .eq('id', validSubUuid)
             .eq('user_id', user.id);
+          if (delErr && delErr.code !== '42703') {
+            return NextResponse.json({ success: false, error: delErr.message }, { status: 500 });
+          }
         }
+        await markEventProcessed();
         return NextResponse.json({ success: true, action: 'deleted' });
       }
 
-      if (subjectId) {
-        const { data: existingSub } = await dbClient
+      let existingSub: any = null;
+      if (validSubUuid) {
+        const { data } = await dbClient
           .from('subjects')
           .select('id, updated_at, created_at')
-          .eq('id', subjectId)
+          .eq('id', validSubUuid)
           .eq('user_id', user.id)
           .maybeSingle();
-
-        if (existingSub) {
-          const existingTime = new Date(existingSub.updated_at || existingSub.created_at).getTime();
-          if (existingTime > incomingUpdatedAt) {
-            return NextResponse.json({
-              success: true,
-              rejected: true,
-              reason: 'Superseded by newer server record',
-            });
-          }
-
-          const updateFields: Record<string, any> = {};
-          if (payload.name !== undefined) updateFields.name = payload.name;
-          if (payload.color !== undefined) updateFields.color = payload.color;
-          if (payload.is_archived !== undefined) updateFields.is_archived = payload.is_archived;
-          if (payload.daily_goal_minutes !== undefined) updateFields.daily_goal_minutes = payload.daily_goal_minutes;
-
-          await dbClient
-            .from('subjects')
-            .update(updateFields)
-            .eq('id', subjectId)
-            .eq('user_id', user.id);
-
-          return NextResponse.json({ success: true, action: 'updated' });
-        }
+        existingSub = data;
+      } else if (payload.name) {
+        const { data } = await dbClient
+          .from('subjects')
+          .select('id, updated_at, created_at')
+          .ilike('name', String(payload.name).trim())
+          .eq('user_id', user.id)
+          .maybeSingle();
+        existingSub = data;
       }
 
-      // Insert subject
-      const insertSub = {
-        id: subjectId || undefined,
+      if (existingSub) {
+        const existingTime = new Date(existingSub.updated_at || existingSub.created_at).getTime();
+        if (existingTime > incomingUpdatedAt && action !== 'update') {
+          await markEventProcessed();
+          return NextResponse.json({
+            success: true,
+            rejected: true,
+            reason: 'Superseded by newer server record',
+          });
+        }
+
+        const updateFields: Record<string, any> = {};
+        if (payload.name !== undefined) updateFields.name = String(payload.name).trim();
+        if (payload.color !== undefined) updateFields.color = payload.color;
+        if (payload.is_archived !== undefined) updateFields.is_archived = payload.is_archived;
+        if (payload.daily_goal_minutes !== undefined) updateFields.daily_goal_minutes = payload.daily_goal_minutes;
+
+        if (Object.keys(updateFields).length > 0) {
+          const { error: updErr } = await dbClient
+            .from('subjects')
+            .update(updateFields)
+            .eq('id', existingSub.id)
+            .eq('user_id', user.id);
+          if (updErr) {
+            return NextResponse.json({ success: false, error: updErr.message }, { status: 500 });
+          }
+        }
+
+        await markEventProcessed();
+        return NextResponse.json({ success: true, action: 'updated', subject: existingSub });
+      }
+
+      // Insert subject (preserving valid UUID when available; idempotent on 23505)
+      const insertSub: Record<string, any> = {
+        ...(validSubUuid ? { id: validSubUuid } : {}),
         user_id: user.id,
-        name: payload.name || 'General',
+        name: String(payload.name || 'General').trim(),
         color: payload.color || '#10b981',
         is_archived: Boolean(payload.is_archived),
         daily_goal_minutes: payload.daily_goal_minutes || 60,
       };
 
-      const { data: created, error } = await dbClient
+      let { data: created, error } = await dbClient
         .from('subjects')
         .insert([insertSub])
         .select()
         .single();
 
-      if (error) {
-        console.warn('[Sync API] Subject insert error:', error);
+      if (error && error.code === '42703') {
+        const { is_archived: _a, daily_goal_minutes: _g, ...minimalSub } = insertSub;
+        const retry = await dbClient.from('subjects').insert([minimalSub]).select().single();
+        created = retry.data;
+        error = retry.error;
       }
+
+      if (error) {
+        if (error.code === '23505') {
+          await markEventProcessed();
+          return NextResponse.json({ success: true, isDuplicate: true, action: 'created' });
+        }
+        console.warn('[Sync API] Subject insert error:', error);
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      }
+      await markEventProcessed();
       return NextResponse.json({ success: true, action: 'created', subject: created });
     }
 
@@ -279,6 +339,7 @@ export async function POST(req: NextRequest) {
           }
         } catch {}
       }
+      await markEventProcessed();
       return NextResponse.json({ success: true, action: 'setting_saved' });
     }
 
@@ -289,6 +350,24 @@ export async function POST(req: NextRequest) {
         offline_synced: true,
       } as any);
 
+      if (!result.success) {
+        const errMsg = String(result.error || 'Failed to save session');
+        const isPermanentInputError =
+          /Invalid (started_at|ended_at)|started_at timestamp is required|ended_at cannot precede started_at|User ID is required/i.test(
+            errMsg
+          );
+        return NextResponse.json(
+          {
+            success: false,
+            error: errMsg,
+            action: 'session_save_failed',
+            result,
+          },
+          { status: isPermanentInputError ? 422 : 500 }
+        );
+      }
+
+      await markEventProcessed();
       return NextResponse.json({
         success: result.success,
         action: 'session_saved',

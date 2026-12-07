@@ -140,8 +140,98 @@ class TimerForegroundService : Service() {
             val elapsedSeconds: Int,
             val baseElapsedSeconds: Int,
             val targetSeconds: Int,
-            val subject: String
+            val subject: String,
+            val sessionId: String = ""
         )
+
+        data class PendingStopState(
+            val hasPendingStop: Boolean,
+            val sessionId: String = "",
+            val mode: String = "stopwatch",
+            val phase: String = "work",
+            val startTime: Long = 0L,
+            val stoppedAtMs: Long = 0L,
+            val elapsedSeconds: Int = 0,
+            val targetSeconds: Int = 0,
+            val subject: String = "",
+            val isCompleted: Boolean = false
+        )
+
+        private const val PENDING_STOP_PREFS = "studyio_pending_stop_prefs"
+
+        fun isUltraStrictLockedNow(context: Context): Boolean {
+            val inst = instance
+            if (inst != null) {
+                return inst.isUltraStrict && inst.targetSeconds > 0 && inst.getCurrentElapsedSeconds() < inst.targetSeconds && !inst.hasCompletedCurrentTarget
+            }
+            val prefs = context.getSharedPreferences("studyio_timer_prefs", Context.MODE_PRIVATE)
+            val isUltra = prefs.getBoolean("is_ultra", false)
+            if (!isUltra) return false
+            val target = prefs.getInt("target_seconds", 0)
+            val state = getLiveState(context)
+            return target > 0 && !state.isCompleted && state.elapsedSeconds < target
+        }
+
+        fun savePendingStopSnapshot(context: Context) {
+            try {
+                if (isUltraStrictLockedNow(context)) return
+                val state = getLiveState(context)
+                if (!state.isActive && state.elapsedSeconds <= 0) return
+                val cappedElapsed = if (state.isCompleted && (state.mode == "countdown" || state.mode == "pomodoro") && state.targetSeconds > 0) {
+                    state.targetSeconds
+                } else {
+                    state.elapsedSeconds
+                }
+                val prefs = context.getSharedPreferences(PENDING_STOP_PREFS, Context.MODE_PRIVATE)
+                prefs.edit().apply {
+                    putBoolean("has_pending_stop", true)
+                    putString("session_id", state.sessionId)
+                    putString("mode", state.mode)
+                    putString("phase", state.phase)
+                    putLong("start_time", state.startTime)
+                    putLong("stopped_at_ms", System.currentTimeMillis())
+                    putInt("elapsed_seconds", cappedElapsed)
+                    putInt("target_seconds", state.targetSeconds)
+                    putString("subject", state.subject)
+                    putBoolean("is_completed", state.isCompleted)
+                    commit()
+                }
+                Log.d(NOTIF_LOG_TAG, "Saved pending stop snapshot (sessionId=${state.sessionId}, elapsed=${state.elapsedSeconds}, mode=${state.mode})")
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed saving pending stop snapshot", e)
+            }
+        }
+
+        fun getPendingStopState(context: Context): PendingStopState {
+            return try {
+                val prefs = context.getSharedPreferences(PENDING_STOP_PREFS, Context.MODE_PRIVATE)
+                val hasPending = prefs.getBoolean("has_pending_stop", false)
+                if (!hasPending) {
+                    PendingStopState(hasPendingStop = false)
+                } else {
+                    PendingStopState(
+                        hasPendingStop = true,
+                        sessionId = prefs.getString("session_id", "") ?: "",
+                        mode = prefs.getString("mode", "stopwatch") ?: "stopwatch",
+                        phase = prefs.getString("phase", "work") ?: "work",
+                        startTime = prefs.getLong("start_time", 0L),
+                        stoppedAtMs = prefs.getLong("stopped_at_ms", 0L),
+                        elapsedSeconds = prefs.getInt("elapsed_seconds", 0),
+                        targetSeconds = prefs.getInt("target_seconds", 0),
+                        subject = prefs.getString("subject", "") ?: "",
+                        isCompleted = prefs.getBoolean("is_completed", false)
+                    )
+                }
+            } catch (_: Exception) {
+                PendingStopState(hasPendingStop = false)
+            }
+        }
+
+        fun clearPendingStopState(context: Context) {
+            try {
+                context.getSharedPreferences(PENDING_STOP_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+            } catch (_: Exception) {}
+        }
 
         fun getLiveState(context: Context): LiveTimerState {
             val inst = instance
@@ -160,7 +250,8 @@ class TimerForegroundService : Service() {
                     elapsedSeconds = liveElapsed,
                     baseElapsedSeconds = inst.baseElapsedSeconds,
                     targetSeconds = inst.targetSeconds,
-                    subject = inst.subject
+                    subject = inst.subject,
+                    sessionId = inst.sessionId
                 )
             }
 
@@ -174,6 +265,7 @@ class TimerForegroundService : Service() {
             val baseElapsed = prefs.getInt("elapsed_seconds", 0)
             val targetSeconds = prefs.getInt("target_seconds", 0)
             val subject = prefs.getString("subject", "") ?: ""
+            val persistedSessionId = prefs.getString("session_id", "") ?: ""
 
             val liveElapsed = if (wasRunning && !isPaused && !isCompleted && startTime > 0L) {
                 val delta = ((System.currentTimeMillis() - startTime) / 1000L).coerceAtLeast(0L).toInt()
@@ -195,7 +287,8 @@ class TimerForegroundService : Service() {
                 elapsedSeconds = liveElapsed,
                 baseElapsedSeconds = baseElapsed,
                 targetSeconds = targetSeconds,
-                subject = subject
+                subject = subject,
+                sessionId = persistedSessionId
             )
         }
 

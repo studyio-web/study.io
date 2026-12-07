@@ -39,10 +39,13 @@ class TimerNotificationPlugin : Plugin() {
 
         @Volatile
         private var activeInstance: TimerNotificationPlugin? = null
+        private val pendingQueueLock = Any()
+        private val pendingTimerActions = mutableListOf<String>()
+        private val pendingAlarmActions = mutableListOf<String>()
 
         /**
          * Emits an onTimerAction event to JavaScript listeners in the web app.
-         * Returns true if active instance is present and listener event was dispatched.
+         * Retains or queues the action across cold starts until a JS listener consumes it.
          */
         fun emitTimerAction(action: String): Boolean {
             val inst = activeInstance
@@ -50,11 +53,14 @@ class TimerNotificationPlugin : Plugin() {
                 val data = JSObject().apply {
                     put("action", action)
                 }
-                inst.notifyListeners("onTimerAction", data)
-                Log.d(TAG, "Dispatched onTimerAction: $action to web layer")
+                inst.notifyListeners("onTimerAction", data, true)
+                Log.d(TAG, "Dispatched onTimerAction: $action to web layer (retainUntilConsumed=true)")
                 return true
             }
-            Log.w(TAG, "Could not dispatch onTimerAction ($action) - activeInstance is null")
+            synchronized(pendingQueueLock) {
+                pendingTimerActions.add(action)
+            }
+            Log.w(TAG, "Queued onTimerAction ($action) until TimerNotificationPlugin loads")
             return false
         }
 
@@ -67,11 +73,14 @@ class TimerNotificationPlugin : Plugin() {
                 val data = JSObject().apply {
                     put("action", action)
                 }
-                inst.notifyListeners("onAlarmAction", data)
-                Log.d(TAG, "Dispatched onAlarmAction: $action to web layer")
+                inst.notifyListeners("onAlarmAction", data, true)
+                Log.d(TAG, "Dispatched onAlarmAction: $action to web layer (retainUntilConsumed=true)")
                 return true
             }
-            Log.w(TAG, "Could not dispatch onAlarmAction ($action) - activeInstance is null")
+            synchronized(pendingQueueLock) {
+                pendingAlarmActions.add(action)
+            }
+            Log.w(TAG, "Queued onAlarmAction ($action) until TimerNotificationPlugin loads")
             return false
         }
     }
@@ -106,7 +115,19 @@ class TimerNotificationPlugin : Plugin() {
         } catch (e: Exception) {
             Log.w(TAG, "Failed registering internal IPC receiver", e)
         }
-        Log.d(TAG, "TimerNotificationPlugin loaded")
+        val queuedTimer = synchronized(pendingQueueLock) {
+            val copy = pendingTimerActions.toList()
+            pendingTimerActions.clear()
+            copy
+        }
+        val queuedAlarm = synchronized(pendingQueueLock) {
+            val copy = pendingAlarmActions.toList()
+            pendingAlarmActions.clear()
+            copy
+        }
+        queuedTimer.forEach { emitTimerAction(it) }
+        queuedAlarm.forEach { emitAlarmAction(it) }
+        Log.d(TAG, "TimerNotificationPlugin loaded (flushed ${queuedTimer.size} timer actions, ${queuedAlarm.size} alarm actions)")
     }
 
     override fun handleOnDestroy() {
@@ -257,6 +278,7 @@ class TimerNotificationPlugin : Plugin() {
     fun getServiceTimerState(call: PluginCall) {
         try {
             val state = TimerIpcProvider.getLiveState(context)
+            val pending = TimerIpcProvider.getPendingStopState(context)
             val ret = JSObject().apply {
                 put("isServiceActive", state.isActive)
                 put("isRunning", state.isRunning)
@@ -269,11 +291,37 @@ class TimerNotificationPlugin : Plugin() {
                 put("baseElapsedSeconds", state.baseElapsedSeconds)
                 put("targetSeconds", state.targetSeconds)
                 put("subject", state.subject)
+                put("sessionId", state.sessionId)
+                if (pending.hasPendingStop) {
+                    put("pendingStop", JSObject().apply {
+                        put("hasPendingStop", true)
+                        put("sessionId", pending.sessionId)
+                        put("mode", pending.mode)
+                        put("phase", pending.phase)
+                        put("startTime", pending.startTime.toDouble())
+                        put("stoppedAtMs", pending.stoppedAtMs.toDouble())
+                        put("elapsedSeconds", pending.elapsedSeconds)
+                        put("targetSeconds", pending.targetSeconds)
+                        put("subject", pending.subject)
+                        put("isCompleted", pending.isCompleted)
+                    })
+                }
             }
             call.resolve(ret)
         } catch (e: Exception) {
             Log.e(TAG, "Error getting service timer state", e)
             call.reject("Failed to get service timer state: ${e.message}", e)
+        }
+    }
+
+    @PluginMethod
+    fun clearPendingStopState(call: PluginCall) {
+        try {
+            TimerIpcProvider.clearPendingStopState(context)
+            call.resolve()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error clearing pending stop state", e)
+            call.reject("Failed to clear pending stop state: ${e.message}", e)
         }
     }
 

@@ -41,8 +41,10 @@ public class MainActivity extends BridgeActivity {
     public static volatile boolean isAppInForeground = false;
     public static volatile long lastForegroundTime = 0L;
 
+    private static final String CACHED_SHELL_FILENAME = "last_online_shell.html";
     private boolean isImmersiveFullscreen = false;
     private volatile boolean isWebLoaded = false;
+    private volatile boolean serveNativeShellSnapshot = false;
     private String pendingAlarmScript = null;
     private long appLaunchTime = 0;
 
@@ -224,7 +226,7 @@ public class MainActivity extends BridgeActivity {
 
             // ServiceWorkerController already configured before super.onCreate
 
-            // Automatic reconnection monitor: when device connects back to WiFi/Cellular, restore live app
+            // Automatic reconnection monitor: when device connects back to WiFi/Cellular, switch cache back & sync offline records
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 try {
                     ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -232,11 +234,12 @@ public class MainActivity extends BridgeActivity {
                         cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
                             @Override
                             public void onAvailable(Network network) {
+                                serveNativeShellSnapshot = false;
                                 runOnUiThread(() -> {
                                     if (getBridge() != null && getBridge().getWebView() != null) {
                                         WebView wv = getBridge().getWebView();
                                         wv.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-                                        wv.evaluateJavascript("window.dispatchEvent(new Event('studyio:network-restored'));", null);
+                                        wv.evaluateJavascript("window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('studyio:network-restored'));", null);
                                     }
                                 });
                             }
@@ -245,7 +248,9 @@ public class MainActivity extends BridgeActivity {
                             public void onLost(Network network) {
                                 runOnUiThread(() -> {
                                     if (getBridge() != null && getBridge().getWebView() != null) {
-                                        getBridge().getWebView().getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                                        WebView wv = getBridge().getWebView();
+                                        wv.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                                        wv.evaluateJavascript("window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('studyio:network-lost'));", null);
                                     }
                                 });
                             }
@@ -265,9 +270,40 @@ public class MainActivity extends BridgeActivity {
                 webSettings.setUserAgentString(cleanUserAgent);
             }
 
-            // Set BridgeWebViewClient override to intercept and handle UPI intent links and offline navigation
+            // Set BridgeWebViewClient override to intercept and handle UPI intent links and last-cache offline navigation
             getBridge().getWebView().setWebViewClient(new BridgeWebViewClient(getBridge()) {
-                private boolean hasRetriedFromCache = false;
+                private int offlineRetryStage = 0;
+
+                private java.io.File getCachedShellFile() {
+                    return new java.io.File(getFilesDir(), CACHED_SHELL_FILENAME);
+                }
+
+                @Override
+                public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    if (serveNativeShellSnapshot && request != null && request.isForMainFrame() && request.getUrl() != null) {
+                        String host = request.getUrl().getHost();
+                        if ("studyio-web.vercel.app".equalsIgnoreCase(host)) {
+                            java.io.File shellFile = getCachedShellFile();
+                            if (shellFile.exists() && shellFile.length() > 200) {
+                                try {
+                                    java.util.Map<String, String> headers = new java.util.HashMap<>();
+                                    headers.put("Cache-Control", "no-store");
+                                    return new android.webkit.WebResourceResponse(
+                                        "text/html",
+                                        "UTF-8",
+                                        200,
+                                        "OK",
+                                        headers,
+                                        new java.io.FileInputStream(shellFile)
+                                    );
+                                } catch (Exception e) {
+                                    Log.w(TAG, "Failed serving cached shell snapshot", e);
+                                }
+                            }
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request);
+                }
 
                 @Override
                 public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -291,48 +327,43 @@ public class MainActivity extends BridgeActivity {
 
                 @Override
                 public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                    handleOfflineFallback(view, failingUrl);
-                }
-
-                private String readBundledOfflineHtml() {
-                    try (java.io.InputStream is = getAssets().open("offline_app.html");
-                         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
-                        byte[] buf = new byte[4096];
-                        int n;
-                        while ((n = is.read(buf)) != -1) {
-                            out.write(buf, 0, n);
-                        }
-                        return out.toString("UTF-8");
-                    } catch (Exception e) {
-                        Log.e(TAG, "Failed to read bundled offline_app.html", e);
-                        return "<!doctype html><html><body style='background:#08090C;color:#fff;font-family:sans-serif;padding:24px'><h2>study.io Offline</h2><button onclick=\"location.replace('https://studyio-web.vercel.app')\">Reconnect</button></body></html>";
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M && failingUrl != null && !failingUrl.contains("/_next/")) {
+                        handleOfflineFallback(view, failingUrl);
                     }
                 }
 
                 private void handleOfflineFallback(WebView view, String url) {
-                    Log.w(TAG, "WebView main frame failed to load: " + url + " | isNetworkAvailable: " + isNetworkAvailable());
-                    if (!hasRetriedFromCache) {
-                        hasRetriedFromCache = true;
+                    Log.w(TAG, "WebView main frame failed (stage=" + offlineRetryStage + "): " + url + " | online=" + isNetworkAvailable());
+                    if (offlineRetryStage == 0) {
+                        offlineRetryStage = 1;
                         view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/dashboard");
+                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/");
                         return;
                     }
-
-                    // Already retried from cache; try root/dashboard shell from cache once, otherwise load bundled offline focus app
-                    view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
-                    if (url != null && !url.equals("https://studyio-web.vercel.app") && !url.equals("https://studyio-web.vercel.app/") && !url.endsWith("/dashboard")) {
-                        view.loadUrl("https://studyio-web.vercel.app/dashboard");
+                    if (offlineRetryStage == 1) {
+                        offlineRetryStage = 2;
+                        view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+                        String altUrl = (url != null && url.endsWith("/dashboard"))
+                            ? "https://studyio-web.vercel.app/"
+                            : "https://studyio-web.vercel.app/dashboard";
+                        view.loadUrl(altUrl);
                         return;
                     }
-                    String offlineHtml = readBundledOfflineHtml();
-                    view.loadDataWithBaseURL("https://studyio-web.vercel.app", offlineHtml, "text/html", "UTF-8", null);
+                    java.io.File shellFile = getCachedShellFile();
+                    if (offlineRetryStage == 2 && shellFile.exists() && shellFile.length() > 200) {
+                        offlineRetryStage = 3;
+                        serveNativeShellSnapshot = true;
+                        view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/");
+                    }
                 }
 
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
                     if (url != null && !url.startsWith("data:text/html") && isNetworkAvailable()) {
-                        hasRetriedFromCache = false;
+                        offlineRetryStage = 0;
+                        serveNativeShellSnapshot = false;
                     }
                     flushCookiesAsync();
                 }
@@ -427,6 +458,27 @@ public class MainActivity extends BridgeActivity {
                 @JavascriptInterface
                 public void flushCookies() {
                     flushCookiesAsync();
+                }
+
+                @JavascriptInterface
+                public void saveCachedShellHtml(final String html) {
+                    if (html == null || html.length() < 200 || !html.contains("/_next/static/")) {
+                        return;
+                    }
+                    cookieFlushExecutor.execute(() -> {
+                        java.io.File target = new java.io.File(getFilesDir(), CACHED_SHELL_FILENAME);
+                        java.io.File tmp = new java.io.File(getFilesDir(), CACHED_SHELL_FILENAME + ".tmp");
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                            fos.write(html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            fos.getFD().sync();
+                        } catch (Exception e) {
+                            Log.w(TAG, "Failed writing cached shell HTML", e);
+                            return;
+                        }
+                        if (!tmp.renameTo(target)) {
+                            Log.w(TAG, "Failed atomically replacing cached shell HTML");
+                        }
+                    });
                 }
 
                 @JavascriptInterface
