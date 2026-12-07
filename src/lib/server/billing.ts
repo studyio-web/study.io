@@ -1,7 +1,9 @@
 import 'server-only';
 import crypto from 'crypto';
+import type { NextRequest } from 'next/server';
 import { getRazorpayClient, getPlanIds } from './razorpay';
 import { getSupabaseAdmin } from './supabaseAdmin';
+import { createClient } from '@/lib/supabaseServer';
 
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -359,6 +361,38 @@ export async function recoverPaidOrderForUser({
   } catch (err: any) {
     console.warn('[billing] recoverPaidOrderForUser error:', err?.message || err);
   }
+
+  return null;
+}
+
+/**
+ * Resolves the authenticated Supabase user from either the Authorization Bearer header
+ * (used when browser cookies aren't synced with localStorage) or SSR cookies.
+ */
+export async function getAuthenticatedBillingUser(req?: NextRequest | Request) {
+  const authHeader = req?.headers?.get('authorization') || req?.headers?.get('Authorization') || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+  if (bearerToken) {
+    try {
+      const supabaseAdmin = getSupabaseAdmin();
+      const { data, error } = await supabaseAdmin.auth.getUser(bearerToken);
+      if (!error && data?.user) {
+        return data.user;
+      }
+    } catch {}
+  }
+
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
+    if (!error && user) {
+      return user;
+    }
+  } catch {}
 
   return null;
 }

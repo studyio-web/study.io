@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePremium } from '../context/PremiumContext';
+import { getSupabase } from '../lib/supabase';
 import { toast } from 'react-hot-toast';
 
 export interface BillingPlanInfo {
@@ -295,9 +296,20 @@ export function useRazorpayCheckout() {
 
             try {
               // 4. Verify HMAC SHA256 signature on server
+              const verifyHeaders: Record<string, string> = {
+                'Content-Type': 'application/json',
+              };
+              try {
+                const supabase = getSupabase();
+                const { data: sess } = (await supabase?.auth.getSession()) || {};
+                if (sess?.session?.access_token) {
+                  verifyHeaders['Authorization'] = `Bearer ${sess.session.access_token}`;
+                }
+              } catch {}
+
               const verifyRes = await fetch('/api/verify-payment', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: verifyHeaders,
                 body: JSON.stringify(verifyPayload),
               });
 

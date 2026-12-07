@@ -1,22 +1,21 @@
 import 'server-only';
-import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
+import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
-import { syncSubscriptionRecord, recoverPaidOrderForUser } from '@/lib/server/billing';
+import {
+  syncSubscriptionRecord,
+  recoverPaidOrderForUser,
+  getAuthenticatedBillingUser,
+} from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
-    // 1. Authenticate user
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    // 1. Authenticate user (Bearer token or SSR cookie)
+    const user = await getAuthenticatedBillingUser(req);
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ProCrown } from '../common/ProCrown';
 import { usePremium } from '../../context/PremiumContext';
+import { getSupabase } from '../../lib/supabase';
 import { toast } from 'react-hot-toast';
 
 export function SettingsPlanSection() {
@@ -38,8 +39,18 @@ export function SettingsPlanSection() {
   const handleRefreshStatus = async () => {
     setIsRefreshing(true);
     try {
+      const headers: Record<string, string> = {};
+      try {
+        const supabase = getSupabase();
+        const { data: sess } = (await supabase?.auth.getSession()) || {};
+        if (sess?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+        }
+      } catch {}
+
       const res = await fetch('/api/billing/sync', {
         method: 'POST',
+        headers,
       });
       const data = await res.json();
       if (!res.ok) {

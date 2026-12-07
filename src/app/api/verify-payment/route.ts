@@ -2,7 +2,10 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createClient } from '@/lib/supabaseServer';
-import { upsertOrderPaymentSubscription } from '@/lib/server/billing';
+import {
+  upsertOrderPaymentSubscription,
+  getAuthenticatedBillingUser,
+} from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -105,16 +108,11 @@ export async function POST(req: NextRequest) {
       expiration.setDate(expiration.getDate() + 30);
     }
 
-    // Resolve user if available
+    // Resolve user if available (Bearer token, SSR cookie, or body fallback)
     let targetUserId = body.userId || '';
-    try {
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user?.id) targetUserId = user.id;
-    } catch {
-      // Allow guest/fallback
+    const authedUser = await getAuthenticatedBillingUser(req);
+    if (authedUser?.id) {
+      targetUserId = authedUser.id;
     }
 
     // Update database if user is identified

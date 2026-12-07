@@ -321,7 +321,15 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         ) {
           // One-time silent check to recover any captured Razorpay payment that failed client verification
           hasAutoSyncedBillingRef.current = true;
-          fetch('/api/billing/sync', { method: 'POST' })
+          supabase.auth
+            .getSession()
+            .then(({ data: sess }) => {
+              const headers: Record<string, string> = {};
+              if (sess?.session?.access_token) {
+                headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+              }
+              return fetch('/api/billing/sync', { method: 'POST', headers });
+            })
             .then((r) => (r.ok ? r.json() : null))
             .then((syncJson) => {
               if (syncJson?.isPremium && fetchEntitlementsRef.current) {

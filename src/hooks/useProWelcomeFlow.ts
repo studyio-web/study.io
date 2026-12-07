@@ -165,7 +165,12 @@ export function useProWelcomeFlow({
     if (!snap.isConfirmedPro) {
       // Fallback: ask server to sync/recover any captured Razorpay order for this user
       try {
-        const syncRes = await fetch('/api/billing/sync', { method: 'POST' });
+        const headers: Record<string, string> = {};
+        const { data: sess } = await supabase.auth.getSession();
+        if (sess?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+        }
+        const syncRes = await fetch('/api/billing/sync', { method: 'POST', headers });
         if (syncRes.ok) {
           const syncJson = await syncRes.json().catch(() => null);
           if (syncJson?.isPremium) {
@@ -272,7 +277,14 @@ export function useProWelcomeFlow({
     if (!supabase || !userId || !isRealUser || isManualRefreshing) return;
     setIsManualRefreshing(true);
     try {
-      await fetch('/api/billing/sync', { method: 'POST' }).catch(() => {});
+      const headers: Record<string, string> = {};
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        if (sess?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+        }
+      } catch {}
+      await fetch('/api/billing/sync', { method: 'POST', headers }).catch(() => {});
       const snap = await fetchServerProConfirmationSnapshot(supabase, userId);
       if (snap.isConfirmedPro) {
         const outcome = await tryClaimAndPresent(snap, true);
