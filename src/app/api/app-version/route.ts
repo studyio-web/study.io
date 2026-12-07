@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.9.9',
-    buildCode: 15,
-    minRequiredVersion: '2.9.9',
-    minRequiredBuild: 15,
+    version: '2.9.10',
+    buildCode: 16,
+    minRequiredVersion: '2.9.10',
+    minRequiredBuild: 16,
     releaseDate: '2026-12-07',
-    title: 'Study.io v2.9.9 Required Update',
-    message: 'Study.io v2.9.9 fixes timer persistence & notification stop saving, removes the separate offline screen so the full cached UI stays available offline, and syncs offline data safely when back online.',
+    title: 'Study.io v2.9.10 Required Update',
+    message: 'Study.io v2.9.10 bundles all rank icons & avatars locally for full offline use, keeps the full UI cached offline, and syncs offline data safely when back online.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '34 MB',

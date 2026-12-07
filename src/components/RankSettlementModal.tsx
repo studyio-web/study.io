@@ -632,16 +632,6 @@ export function RankSettlementModal({
         }}
       />
 
-      {/* 2. Backdrop Radial Glow: Breathing opacity 0.5 <-> 0.75 on a 4s ease-in-out loop */}
-      <div
-        className="absolute inset-0 pointer-events-none z-0 transition-colors duration-700"
-        style={{
-          background: `radial-gradient(ellipse 65% 55% at 50% 36%, ${getRankTheme(resolvedDisplayRank.tier).glow}, rgba(6,8,15,0.98) 72%)`,
-          animation: prefersReducedMotion ? 'none' : 'ffBreatheGlow 4s ease-in-out infinite',
-          willChange: 'opacity, transform',
-        }}
-      />
-
       {/* 3. Ambient Drifting Light Motes / Dust in backdrop (20s gentle loop) */}
       {!prefersReducedMotion && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
@@ -751,13 +741,6 @@ export function RankSettlementModal({
             </div>
           )}
 
-          {/* Soft Centered Ambient Backlight */}
-          <div
-            className="absolute w-64 h-64 rounded-full blur-[80px] opacity-25 pointer-events-none transition-all duration-700"
-            style={{ backgroundColor: getRankTheme(resolvedDisplayRank.tier).accent }}
-          />
-
-          
           {/* CHROMATIC ABERRATION PULSE & MASS SLAM REPLACED WITH NEW CREST */}
           <div className="relative mx-auto mb-2 sm:mb-3 flex items-center justify-center perspective-[1000px] w-full h-[220px] sm:h-[260px]">
             <div className="relative w-full h-full flex items-center justify-center z-10">

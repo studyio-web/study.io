@@ -62,6 +62,8 @@ export function useServiceWorker(onMessage?: SWCallback) {
             u.includes('/_next/static/') ||
             u.includes('/audio/') ||
             u.includes('/ranks/') ||
+            u.includes('/images/ranks/') ||
+            u.includes('/images/avatars/') ||
             u.includes('fonts.googleapis.com') ||
             u.includes('fonts.gstatic.com')
           ) {

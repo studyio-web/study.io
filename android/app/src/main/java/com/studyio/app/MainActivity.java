@@ -278,26 +278,77 @@ public class MainActivity extends BridgeActivity {
                     return new java.io.File(getFilesDir(), CACHED_SHELL_FILENAME);
                 }
 
+                private String getBundledMimeType(String path) {
+                    String lower = path.toLowerCase(java.util.Locale.ROOT);
+                    if (lower.endsWith(".webp")) return "image/webp";
+                    if (lower.endsWith(".png")) return "image/png";
+                    if (lower.endsWith(".svg")) return "image/svg+xml";
+                    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+                    if (lower.endsWith(".mp3")) return "audio/mpeg";
+                    if (lower.endsWith(".ico")) return "image/x-icon";
+                    if (lower.endsWith(".json")) return "application/json";
+                    return "application/octet-stream";
+                }
+
+                private boolean isBundledOfflineAssetPath(String path) {
+                    if (path == null || path.contains("..") || path.contains("/original/")) return false;
+                    return path.startsWith("/images/ranks/")
+                        || path.startsWith("/ranks/")
+                        || path.startsWith("/images/avatars/")
+                        || path.startsWith("/audio/")
+                        || path.startsWith("/landing-shots/")
+                        || "/logo.png".equals(path)
+                        || "/icon-192.png".equals(path)
+                        || "/icon-512.png".equals(path)
+                        || "/apple-touch-icon.png".equals(path)
+                        || "/favicon.ico".equals(path)
+                        || "/favicon.svg".equals(path);
+                }
+
                 @Override
                 public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                    if (serveNativeShellSnapshot && request != null && request.isForMainFrame() && request.getUrl() != null) {
+                    if (request != null && request.getUrl() != null) {
                         String host = request.getUrl().getHost();
                         if ("studyio-web.vercel.app".equalsIgnoreCase(host)) {
-                            java.io.File shellFile = getCachedShellFile();
-                            if (shellFile.exists() && shellFile.length() > 200) {
+                            String method = request.getMethod();
+                            String path = request.getUrl().getPath();
+                            if ((method == null || "GET".equalsIgnoreCase(method)) && isBundledOfflineAssetPath(path)) {
                                 try {
+                                    String assetPath = "public" + path;
+                                    java.io.InputStream assetStream = getAssets().open(assetPath);
                                     java.util.Map<String, String> headers = new java.util.HashMap<>();
-                                    headers.put("Cache-Control", "no-store");
+                                    headers.put("Cache-Control", "public, max-age=31536000");
+                                    headers.put("Access-Control-Allow-Origin", "https://studyio-web.vercel.app");
                                     return new android.webkit.WebResourceResponse(
-                                        "text/html",
-                                        "UTF-8",
+                                        getBundledMimeType(path),
+                                        null,
                                         200,
                                         "OK",
                                         headers,
-                                        new java.io.FileInputStream(shellFile)
+                                        assetStream
                                     );
-                                } catch (Exception e) {
-                                    Log.w(TAG, "Failed serving cached shell snapshot", e);
+                                } catch (Exception ignored) {
+                                    // Asset not bundled in this APK; fall through to WebView/SW/network
+                                }
+                            }
+
+                            if (serveNativeShellSnapshot && request.isForMainFrame()) {
+                                java.io.File shellFile = getCachedShellFile();
+                                if (shellFile.exists() && shellFile.length() > 200) {
+                                    try {
+                                        java.util.Map<String, String> headers = new java.util.HashMap<>();
+                                        headers.put("Cache-Control", "no-store");
+                                        return new android.webkit.WebResourceResponse(
+                                            "text/html",
+                                            "UTF-8",
+                                            200,
+                                            "OK",
+                                            headers,
+                                            new java.io.FileInputStream(shellFile)
+                                        );
+                                    } catch (Exception e) {
+                                        Log.w(TAG, "Failed serving cached shell snapshot", e);
+                                    }
                                 }
                             }
                         }
