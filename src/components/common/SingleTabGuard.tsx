@@ -3,7 +3,8 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Capacitor } from '@capacitor/core';
-import { ShieldAlert, ArrowRightLeft, Layers, Laptop } from 'lucide-react';
+import { ArrowRightLeft, Layers } from 'lucide-react';
+import { Logo } from '../Logo';
 import { soundFx } from '../../lib/audio';
 
 interface TabLockData {
@@ -152,13 +153,11 @@ export function SingleTabGuard() {
 
       switch (data.type) {
         case 'PING_LEADER':
-          // Only a genuinely visible, non-prerendering active tab should assert leadership
+          // Any non-blocked, non-prerendering active tab (including a backgrounded Tab 1) asserts leadership
           if (
             !isBlockedRef.current &&
             tabIdRef.current !== data.fromTabId &&
-            typeof document !== 'undefined' &&
-            document.visibilityState === 'visible' &&
-            !(document as any).prerendering
+            (typeof document === 'undefined' || !(document as any).prerendering)
           ) {
             channel?.postMessage({
               type: 'PONG_LEADER',
@@ -303,77 +302,82 @@ export function SingleTabGuard() {
     <div
       role="alertdialog"
       aria-modal="true"
-      aria-label="Active in another tab"
-      className="fixed inset-0 z-[99999] bg-[#050507]/98 backdrop-blur-2xl flex flex-col items-center justify-center p-5 sm:p-8 text-center select-none animate-in fade-in duration-300"
+      aria-label="Open in another tab"
+      className="fixed inset-0 z-[99999] bg-[#08090C]/95 backdrop-blur-xl flex items-center justify-center p-4 sm:p-6 select-none animate-in fade-in duration-200"
     >
-      {/* Ambient background glow */}
+      {/* Subtle ambient glow matching app accent */}
       <div
-        className="absolute w-96 h-96 rounded-full blur-[120px] opacity-25 pointer-events-none"
-        style={{ backgroundColor: 'var(--accent, #f59e0b)' }}
+        className="absolute w-80 h-80 rounded-full blur-[120px] opacity-15 pointer-events-none"
+        style={{ backgroundColor: 'var(--accent, #10b981)' }}
       />
 
-      <div className="relative z-10 max-w-md w-full flex flex-col items-center space-y-5">
-        {/* Glowing Shield Icon */}
-        <div className="relative flex items-center justify-center">
-          <div
-            className="w-20 h-20 rounded-3xl flex items-center justify-center border shadow-2xl relative z-10"
-            style={{
-              backgroundColor: 'rgba(245, 158, 11, 0.1)',
-              borderColor: 'rgba(245, 158, 11, 0.3)',
-              color: 'var(--accent, #f59e0b)',
-              boxShadow: '0 0 35px rgba(245, 158, 11, 0.25)',
-            }}
-          >
-            <Layers className="w-10 h-10" />
-          </div>
-          <div
-            className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shadow-md z-20"
-            title="Multi-tab protection"
-          >
-            <ShieldAlert className="w-3.5 h-3.5 stroke-[2.5]" />
-          </div>
-        </div>
-
-        {/* Header Badges & Title */}
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] font-hud-mono font-bold tracking-widest uppercase text-amber-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-            <span>SESSION PROTECTION ACTIVE</span>
-          </div>
-
-          <h2 className="text-xl sm:text-2xl font-hud font-black uppercase tracking-wider text-white">
-            OPEN IN ANOTHER TAB
-          </h2>
-
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-sm">
-            Study.io is already open in another browser tab for account{' '}
-            <span className="font-semibold text-white">
-              {user?.email || user?.displayName || 'User'}
+      <div className="relative z-10 w-full max-w-[400px] rounded-3xl bg-[#0F1117] border border-white/[0.08] p-6 sm:p-7 shadow-2xl flex flex-col items-center text-center">
+        {/* Brand + Dual-Tab Icon Header */}
+        <div className="w-full flex items-center justify-between mb-6 pb-4 border-b border-white/[0.06]">
+          <div className="flex items-center gap-2.5">
+            <Logo className="w-7 h-7" />
+            <span className="font-hud font-bold text-sm tracking-wide text-white">
+              study.io
             </span>
-            . To maintain precise timer tracking and data integrity, only one tab may be active at
-            a time.
-          </p>
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] font-hud-mono font-semibold tracking-widest uppercase text-slate-300">
+            <span
+              className="w-1.5 h-1.5 rounded-full animate-pulse"
+              style={{ backgroundColor: 'var(--accent, #10b981)' }}
+            />
+            <span>Active Elsewhere</span>
+          </div>
         </div>
 
-        {/* Action Button: Use This Tab Instead */}
-        <div className="w-full pt-2 flex flex-col items-center gap-3">
-          <button
-            type="button"
-            onClick={handleTakeOver}
-            className="w-full sm:w-auto min-w-[240px] px-6 py-3.5 rounded-xl font-hud font-bold text-xs tracking-widest uppercase text-slate-950 transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-lg hover:shadow-xl hover:brightness-110"
-            style={{
-              backgroundColor: 'var(--accent, #f59e0b)',
-              boxShadow: '0 0 24px rgba(245, 158, 11, 0.4)',
-            }}
-          >
-            <ArrowRightLeft className="w-4 h-4 stroke-[2.5]" />
-            <span>USE THIS TAB INSTEAD</span>
-          </button>
-
-          <p className="text-[11px] text-slate-500 font-mono tracking-tight">
-            Switching tabs pauses the other tab safely.
-          </p>
+        {/* Minimalist Icon */}
+        <div
+          className="w-14 h-14 rounded-2xl flex items-center justify-center border mb-4"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--accent, #10b981) 10%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--accent, #10b981) 25%, transparent)',
+            color: 'var(--accent, #10b981)',
+          }}
+        >
+          <Layers className="w-6 h-6" />
         </div>
+
+        {/* Title & Copy */}
+        <h2 className="text-lg sm:text-xl font-hud font-bold tracking-wide text-white mb-2">
+          Open in Another Tab
+        </h2>
+
+        <p className="text-xs sm:text-[13px] text-slate-400 leading-relaxed mb-4">
+          Your session is currently active in another browser tab to keep timer tracking and XP in sync.
+        </p>
+
+        {/* Account Badge */}
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.07] text-xs text-slate-300 mb-6 max-w-full">
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: 'var(--accent, #10b981)' }}
+          />
+          <span className="truncate font-medium text-white/90">
+            {user?.email || user?.displayName || 'Active Account'}
+          </span>
+        </div>
+
+        {/* Action Button */}
+        <button
+          type="button"
+          onClick={handleTakeOver}
+          className="w-full py-3.5 px-5 rounded-xl font-hud font-bold text-xs tracking-widest uppercase text-[#08090C] transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 shadow-lg"
+          style={{
+            backgroundColor: 'var(--accent, #10b981)',
+            boxShadow: '0 8px 24px -6px color-mix(in srgb, var(--accent, #10b981) 45%, transparent)',
+          }}
+        >
+          <ArrowRightLeft className="w-4 h-4 stroke-[2.2]" />
+          <span>Use This Tab Instead</span>
+        </button>
+
+        <p className="mt-3 text-[11px] text-slate-500">
+          Switching safely pauses the other tab.
+        </p>
       </div>
     </div>
   );

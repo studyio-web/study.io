@@ -16,6 +16,7 @@ import { TimerSWBridge } from './TimerSWBridge';
 import { RankBadgePreloader } from './RankBadgePreloader';
 import { NativeFeelBridge } from './NativeFeelBridge';
 import { PushNotificationBridge } from './PushNotificationBridge';
+import { SingleTabGuard } from './SingleTabGuard';
 import { MandatoryUpdateGate } from './MandatoryUpdateGate';
 import { SigningOutModal } from './SigningOutModal';
 import { ReconnectSyncModal } from './ReconnectSyncModal';
@@ -40,6 +41,8 @@ export function Providers({ children }: { children: ReactNode }) {
                         <NativeFeelBridge />
                         {/* Native Android FCM background push notification registration & listeners */}
                         <PushNotificationBridge />
+                        {/* Single-tab session protection (web only) */}
+                        <SingleTabGuard />
                         {/* Mandatory Android App Version Gate */}
                         <MandatoryUpdateGate />
                         {/* Global Sign Out Notification Modal */}
