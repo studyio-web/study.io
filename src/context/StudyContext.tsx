@@ -3543,15 +3543,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       let currentLoadedSubjects: Subject[] = [];
       if (savedSubjects) {
-        const parsed = JSON.parse(savedSubjects).map((s: Subject) =>
-          s
-        );
-        currentLoadedSubjects = deduplicateSubjects(parsed);
-        if (currentLoadedSubjects.length > 0) {
-          setSubjectsState(currentLoadedSubjects);
-          const activeSubs = currentLoadedSubjects.filter(s => !s.is_archived);
-          // Subjects loaded; keep selectedSubjectId empty so user is prompted to select a subject
+        const parsed = JSON.parse(savedSubjects);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          currentLoadedSubjects = deduplicateSubjects(parsed);
         }
+      }
+      if (currentLoadedSubjects.length === 0) {
+        const cachedUser = getCachedUserState(uid);
+        if (cachedUser?.subjects && Array.isArray(cachedUser.subjects) && cachedUser.subjects.length > 0) {
+          currentLoadedSubjects = deduplicateSubjects(cachedUser.subjects);
+        }
+      }
+      if (currentLoadedSubjects.length > 0) {
+        setSubjectsState(currentLoadedSubjects);
       }
 
       const localSessions = getStoredSessions(uid, subjects, user);
@@ -3610,17 +3614,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
         const { data: dbSubjects, error: subError } = subjectsRes;
 
-        // Retrieve existing local cached subjects
-        let localCached: Subject[] = [];
+        // Retrieve existing local cached subjects (storage + cached user profile + current state)
+        const localById = new Map<string, Subject>();
+        const addLocalCandidate = (s: any) => {
+          if (!s || !s.id) return;
+          if (s.userId && s.userId !== uid) return;
+          if (!localById.has(s.id)) localById.set(s.id, s);
+        };
         try {
           const raw = localStorage.getItem(getSubjectStorageKey(uid));
           if (raw) {
             const p = JSON.parse(raw);
-            if (Array.isArray(p)) {
-              localCached = p.filter((s: any) => !s?.userId || s.userId === uid);
-            }
+            if (Array.isArray(p)) p.forEach(addLocalCandidate);
           }
         } catch { }
+        try {
+          const cachedProfileSubs = getCachedUserState(uid)?.subjects;
+          if (Array.isArray(cachedProfileSubs)) cachedProfileSubs.forEach(addLocalCandidate);
+        } catch { }
+        if (Array.isArray(subjectsRef.current)) {
+          subjectsRef.current.forEach(addLocalCandidate);
+        }
+        const localCached: Subject[] = Array.from(localById.values());
 
         if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
           // Silently archive any stray placeholder subjects literally named "Subject"
@@ -3698,8 +3713,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 if (error) console.error('Subject sync error:', error);
               } catch (e) { console.error('Subject sync exception:', e); }
             });
-          } else {
-            // Truly new user with zero subjects anywhere
+          } else if (typeof navigator === 'undefined' || navigator.onLine) {
+            // Truly new user with zero subjects anywhere (never wipe state while offline)
             setSubjectsState([]);
           }
         }

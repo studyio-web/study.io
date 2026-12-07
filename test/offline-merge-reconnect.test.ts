@@ -86,6 +86,21 @@ describe('Offline UI Cache & Non-Overwriting Reconnect Merge', () => {
     assert.equal(legacyLocal?.name, 'Local Physics');
   });
 
+  it('preserves cached UUID subjects when remoteSubjects is empty (offline or fetch error)', () => {
+    const uid = 'user-1111';
+    const uuidA = '11111111-1111-4111-8111-111111111111';
+    const uuidB = '22222222-2222-4222-8222-222222222222';
+    const localCached = [
+      { id: uuidA, name: 'Mathematics', color: '#10b981', userId: uid, is_archived: false },
+      { id: uuidB, name: 'Physics', color: '#3b82f6', userId: uid, is_archived: false },
+    ];
+
+    const merged = mergeSubjectsWithOutbox([], localCached, [], uid);
+    assert.equal(merged.length, 2);
+    assert.equal(merged.some((s) => s.id === uuidA && s.name === 'Mathematics'), true);
+    assert.equal(merged.some((s) => s.id === uuidB && s.name === 'Physics'), true);
+  });
+
   it('merges remote tasks with queued offline toggles, edits, deletes, and creations without overwriting', () => {
     const uid = 'user-1111';
     const toggleUuid = '11111111-1111-4111-8111-111111111111';

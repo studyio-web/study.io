@@ -93,15 +93,24 @@ export function mergeSubjectsWithOutbox<T extends MergeableSubject>(
     }
   }
 
-  // Keep any local unsynced subjects (legacy non-UUID temp IDs) not yet in cloud
+  const deletedIds = new Set<string>();
+  for (const ev of subjectEvents) {
+    const targetId = String(ev.entity_id || ev.payload?.id || '');
+    if (ev.action === 'delete' && targetId) deletedIds.add(targetId);
+  }
+
+  // Keep any local cached/unsynced subjects not yet returned by cloud (e.g. offline, fetch error, or not yet synced)
   for (const localSub of localSubjects) {
     if (!localSub || !localSub.id) continue;
-    if (!byId.has(localSub.id) && !isUuidString(localSub.id)) {
+    if (!byId.has(localSub.id)) {
       const hasSameName = Array.from(byId.values()).some(
         (r) => (r.name || '').trim().toLowerCase() === (localSub.name || '').trim().toLowerCase()
       );
       if (!hasSameName) {
-        byId.set(localSub.id, localSub);
+        byId.set(
+          localSub.id,
+          deletedIds.has(localSub.id) ? { ...localSub, is_archived: true } : localSub
+        );
       }
     }
   }
