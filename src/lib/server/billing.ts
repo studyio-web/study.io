@@ -2,7 +2,7 @@ import 'server-only';
 import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
 import { getRazorpayClient, getPlanIds } from './razorpay';
-import { getSupabaseAdmin } from './supabaseAdmin';
+import { getSupabaseAdmin, withSupabaseAdminFallback } from './supabaseAdmin';
 import { createClient } from '@/lib/supabaseServer';
 
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -242,30 +242,40 @@ export async function upsertOrderPaymentSubscription({
     updated_at: new Date().toISOString(),
   };
 
-  const { error: upsertError } = await supabaseAdmin
-    .from('subscriptions')
-    .upsert(payload, { onConflict: 'user_id' });
+  const { error: upsertError } = await withSupabaseAdminFallback(async (client) => {
+    const res = await client
+      .from('subscriptions')
+      .upsert(payload, { onConflict: 'user_id' });
+    return { data: res.data, error: res.error };
+  });
 
   if (upsertError) {
     console.warn('[billing] subscriptions upsert failed, trying select+update/insert:', upsertError.message);
-    const { data: existing } = await supabaseAdmin
-      .from('subscriptions')
-      .select('user_id')
-      .eq('user_id', userId)
-      .maybeSingle();
+    const { data: existing } = await withSupabaseAdminFallback(async (client) => {
+      const res = await client
+        .from('subscriptions')
+        .select('user_id')
+        .eq('user_id', userId)
+        .maybeSingle();
+      return { data: res.data, error: res.error };
+    });
 
     if (existing) {
-      const { error: updateError } = await supabaseAdmin
-        .from('subscriptions')
-        .update(payload)
-        .eq('user_id', userId);
+      const { error: updateError } = await withSupabaseAdminFallback(async (client) => {
+        const res = await client
+          .from('subscriptions')
+          .update(payload)
+          .eq('user_id', userId);
+        return { data: res.data, error: res.error };
+      });
       if (updateError) {
         throw new Error(`Failed to update subscription: ${updateError.message}`);
       }
     } else {
-      const { error: insertError } = await supabaseAdmin
-        .from('subscriptions')
-        .insert(payload);
+      const { error: insertError } = await withSupabaseAdminFallback(async (client) => {
+        const res = await client.from('subscriptions').insert(payload);
+        return { data: res.data, error: res.error };
+      });
       if (insertError) {
         throw new Error(`Failed to insert subscription: ${insertError.message}`);
       }
@@ -375,10 +385,12 @@ export async function getAuthenticatedBillingUser(req?: NextRequest | Request) {
 
   if (bearerToken) {
     try {
-      const supabaseAdmin = getSupabaseAdmin();
-      const { data, error } = await supabaseAdmin.auth.getUser(bearerToken);
-      if (!error && data?.user) {
-        return data.user;
+      const { data: adminUser } = await withSupabaseAdminFallback(async (client) => {
+        const res = await client.auth.getUser(bearerToken);
+        return { data: res.data?.user ?? null, error: res.error };
+      });
+      if (adminUser) {
+        return adminUser;
       }
     } catch {}
 

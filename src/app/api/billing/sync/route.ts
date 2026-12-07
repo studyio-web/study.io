@@ -1,6 +1,6 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
 import {
   syncSubscriptionRecord,
   recoverPaidOrderForUser,
@@ -19,13 +19,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // 2. Fetch existing subscription ID for user
-    const supabaseAdmin = getSupabaseAdmin();
-    const { data: subRecord, error: subError } = await supabaseAdmin
-      .from('subscriptions')
-      .select('provider_subscription_id, status, plan, premium_until, cancel_at_cycle_end')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    // 2. Fetch existing subscription ID for user (tries SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY fallback)
+    const { data: subRecord, error: subError } = await withSupabaseAdminFallback(async (client) => {
+      const res = await client
+        .from('subscriptions')
+        .select('provider_subscription_id, status, plan, premium_until, cancel_at_cycle_end')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      return { data: res.data, error: res.error };
+    });
 
     if (subError) {
       console.error('Error fetching subscription record:', subError.message);

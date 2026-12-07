@@ -122,7 +122,9 @@ export async function POST(req: NextRequest) {
 
     if (targetUserId) {
       const serviceKey =
-        process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+        process.env.SUPABASE_SECRET_KEY ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY ||
+        process.env.SUPABASE_SERVICE_KEY;
       if (serviceKey) {
         try {
           const synced = await upsertOrderPaymentSubscription({
