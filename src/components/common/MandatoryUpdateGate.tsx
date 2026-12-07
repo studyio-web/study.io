@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.10');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.11');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.10 bundles all rank icons & avatars locally for full offline use, keeps the full UI cached offline, and syncs offline data safely when back online.'
+    'Study.io v2.9.11 fixes UPI app selection & payment intent launching, improves Razorpay modal spacing, removes cross-device timer sync conflicts, and preserves all offline data cleanly.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -128,8 +128,8 @@ export function MandatoryUpdateGate() {
           const requiresUpdate = isOlderVersion(
             clientVersion,
             clientBuild,
-            cachedMinVersion || '2.9.10',
-            cachedMinBuild || '16'
+            cachedMinVersion || '2.9.11',
+            cachedMinBuild || '17'
           );
           if (requiresUpdate) {
             if (await isUltraStrictSessionActive()) {

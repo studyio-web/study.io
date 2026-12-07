@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.9.10',
-    buildCode: 16,
-    minRequiredVersion: '2.9.10',
-    minRequiredBuild: 16,
+    version: '2.9.11',
+    buildCode: 17,
+    minRequiredVersion: '2.9.11',
+    minRequiredBuild: 17,
     releaseDate: '2026-12-07',
-    title: 'Study.io v2.9.10 Required Update',
-    message: 'Study.io v2.9.10 bundles all rank icons & avatars locally for full offline use, keeps the full UI cached offline, and syncs offline data safely when back online.',
+    title: 'Study.io v2.9.11 Required Update',
+    message: 'Study.io v2.9.11 fixes UPI app selection & payment intent launching, improves Razorpay modal spacing, removes cross-device timer sync conflicts, and preserves all offline data cleanly.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '34 MB',
