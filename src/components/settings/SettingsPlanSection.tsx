@@ -39,19 +39,33 @@ export function SettingsPlanSection() {
   const handleRefreshStatus = async () => {
     setIsRefreshing(true);
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const supabase = getSupabase();
-        const { data: sess } = (await supabase?.auth.getSession()) || {};
-        if (sess?.session?.access_token) {
-          headers['Authorization'] = `Bearer ${sess.session.access_token}`;
-        }
-      } catch {}
+      const supabase = getSupabase();
+      const buildAuthHeaders = async (forceRefresh = false): Promise<Record<string, string>> => {
+        const headers: Record<string, string> = {};
+        try {
+          if (supabase) {
+            const { data: sess } = forceRefresh
+              ? await supabase.auth.refreshSession()
+              : await supabase.auth.getSession();
+            if (sess?.session?.access_token) {
+              headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+            }
+          }
+        } catch {}
+        return headers;
+      };
 
-      const res = await fetch('/api/billing/sync', {
+      let res = await fetch('/api/billing/sync', {
         method: 'POST',
-        headers,
+        headers: await buildAuthHeaders(false),
       });
+
+      if (res.status === 401 && supabase) {
+        res = await fetch('/api/billing/sync', {
+          method: 'POST',
+          headers: await buildAuthHeaders(true),
+        });
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to refresh subscription status');

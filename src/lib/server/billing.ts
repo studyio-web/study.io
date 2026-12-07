@@ -381,6 +381,14 @@ export async function getAuthenticatedBillingUser(req?: NextRequest | Request) {
         return data.user;
       }
     } catch {}
+
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase.auth.getUser(bearerToken);
+      if (!error && data?.user) {
+        return data.user;
+      }
+    } catch {}
   }
 
   try {
