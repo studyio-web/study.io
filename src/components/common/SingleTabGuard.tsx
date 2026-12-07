@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useStudy } from '../../context/StudyContext';
 import { Capacitor } from '@capacitor/core';
 import { ShieldAlert, ArrowRightLeft, Layers, Laptop } from 'lucide-react';
 import { soundFx } from '../../lib/audio';
@@ -16,7 +15,6 @@ interface TabLockData {
 
 export function SingleTabGuard() {
   const { user, isAuthenticated } = useAuth();
-  const { isStudying } = useStudy();
 
   const [isBlocked, setIsBlocked] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
@@ -88,8 +86,8 @@ export function SingleTabGuard() {
       return;
     }
 
-    // Only enforce when logged into an account
-    if (!isAuthenticated || !user?.id) {
+    // Only enforce when logged into an account and this tab is actually visible (never in prerendered/hidden tabs)
+    if (!isAuthenticated || !user?.id || (typeof document !== 'undefined' && (document as any).prerendering)) {
       setIsBlocked(false);
       return;
     }
@@ -130,11 +128,11 @@ export function SingleTabGuard() {
     let pongReceived = false;
     let verifyLeaderTimer: ReturnType<typeof setTimeout> | null = null;
 
-    if (!hasOtherActiveTab) {
-      // Claim leadership since no other active tab holds a fresh lock
+    if (!hasOtherActiveTab || !channel) {
+      // Claim leadership if no other active tab holds a fresh lock (or BroadcastChannel cannot verify liveness)
       claimActiveTab(channel, userId);
-    } else if (channel) {
-      // Ping the active tab to verify whether it is actually open (reloaded/closed tabs won't reply)
+    } else {
+      // Ping the active tab to verify whether another visible tab is actually open
       channel.postMessage({
         type: 'PING_LEADER',
         fromTabId: myTabId,
@@ -145,8 +143,6 @@ export function SingleTabGuard() {
           claimActiveTab(channel, userId);
         }
       }, 180);
-    } else {
-      setIsBlocked(true);
     }
 
     // 2. BroadcastChannel Message Listener
@@ -156,8 +152,14 @@ export function SingleTabGuard() {
 
       switch (data.type) {
         case 'PING_LEADER':
-          // If this tab is the active tab, acknowledge and re-assert leadership
-          if (!isBlockedRef.current && tabIdRef.current !== data.fromTabId) {
+          // Only a genuinely visible, non-prerendering active tab should assert leadership
+          if (
+            !isBlockedRef.current &&
+            tabIdRef.current !== data.fromTabId &&
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible' &&
+            !(document as any).prerendering
+          ) {
             channel?.postMessage({
               type: 'PONG_LEADER',
               activeTabId: tabIdRef.current,
@@ -284,7 +286,7 @@ export function SingleTabGuard() {
         channel.close();
       }
     };
-  }, [isAuthenticated, user?.id, isMounted, isNativeApp, isStudying, claimActiveTab]);
+  }, [isAuthenticated, user?.id, isMounted, isNativeApp, claimActiveTab]);
 
   const handleTakeOver = () => {
     soundFx.resumeContext();
