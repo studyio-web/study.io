@@ -14,7 +14,7 @@ import { getSupabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { PremiumModal } from '../components/premium/PremiumModal';
 import { PremiumWelcomeModal } from '../components/premium/PremiumWelcomeModal';
-import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '../lib/userCache';
+import { getCachedUserState, saveCachedUserState, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
 import { clearFlairCache } from '../lib/flair';
 import { fetchServerProConfirmationSnapshot, ServerProSnapshot } from '../lib/proWelcome';
 import { useProWelcomeFlow } from '../hooks/useProWelcomeFlow';
@@ -108,7 +108,14 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     try {
       const cached = getCachedUserState(user?.id);
       if (cached && typeof cached.isPro === 'boolean') {
-        setRawIsPremium(cached.isPro);
+        const cachedUntil = cached.premiumUntil ? new Date(cached.premiumUntil) : null;
+        const validUntil = cachedUntil instanceof Date && !isNaN(cachedUntil.getTime()) ? cachedUntil : null;
+        const notExpired = !validUntil || validUntil.getTime() > Date.now();
+        setRawIsPremium(cached.isPro && notExpired);
+        if (validUntil) setPremiumUntilDate(validUntil);
+        if (cached.plan !== undefined) setPlan(cached.plan);
+        if (cached.subscriptionStatus) setStatus(cached.subscriptionStatus);
+        if (typeof cached.cancelAtCycleEnd === 'boolean') setCancelAtCycleEnd(cached.cancelAtCycleEnd);
         setLoading(false);
       }
     } catch {}
@@ -147,6 +154,12 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         if (!resolvedUid) {
           const { data: sessData } = await supabase.auth.getSession();
           if (!sessData?.session?.user) {
+            const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+            const cached = getCachedUserState();
+            if ((isOffline || hasValidCachedSession()) && cached?.isPro) {
+              setLoading(false);
+              return;
+            }
             setRawIsPremium(false);
             setPremiumUntilDate(null);
             setPlan(null);
@@ -161,6 +174,15 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
           resolvedUid = sessData.session.user.id;
         }
 
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const cached = getCachedUserState(resolvedUid);
+          if (cached && typeof cached.isPro === 'boolean') {
+            setRawIsPremium(cached.isPro);
+          }
+          setLoading(false);
+          return;
+        }
+
         lastEntitlementFetchRef.current = Date.now();
         const { data, error } = await supabase.rpc('get_my_entitlements');
       console.log('[usePremium] Raw RPC response:', { data, error });
@@ -170,8 +192,11 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
           console.warn('[usePremium] get_my_entitlements error:', error);
           hasLoggedErrorRef.current = true;
         }
-        // If initial and error occurred (such as unauthenticated), reset to free
-        if (isInitial) {
+        // Preserve cached Pro entitlement on transient network/RPC errors instead of resetting to free
+        const cached = getCachedUserState(resolvedUid);
+        if (cached && typeof cached.isPro === 'boolean') {
+          setRawIsPremium(cached.isPro);
+        } else if (isInitial && (typeof navigator === 'undefined' || navigator.onLine)) {
           setRawIsPremium(false);
           setPremiumUntilDate(null);
           setPlan(null);
@@ -220,7 +245,14 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         prevEntitlementRef.current = isPrem;
 
         setRawIsPremium(isPrem);
-        saveCachedUserState({ userId: resolvedUid || undefined, isPro: isPrem });
+        saveCachedUserState({
+          userId: resolvedUid || undefined,
+          isPro: isPrem,
+          premiumUntil: isValidDate ? parsedUntil.toISOString() : null,
+          plan: mappedPlan,
+          subscriptionStatus: mappedStatus,
+          cancelAtCycleEnd: mappedCancelAtCycleEnd,
+        });
         if (!isPrem) {
           clearFlairCache(resolvedUid || undefined);
         }
@@ -330,11 +362,19 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const onOnlineRefresh = () => {
+      fetchEntitlements(false, true);
+    };
+
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnlineRefresh);
+    window.addEventListener('studyio:sync-pull-after-push', onOnlineRefresh);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnlineRefresh);
+      window.removeEventListener('studyio:sync-pull-after-push', onOnlineRefresh);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [fetchEntitlements]);

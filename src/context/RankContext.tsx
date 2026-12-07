@@ -382,6 +382,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                 try {
                   localStorage.setItem(`studyio_cached_user_entry_${user.id}`, JSON.stringify(myFbEntry));
                   saveCachedUserState({
+                    userId: user.id,
                     rp: myFbEntry.season_rp,
                     rankBadge: myFbEntry.badge,
                     rankTitle: myFbEntry.rank_title,

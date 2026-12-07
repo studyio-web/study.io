@@ -3877,7 +3877,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (!isRealUserAccount(uid)) {
           localStorage.setItem('studypulse_subjects', json);
         }
-        saveCachedUserState({ subjects: deduplicated });
+        if (isRealUserAccount(uid)) {
+          saveCachedUserState({ userId: uid, subjects: deduplicated });
+        }
       } catch {
         // ignore
       }

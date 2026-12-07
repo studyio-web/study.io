@@ -6,6 +6,10 @@ export interface CachedUserState {
   userId?: string;
   profile: Partial<UserProfile> | null;
   isPro: boolean;
+  premiumUntil?: string | null;
+  plan?: string | null;
+  subscriptionStatus?: string;
+  cancelAtCycleEnd?: boolean;
   streakCount: number;
   rankBadge: string;
   rankTitle?: string;
@@ -113,17 +117,20 @@ export function getCachedUserState(forUserId?: string): CachedUserState | null {
 export function saveCachedUserState(updates: Partial<CachedUserState>): void {
   if (typeof window === 'undefined') return;
   try {
-    const targetUserId = updates.userId || updates.profile?.id;
+    const explicitUserId = updates.userId || updates.profile?.id;
 
     // Never persist a guest or mock profile as cached user state
-    if (targetUserId && !isRealUserAccount(targetUserId)) {
+    if (explicitUserId && !isRealUserAccount(explicitUserId)) {
       return;
     }
 
-    const prev = getCachedUserState(targetUserId);
-    // If previous cache belongs to a different user, start completely fresh
+    const prev = getCachedUserState(explicitUserId);
+    const prevUserId = prev?.userId || prev?.profile?.id;
+    const targetUserId = explicitUserId || (prevUserId && isRealUserAccount(prevUserId) ? prevUserId : undefined);
+
+    // If previous cache belongs to the same user (or caller omitted userId for partial update), preserve existing fields (including isPro)
     const isSameUser = Boolean(
-      prev && targetUserId && (prev.userId === targetUserId || prev.profile?.id === targetUserId)
+      prev && (!explicitUserId || prevUserId === explicitUserId)
     );
 
     const base: CachedUserState = isSameUser && prev

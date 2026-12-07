@@ -196,4 +196,24 @@ describe('Strict Authentication & Guest Account Gating Specification', () => {
     assert.strictEqual(ls.getItem('studyio_device_id'), 'device-123');
     assert.ok(dispatchedEvents.includes('studyio:account-cleared'));
   });
+
+  it('preserves isPro entitlement across partial saveCachedUserState updates without userId', () => {
+    const userId = '550e8400-e29b-41d4-a716-446655440099';
+    saveCachedUserState({
+      userId,
+      isPro: true,
+      plan: 'yearly',
+      subscriptionStatus: 'active',
+      profile: { id: userId, username: 'prouser' },
+    });
+
+    saveCachedUserState({ subjects: [{ id: 's1', name: 'Physics', color: '#10B981', userId, createdAt: '' }] });
+    saveCachedUserState({ rp: 1200, rankBadge: '/images/ranks/gold-1.webp' });
+
+    const cached = getCachedUserState(userId);
+    assert.strictEqual(cached?.isPro, true);
+    assert.strictEqual(cached?.plan, 'yearly');
+    assert.strictEqual(cached?.rp, 1200);
+    assert.strictEqual(cached?.subjects?.length, 1);
+  });
 });
