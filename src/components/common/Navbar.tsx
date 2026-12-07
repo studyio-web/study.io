@@ -506,6 +506,7 @@ export function Navbar({
             {!isPremium ? (
               <Link
                 href="/premium"
+                prefetch={true}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-xs font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-sm select-none flex-shrink-0"
                 style={{
                   background: PREMIUM_GOLD_GRADIENT,
@@ -520,6 +521,7 @@ export function Navbar({
             ) : (
               <Link
                 href="/premium"
+                prefetch={true}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-xs font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-sm select-none flex-shrink-0"
                 style={{
                   background: PREMIUM_GOLD_GRADIENT,

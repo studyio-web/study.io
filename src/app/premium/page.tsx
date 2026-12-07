@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -32,7 +33,11 @@ import { updateNativeStatusBar, registerBackButtonHandler, isNativeApp } from '.
 import { ProAvatarRing } from '../../components/ui/ProAvatarRing';
 import { UserAvatar } from '../../components/common/UserAvatar';
 import { FlairCrown } from '../../components/common/FlairBadge';
-import { AndroidPremiumView } from '../../components/premium/AndroidPremiumView';
+
+const AndroidPremiumView = dynamic(
+  () => import('../../components/premium/AndroidPremiumView').then((mod) => mod.AndroidPremiumView),
+  { ssr: false }
+);
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PREMIUM CONSTANTS & TOKENS

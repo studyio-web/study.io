@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v12';
-const STATIC_CACHE_NAME = 'studyio-static-v12';
-const API_CACHE_NAME    = 'studyio-api-v12';
+const SHELL_CACHE_NAME  = 'studyio-shell-v13';
+const STATIC_CACHE_NAME = 'studyio-static-v13';
+const API_CACHE_NAME    = 'studyio-api-v13';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -49,63 +49,17 @@ const PRECACHE_SHELL = [
   '/apple-touch-icon.png',
 ];
 
+// Keep install precache lightweight so web page loads & route chunks are never starved.
+// All 46 rank icons & 74 avatars are bundled natively in the Android APK and cached on-demand via Cache-First below.
 const PRECACHE_STATIC = [
-  // Rank badges (all 23 tiers in both /images/ranks/ and /ranks/ webp + png)
-  '/images/ranks/bronze-1.webp', '/images/ranks/bronze-1.png',
-  '/images/ranks/bronze-2.webp', '/images/ranks/bronze-2.png',
-  '/images/ranks/bronze-3.webp', '/images/ranks/bronze-3.png',
-  '/images/ranks/bronze-4.webp', '/images/ranks/bronze-4.png',
-  '/images/ranks/silver-1.webp', '/images/ranks/silver-1.png',
-  '/images/ranks/silver-2.webp', '/images/ranks/silver-2.png',
-  '/images/ranks/silver-3.webp', '/images/ranks/silver-3.png',
-  '/images/ranks/silver-4.webp', '/images/ranks/silver-4.png',
-  '/images/ranks/gold-1.webp', '/images/ranks/gold-1.png',
-  '/images/ranks/gold-2.webp', '/images/ranks/gold-2.png',
-  '/images/ranks/gold-3.webp', '/images/ranks/gold-3.png',
-  '/images/ranks/gold-4.webp', '/images/ranks/gold-4.png',
-  '/images/ranks/platinum-1.webp', '/images/ranks/platinum-1.png',
-  '/images/ranks/platinum-2.webp', '/images/ranks/platinum-2.png',
-  '/images/ranks/platinum-3.webp', '/images/ranks/platinum-3.png',
-  '/images/ranks/platinum-4.webp', '/images/ranks/platinum-4.png',
-  '/images/ranks/diamond-1.webp', '/images/ranks/diamond-1.png',
-  '/images/ranks/diamond-2.webp', '/images/ranks/diamond-2.png',
-  '/images/ranks/diamond-3.webp', '/images/ranks/diamond-3.png',
-  '/images/ranks/diamond-4.webp', '/images/ranks/diamond-4.png',
-  '/images/ranks/champion.webp', '/images/ranks/champion.png',
-  '/images/ranks/master.webp', '/images/ranks/master.png',
-  '/images/ranks/grandmaster.webp', '/images/ranks/grandmaster.png',
-  '/ranks/bronze-1.webp', '/ranks/bronze-2.webp', '/ranks/bronze-3.webp', '/ranks/bronze-4.webp',
-  '/ranks/silver-1.webp', '/ranks/silver-2.webp', '/ranks/silver-3.webp', '/ranks/silver-4.webp',
-  '/ranks/gold-1.webp', '/ranks/gold-2.webp', '/ranks/gold-3.webp', '/ranks/gold-4.webp',
-  '/ranks/platinum-1.webp', '/ranks/platinum-2.webp', '/ranks/platinum-3.webp', '/ranks/platinum-4.webp',
-  '/ranks/diamond-1.webp', '/ranks/diamond-2.webp', '/ranks/diamond-3.webp', '/ranks/diamond-4.webp',
-  '/ranks/champion.webp', '/ranks/master.webp', '/ranks/grandmaster.webp',
-  // Avatars (scholars, adventurers, cybernetic, sigils, premium)
-  '/images/avatars/scholars/sage1.webp', '/images/avatars/scholars/cipher.webp',
-  '/images/avatars/scholars/aura.webp', '/images/avatars/scholars/raven.webp',
-  '/images/avatars/scholars/atlas.webp', '/images/avatars/scholars/zenith.webp',
-  '/images/avatars/scholars/orion.webp', '/images/avatars/scholars/lyra.webp',
-  '/images/avatars/scholars/kaelen.webp', '/images/avatars/scholars/nova.webp',
-  '/images/avatars/scholars/vesper.webp', '/images/avatars/scholars/rowan.webp',
-  '/images/avatars/adventurers/alchemist.webp', '/images/avatars/adventurers/novelist.webp',
-  '/images/avatars/adventurers/tactician.webp', '/images/avatars/adventurers/oracle.webp',
-  '/images/avatars/adventurers/vanguard.webp', '/images/avatars/adventurers/chronos.webp',
-  '/images/avatars/adventurers/shinobi.webp', '/images/avatars/adventurers/sorcerer.webp',
-  '/images/avatars/adventurers/paladin.webp', '/images/avatars/adventurers/ranger.webp',
-  '/images/avatars/adventurers/glitch.webp', '/images/avatars/adventurers/explorer.webp',
-  '/images/avatars/cybernetic/quantum-core.svg', '/images/avatars/cybernetic/cyber-zen.svg',
-  '/images/avatars/cybernetic/neuro-byte.svg', '/images/avatars/cybernetic/echo-protocol.svg',
-  '/images/avatars/cybernetic/matrix-soul.svg', '/images/avatars/cybernetic/axiom.svg',
-  '/images/avatars/sigils/focus.svg', '/images/avatars/sigils/catalyst.svg',
-  '/images/avatars/sigils/vector.svg', '/images/avatars/sigils/prism.svg',
-  '/images/avatars/sigils/eclipse.svg', '/images/avatars/sigils/nexus-orbit.svg',
-  '/images/avatars/sigils/hypercube.svg', '/images/avatars/sigils/monolith.svg',
-  '/images/avatars/premium/arcane-scholar.png', '/images/avatars/premium/astral-monk.png',
-  '/images/avatars/premium/cyber-librarian.png', '/images/avatars/premium/alchemist.png',
-  '/images/avatars/premium/dragon-sage.png', '/images/avatars/premium/moon-oracle.png',
-  '/images/avatars/premium/phoenix-archivist.png', '/images/avatars/premium/crystal-mage.png',
-  '/images/avatars/premium/clockwork-inventor.png', '/images/avatars/premium/void-walker.png',
-  '/images/avatars/premium/samurai-scholar.png', '/images/avatars/premium/celestial-cartographer.png',
+  '/ranks/bronze-1.webp',
+  '/ranks/silver-1.webp',
+  '/ranks/gold-1.webp',
+  '/ranks/platinum-1.webp',
+  '/ranks/diamond-1.webp',
+  '/ranks/master.webp',
+  '/ranks/grandmaster.webp',
+  '/ranks/champion.webp',
 ];
 
 let state = {

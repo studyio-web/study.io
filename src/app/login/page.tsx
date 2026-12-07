@@ -19,12 +19,16 @@ export default function LoginPage() {
   const hasCachedUser = hasValidCachedSession();
 
   useEffect(() => {
+    router.prefetch('/dashboard');
+  }, [router]);
+
+  useEffect(() => {
     if (isAuthenticated || hasCachedUser) {
       router.replace('/dashboard');
     }
   }, [isAuthenticated, hasCachedUser, router]);
 
-  if (!isMounted || isLoading || hasCachedUser) {
+  if (!isMounted || hasCachedUser || isAuthenticated || (isLoading && hasCachedUser)) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
         <div className="flex flex-col items-center justify-center animate-pulse">
