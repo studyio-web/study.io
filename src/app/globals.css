@@ -1942,6 +1942,24 @@ html.light ::selection,
   }
 }
 
+/* Razorpay Checkout Modal: safe breathing room at top & bottom on mobile/Android */
+.razorpay-container {
+  padding: max(env(safe-area-inset-top, 0px) + 18px, 44px) 12px max(env(safe-area-inset-bottom, 0px) + 18px, 34px) 12px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.razorpay-container > iframe.razorpay-checkout-frame {
+  border-radius: 20px !important;
+  max-width: 440px !important;
+  max-height: calc(100dvh - max(env(safe-area-inset-top, 0px) + 18px, 44px) - max(env(safe-area-inset-bottom, 0px) + 18px, 34px)) !important;
+  height: 100% !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78) !important;
+  overflow: hidden !important;
+}
+
 
 
 

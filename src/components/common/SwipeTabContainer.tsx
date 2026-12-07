@@ -367,7 +367,7 @@ export function SwipeTabContainer({
                 WebkitOverflowScrolling: 'touch',
               }}
             >
-              <div className={`w-full ${tab === 'timer' || tab === 'rooms' ? 'h-full flex-1 min-h-0' : 'min-h-full flex-1'} flex flex-col items-center`}>
+              <div className={`w-full ${tab === 'timer' || tab === 'rooms' ? 'h-full flex-1 min-h-0' : 'pb-[calc(7.5rem+env(safe-area-inset-bottom,24px))] md:pb-10'} flex flex-col items-center`}>
                 {shouldRender ? children[tab] : null}
               </div>
             </div>

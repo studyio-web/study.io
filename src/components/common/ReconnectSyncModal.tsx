@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, CheckCircle2, CloudUpload } from 'lucide-react';
 import { flushSyncOutbox, getSyncOutboxQueue } from '../../lib/syncOutbox';
-import { flushTimerOutbox, hasPendingOutboxEvents } from '../../lib/timerOutbox';
 import { getSupabase } from '../../lib/supabase';
 
 export interface ReconnectSyncDetail {
@@ -14,7 +13,6 @@ export interface ReconnectSyncDetail {
 function hasAnyDirtyLocalStore(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    if (hasPendingOutboxEvents()) return true;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.startsWith('studypulse_timetable_dirty_') && localStorage.getItem(k) === 'true') {
@@ -69,7 +67,6 @@ export function ReconnectSyncModal() {
       } catch {}
 
       // 2. Push all offline queues FIRST so server never overwrites local offline work
-      await flushTimerOutbox().catch(() => {});
       await flushSyncOutbox().catch(() => {});
 
       const dirtyPromises: Promise<unknown>[] = [];

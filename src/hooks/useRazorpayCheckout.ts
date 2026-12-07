@@ -260,12 +260,11 @@ export function useRazorpayCheckout() {
             display: {
               blocks: {
                 upi: {
-                  name: 'Pay using UPI / Popular Apps',
+                  name: 'Pay using UPI Apps',
                   instruments: [
                     {
                       method: 'upi',
                       flows: ['intent', 'qr', 'collect'],
-                      apps: ['google_pay', 'phonepe', 'paytm', 'bhim', 'cred'],
                     },
                   ],
                 },

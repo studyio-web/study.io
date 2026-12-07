@@ -267,15 +267,16 @@ export async function validateAndSaveSession(
     // Also check live active sessions strictly from ANOTHER device/session (never self-overlap)
     const activeIntervals: Array<{ start: number; end: number }> = [];
     const activeOther = !activeRes?.error ? activeRes?.data : null;
-    if (activeOther && activeOther.started_at) {
+    if (activeOther && activeOther.started_at && (!activeOther.status || activeOther.status === 'running')) {
       const rawActDev = String(activeOther.device_id || '');
       const sessMatch = rawActDev.match(/#sess:([a-f0-9-]+)/i);
       const activeSessId = (activeOther as any).session_id || (sessMatch ? sessMatch[1] : null);
       const isSameSession = Boolean(clientSessionId && activeSessId && activeSessId === clientSessionId);
-      // Only treat active_sessions as an overlapping remote session if it clearly has a different session_id
-      if (!isSameSession && activeSessId && clientSessionId && activeSessId !== clientSessionId) {
-        const actStart = new Date(activeOther.started_at).getTime();
-        const actEnd = serverNow.getTime();
+      const actStart = new Date(activeOther.started_at).getTime();
+      const actEnd = serverNow.getTime();
+      const isFreshActiveSession = !isNaN(actStart) && (actEnd - actStart) <= MAX_SESSION_SECONDS * 1000;
+      // Only treat fresh active_sessions as an overlapping remote session if it clearly has a different session_id
+      if (isFreshActiveSession && !isSameSession && activeSessId && clientSessionId && activeSessId !== clientSessionId) {
         if (actStart < endTime.getTime() && actEnd > startTime.getTime()) {
           activeIntervals.push({
             start: Math.max(startTime.getTime(), actStart),

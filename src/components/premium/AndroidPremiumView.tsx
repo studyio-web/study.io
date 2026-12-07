@@ -303,7 +303,7 @@ export function AndroidPremiumView({
       <header
         className={`fixed top-0 left-0 right-0 z-50 h-12 transition-all duration-200 flex items-center px-2 pt-[env(safe-area-inset-top,0px)] ${
           isScrolled
-            ? 'bg-[#0A0A0B]/90 backdrop-blur-md border-b border-white/[0.06]'
+            ? 'bg-[#0A0A0B]/90 backdrop-blur-md'
             : 'bg-transparent'
         }`}
       >

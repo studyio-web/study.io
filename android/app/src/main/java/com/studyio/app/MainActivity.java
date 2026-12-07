@@ -26,11 +26,13 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -422,7 +424,7 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     if (request != null && request.getUrl() != null) {
-                        if (handleUpiScheme(request.getUrl())) {
+                        if (handleUpiOrExternalScheme(request.getUrl())) {
                             return true;
                         }
                     }
@@ -432,31 +434,53 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
                     if (url != null) {
-                        if (handleUpiScheme(Uri.parse(url))) {
+                        if (handleUpiOrExternalScheme(Uri.parse(url))) {
                             return true;
                         }
                     }
                     return super.shouldOverrideUrlLoading(view, url);
                 }
+            });
 
-                private boolean handleUpiScheme(Uri uri) {
-                    String url = uri.toString();
-                    if (url.startsWith("upi://") || url.startsWith("tez://") || url.startsWith("phonepe://") || url.startsWith("paytmmp://") || url.startsWith("intent://")) {
-                        try {
-                            Intent intent;
-                            if (url.startsWith("intent://")) {
-                                intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
-                            } else {
-                                intent = new Intent(Intent.ACTION_VIEW, uri);
-                            }
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(intent);
-                            return true;
-                        } catch (Exception e) {
-                            Log.e(TAG, "Failed to launch UPI intent: " + url, e);
+            // Intercept window.open / target="_blank" popups (used by Razorpay UPI intent flows)
+            getBridge().getWebView().setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                @Override
+                public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                    try {
+                        WebView.HitTestResult hit = view != null ? view.getHitTestResult() : null;
+                        String hitExtra = hit != null ? hit.getExtra() : null;
+                        if (hitExtra != null && handleUpiOrExternalScheme(Uri.parse(hitExtra))) {
+                            return false;
                         }
+                    } catch (Exception ignored) { }
+
+                    if (resultMsg != null && resultMsg.obj instanceof WebView.WebViewTransport) {
+                        WebView tempWebView = new WebView(MainActivity.this);
+                        tempWebView.setWebViewClient(new WebViewClient() {
+                            @Override
+                            public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest req) {
+                                if (req != null && req.getUrl() != null) {
+                                    launchUriExternally(req.getUrl());
+                                }
+                                popupView.destroy();
+                                return true;
+                            }
+
+                            @Override
+                            public boolean shouldOverrideUrlLoading(WebView popupView, String url) {
+                                if (url != null) {
+                                    launchUriExternally(Uri.parse(url));
+                                }
+                                popupView.destroy();
+                                return true;
+                            }
+                        });
+                        WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                        transport.setWebView(tempWebView);
+                        resultMsg.sendToTarget();
+                        return true;
                     }
-                    return false;
+                    return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg);
                 }
             });
 
@@ -778,6 +802,83 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && isImmersiveFullscreen) {
             applyImmersiveMode(true);
+        }
+    }
+
+    private boolean isUpiOrPaymentScheme(String scheme) {
+        if (scheme == null) return false;
+        String s = scheme.toLowerCase(java.util.Locale.ROOT);
+        return "upi".equals(s)
+            || "tez".equals(s)
+            || "gpay".equals(s)
+            || "phonepe".equals(s)
+            || "paytmmp".equals(s)
+            || "paytm".equals(s)
+            || "bhim".equals(s)
+            || "credpay".equals(s)
+            || "amazonpay".equals(s)
+            || "amzn".equals(s)
+            || "mobikwik".equals(s)
+            || "freecharge".equals(s)
+            || "supermoney".equals(s)
+            || "slice".equals(s)
+            || "jupiter".equals(s)
+            || "whatsapp".equals(s)
+            || "intent".equals(s);
+    }
+
+    private boolean handleUpiOrExternalScheme(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if (!isUpiOrPaymentScheme(scheme)) return false;
+
+        String url = uri.toString();
+        try {
+            Intent intent;
+            if ("intent".equalsIgnoreCase(scheme)) {
+                intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+            } else {
+                intent = new Intent(Intent.ACTION_VIEW, uri);
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return true;
+        } catch (Exception primaryErr) {
+            Log.w(TAG, "Primary UPI intent failed for " + url + ": " + primaryErr.getMessage());
+            try {
+                if ("intent".equalsIgnoreCase(scheme)) {
+                    Intent parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                    String fallbackUrl = parsed.getStringExtra("browser_fallback_url");
+                    if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                        Intent fbIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl));
+                        fbIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(fbIntent);
+                        return true;
+                    }
+                }
+                String query = uri.getEncodedQuery();
+                if (query != null && !query.isEmpty() && !"upi".equalsIgnoreCase(scheme)) {
+                    Intent genericUpi = new Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay?" + query));
+                    genericUpi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(genericUpi);
+                    return true;
+                }
+            } catch (Exception fallbackErr) {
+                Log.e(TAG, "Fallback UPI intent failed for " + url, fallbackErr);
+            }
+            return true;
+        }
+    }
+
+    private void launchUriExternally(Uri uri) {
+        if (uri == null) return;
+        if (handleUpiOrExternalScheme(uri)) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to launch external URI: " + uri, e);
         }
     }
 }

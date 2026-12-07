@@ -151,65 +151,8 @@ export async function initPushNotifications(userId?: string): Promise<void> {
       async (notification: PushNotificationSchema) => {
         console.log('[Push] pushNotificationReceived:', notification);
 
-        // Intercept and handle cross-device timer state changes immediately
+        // Cross-device live timer sync removed: ignore timer_sync push notifications
         if (notification.data?.type === 'timer_sync') {
-          const pushDeviceId = cleanDeviceId(notification.data?.device_id);
-          const localDeviceId = cleanDeviceId(getDeviceId());
-          const pushSessionId = extractSessionIdFromSyncPayload(notification.data);
-          let activeSessionId: string | null = null;
-          let isLocalSession = false;
-          try {
-            activeSessionId = typeof window !== 'undefined' ? localStorage.getItem('studyio_timer_session_id') : null;
-            const isRemote = typeof window !== 'undefined' ? localStorage.getItem('studyio_timer_is_remote') === 'true' : false;
-            isLocalSession = Boolean(!isRemote && activeSessionId);
-          } catch {}
-
-          console.log('[TimerNotif] FCM timer_sync push handled:', {
-            status: notification.data?.status,
-            pushDeviceId,
-            localDeviceId,
-            pushSessionId,
-            activeSessionId,
-            isLocalSession,
-          });
-
-          // Ignore pushes originating from this device's own writes
-          if (pushDeviceId && localDeviceId && pushDeviceId === localDeviceId) {
-            console.log('[TimerNotif] Ignoring timer_sync push from this same device:', pushDeviceId);
-            return;
-          }
-
-          const status = notification.data?.status;
-          if (status === 'stopped' || status === 'idle') {
-            const decision = evaluateRemoteStopForSession({
-              status,
-              remoteDeviceId: pushDeviceId,
-              localDeviceId,
-              remoteSessionId: pushSessionId,
-              activeSessionId,
-              isLocalSession,
-            });
-            console.log('[TimerNotif] FCM stop decision:', decision);
-            if (!decision.shouldStop) {
-              return;
-            }
-            TimerNotification.stop({
-              sessionId: pushSessionId || undefined,
-              caller: `fcm_timer_sync:${decision.reason}`,
-            }).catch(() => {});
-            TimerNotification.stopAlarm().catch(() => {});
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('studyio_remote_timer_stopped', { detail: notification.data })
-              );
-            }
-          } else {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('studyio_remote_timer_sync', { detail: notification.data })
-              );
-            }
-          }
           return;
         }
 
