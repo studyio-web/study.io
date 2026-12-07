@@ -1,4 +1,3 @@
-import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getMobileOAuthBounceHtml } from './lib/mobileOAuthBounce';
 
@@ -73,81 +72,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/mobile-restricted', request.url));
   }
 
-  // 4. Protected route SSR gate (skip blocking remote auth lookup on /login)
-  const hasSupabaseCookie = request.cookies
-    .getAll()
-    .some((c) => c.name.startsWith('sb-') || c.name.includes('auth-token'));
-
-  const isRootWithCookie = pathname === '/' && !hasAuthTokens && hasSupabaseCookie;
-  const needsServerAuthCheck =
-    isRootWithCookie ||
-    pathname.startsWith('/dashboard') ||
-    pathname.startsWith('/premium') ||
-    pathname.startsWith('/recap');
-
-  if (!needsServerAuthCheck) {
-    return NextResponse.next();
-  }
-
-  if (!hasSupabaseCookie) {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  });
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    return response;
-  }
-
-  const supabase = createServerClient(supabaseUrl, supabaseKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
-        });
-        response = NextResponse.next({
-          request,
-        });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
-        });
-      },
-    },
-  });
-
-  // Refresh auth token for protected SSR/client routes
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (isRootWithCookie) {
-    if (user) {
-      const redirectResp = NextResponse.redirect(new URL('/dashboard', request.url));
-      response.cookies.getAll().forEach((c) => {
-        redirectResp.cookies.set(c);
-      });
-      return redirectResp;
-    }
-    return response;
-  }
-
-  if (!user) {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  return response;
+  // 4. Allow client-side auth hydration on /dashboard, /premium, /recap, and /
+  // without blocking SSR on remote supabase.auth.getUser() or looping between /login and /dashboard.
+  return NextResponse.next();
 }
 
 export default proxy;

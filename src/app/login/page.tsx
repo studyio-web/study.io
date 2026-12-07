@@ -17,18 +17,19 @@ export default function LoginPage() {
   }, []);
 
   const hasCachedUser = hasValidCachedSession();
+  const shouldRedirectToDashboard = isAuthenticated || (isLoading && hasCachedUser);
 
   useEffect(() => {
     router.prefetch('/dashboard');
   }, [router]);
 
   useEffect(() => {
-    if (isAuthenticated || hasCachedUser) {
+    if (shouldRedirectToDashboard) {
       router.replace('/dashboard');
     }
-  }, [isAuthenticated, hasCachedUser, router]);
+  }, [shouldRedirectToDashboard, router]);
 
-  if (!isMounted || hasCachedUser || isAuthenticated || (isLoading && hasCachedUser)) {
+  if (!isMounted || shouldRedirectToDashboard) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
         <div className="flex flex-col items-center justify-center animate-pulse">
