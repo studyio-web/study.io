@@ -18,7 +18,7 @@ export interface SyncOutboxEvent {
 
 const SYNC_OUTBOX_STORAGE_KEY = 'studyio_sync_outbox';
 const LISTENERS: Set<(hasPending: boolean) => void> = new Set();
-let isFlushing = false;
+let activeFlushPromise: Promise<void> | null = null;
 let autoFlushRegistered = false;
 
 function generateUUID(): string {
@@ -166,61 +166,63 @@ export async function dequeueSyncEvent(eventId: string): Promise<void> {
  * Flush all pending events in chronological order with exponential backoff
  */
 export async function flushSyncOutbox(): Promise<void> {
-  if (isFlushing || typeof window === 'undefined' || !navigator.onLine) return;
-  isFlushing = true;
+  if (typeof window === 'undefined' || !navigator.onLine) return;
+  if (activeFlushPromise) return activeFlushPromise;
 
-  try {
-    const queue = await getSyncOutboxQueue();
-    if (queue.length === 0) return;
+  activeFlushPromise = (async () => {
+    try {
+      const queue = await getSyncOutboxQueue();
+      if (queue.length === 0) return;
 
-    const remaining: SyncOutboxEvent[] = [];
+      const remaining: SyncOutboxEvent[] = [];
 
-    for (let i = 0; i < queue.length; i++) {
-      const event = queue[i];
-      const now = Date.now();
-      const attempts = event.attempts || 0;
-      const backoffDelay = Math.min(30000, 1000 * Math.pow(2, attempts));
-      if (now - (event.last_attempt || 0) < backoffDelay) {
-        remaining.push(event);
-        continue;
-      }
-
-      event.attempts = attempts + 1;
-      event.last_attempt = now;
-
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        let supabaseClient: ReturnType<typeof getSupabase> | null = null;
-        let currentSessionUserId: string | null = null;
-        try {
-          supabaseClient = getSupabase();
-          if (supabaseClient) {
-            const { data } = await supabaseClient.auth.getSession();
-            if (data?.session?.access_token) {
-              headers['Authorization'] = `Bearer ${data.session.access_token}`;
-            }
-            currentSessionUserId = data?.session?.user?.id || null;
-          }
-        } catch {}
-
-        // Never replay an offline event queued under a different user account
-        const eventUserId = typeof event.payload?.user_id === 'string' ? event.payload.user_id : undefined;
-        if (
-          eventUserId &&
-          eventUserId !== 'guest' &&
-          !eventUserId.startsWith('user-scholar') &&
-          currentSessionUserId &&
-          eventUserId !== currentSessionUserId
-        ) {
-          console.warn(`[SyncOutbox] Dropping cross-account event ${event.event_id} (${event.entity_type}:${event.action}) belonging to another user.`);
-          continue;
-        }
-        if (event.entity_type === 'task' && !currentSessionUserId) {
+      for (let i = 0; i < queue.length; i++) {
+        const event = queue[i];
+        const now = Date.now();
+        const attempts = event.attempts || 0;
+        const backoffDelay = Math.min(30000, 1000 * Math.pow(2, attempts));
+        if (now - (event.last_attempt || 0) < backoffDelay) {
           remaining.push(event);
           continue;
         }
 
-        let res = await fetch('/api/sync', {
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          let supabaseClient: ReturnType<typeof getSupabase> | null = null;
+          let currentSessionUserId: string | null = null;
+          try {
+            supabaseClient = getSupabase();
+            if (supabaseClient) {
+              const { data } = await supabaseClient.auth.getSession();
+              if (data?.session?.access_token) {
+                headers['Authorization'] = `Bearer ${data.session.access_token}`;
+              }
+              currentSessionUserId = data?.session?.user?.id || null;
+            }
+          } catch {}
+
+          // Never replay an offline event queued under a different user account
+          const eventUserId = typeof event.payload?.user_id === 'string' ? event.payload.user_id : undefined;
+          if (
+            eventUserId &&
+            eventUserId !== 'guest' &&
+            !eventUserId.startsWith('user-scholar') &&
+            currentSessionUserId &&
+            eventUserId !== currentSessionUserId
+          ) {
+            console.warn(`[SyncOutbox] Dropping cross-account event ${event.event_id} (${event.entity_type}:${event.action}) belonging to another user.`);
+            continue;
+          }
+          if (event.entity_type === 'task' && !currentSessionUserId) {
+            // Auth session not ready yet; defer without penalizing backoff attempts
+            remaining.push(event);
+            continue;
+          }
+
+          event.attempts = attempts + 1;
+          event.last_attempt = now;
+
+          let res = await fetch('/api/sync', {
           method: 'POST',
           headers,
           body: JSON.stringify(event),
@@ -296,10 +298,13 @@ export async function flushSyncOutbox(): Promise<void> {
       }
     }
 
-    await saveSyncOutboxQueue(remaining);
-  } finally {
-    isFlushing = false;
-  }
+      await saveSyncOutboxQueue(remaining);
+    } finally {
+      activeFlushPromise = null;
+    }
+  })();
+
+  return activeFlushPromise;
 }
 
 /**

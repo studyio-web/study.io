@@ -34,7 +34,7 @@ export function ReconnectSyncModal() {
   const isSyncingRef = useRef<boolean>(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const runPushThenPull = useCallback(async (showModal: boolean) => {
+  const runPushThenPull = useCallback(async (showUpdatingSpinner: boolean) => {
     if (isSyncingRef.current || typeof window === 'undefined') return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
@@ -47,13 +47,15 @@ export function ReconnectSyncModal() {
     try {
       const initialQueue = await getSyncOutboxQueue().catch(() => []);
       const pendingCount = initialQueue.length;
-      const shouldShow = showModal || pendingCount > 0 || hasAnyDirtyLocalStore();
+      const dirtyBefore = hasAnyDirtyLocalStore();
+      const hasPendingWork = pendingCount > 0 || dirtyBefore;
 
-      if (shouldShow) {
+      // Only show the updating spinner when returning from offline with actual offline data to save
+      if (showUpdatingSpinner && hasPendingWork) {
         setStatusNote(
           pendingCount > 0
             ? `Saving ${pendingCount} offline record${pendingCount === 1 ? '' : 's'}...`
-            : 'Saving offline progress & updating app...'
+            : 'Saving offline progress & updating cache...'
         );
         setPhase('updating');
       }
@@ -89,17 +91,33 @@ export function ReconnectSyncModal() {
       // 4. Only AFTER push finishes cleanly, pull latest server snapshots (contexts merge remaining items cleanly)
       window.dispatchEvent(new CustomEvent('studyio:sync-pull-after-push'));
 
-      if (shouldShow) {
+      // Only show the "App updated" notification when offline data actually got saved
+      if (hasPendingWork) {
         const remainingQueue = await getSyncOutboxQueue().catch(() => []);
-        if (remainingQueue.length === 0) {
-          setStatusNote('All offline data saved successfully');
+        const dirtyAfter = hasAnyDirtyLocalStore();
+        const savedOutboxCount = Math.max(0, pendingCount - remainingQueue.length);
+        const clearedDirtyStore = dirtyBefore && !dirtyAfter;
+        const didActuallySave = savedOutboxCount > 0 || clearedDirtyStore;
+
+        if (didActuallySave) {
+          if (remainingQueue.length === 0 && !dirtyAfter) {
+            setStatusNote('All offline data saved successfully');
+          } else {
+            setStatusNote(
+              savedOutboxCount > 0
+                ? `Saved ${savedOutboxCount} offline record${savedOutboxCount === 1 ? '' : 's'} (${remainingQueue.length} queued for retry)`
+                : 'Offline data saved & synced'
+            );
+          }
+          setPhase('done');
+          hideTimerRef.current = setTimeout(() => {
+            setPhase('hidden');
+          }, 1800);
         } else {
-          setStatusNote('Saved & synced (some items queued for retry)');
-        }
-        setPhase('done');
-        hideTimerRef.current = setTimeout(() => {
           setPhase('hidden');
-        }, 1800);
+        }
+      } else {
+        setPhase('hidden');
       }
     } finally {
       isSyncingRef.current = false;
@@ -148,12 +166,12 @@ export function ReconnectSyncModal() {
       })
       .catch(() => {});
 
-    // Check on initial online boot whether offline recordings exist waiting to sync
+    // Check on initial online boot whether offline recordings exist waiting to sync (silently unless something actually saves)
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       void (async () => {
         const q = await getSyncOutboxQueue().catch(() => []);
         if (q.length > 0 || hasAnyDirtyLocalStore()) {
-          void runPushThenPull(true);
+          void runPushThenPull(false);
         }
       })();
     }
