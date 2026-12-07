@@ -207,3 +207,158 @@ export async function syncSubscriptionRecord({
     isPremium: premiumUntil.getTime() > Date.now(),
   };
 }
+
+/**
+ * Persists an active subscription row for a one-time Razorpay Order/Payment checkout,
+ * with fallback from upsert(onConflict: 'user_id') to explicit select/update/insert.
+ */
+export async function upsertOrderPaymentSubscription({
+  userId,
+  paymentId,
+  plan,
+  paidAtSeconds,
+}: {
+  userId: string;
+  paymentId: string;
+  plan: 'monthly' | 'yearly';
+  paidAtSeconds?: number | null;
+}) {
+  const supabaseAdmin = getSupabaseAdmin();
+  const baseMs =
+    paidAtSeconds && paidAtSeconds > 0 ? paidAtSeconds * 1000 : Date.now();
+  const days = plan === 'yearly' ? 365 : 30;
+  const premiumUntil = new Date(baseMs + days * ONE_DAY_MS);
+
+  const payload = {
+    user_id: userId,
+    provider: 'razorpay',
+    provider_subscription_id: paymentId,
+    plan,
+    status: 'active',
+    premium_until: premiumUntil.toISOString(),
+    cancel_at_cycle_end: false,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error: upsertError } = await supabaseAdmin
+    .from('subscriptions')
+    .upsert(payload, { onConflict: 'user_id' });
+
+  if (upsertError) {
+    console.warn('[billing] subscriptions upsert failed, trying select+update/insert:', upsertError.message);
+    const { data: existing } = await supabaseAdmin
+      .from('subscriptions')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (existing) {
+      const { error: updateError } = await supabaseAdmin
+        .from('subscriptions')
+        .update(payload)
+        .eq('user_id', userId);
+      if (updateError) {
+        throw new Error(`Failed to update subscription: ${updateError.message}`);
+      }
+    } else {
+      const { error: insertError } = await supabaseAdmin
+        .from('subscriptions')
+        .insert(payload);
+      if (insertError) {
+        throw new Error(`Failed to insert subscription: ${insertError.message}`);
+      }
+    }
+  }
+
+  return {
+    userId,
+    subscriptionId: paymentId,
+    plan,
+    status: 'active',
+    premiumUntil: premiumUntil.toISOString(),
+    cancelAtCycleEnd: false,
+    isPremium: premiumUntil.getTime() > Date.now(),
+  };
+}
+
+/**
+ * Recovers a captured Razorpay order/payment for a user if client-side verification
+ * failed or was interrupted after real-money checkout.
+ */
+export async function recoverPaidOrderForUser({
+  userId,
+  userEmail,
+}: {
+  userId: string;
+  userEmail?: string | null;
+}) {
+  const razorpay = getRazorpayClient();
+  const normalizedEmail = (userEmail || '').trim().toLowerCase();
+
+  try {
+    const paymentsRes = (await razorpay.payments.all({ count: 30 })) as {
+      items?: Array<{
+        id: string;
+        order_id?: string;
+        amount?: number;
+        status?: string;
+        captured?: boolean;
+        email?: string;
+        notes?: Record<string, any>;
+        created_at?: number;
+      }>;
+    };
+
+    const items = paymentsRes?.items || [];
+    for (const p of items) {
+      const isCaptured = p.status === 'captured' || Boolean(p.captured);
+      if (!isCaptured) continue;
+
+      let notes: Record<string, any> = (p.notes && typeof p.notes === 'object' ? p.notes : {}) as Record<string, any>;
+      // Payment notes may be empty if notes were attached to the order; fetch order if needed
+      if (!notes.userId && !notes.user_id && p.order_id) {
+        try {
+          const order = (await razorpay.orders.fetch(p.order_id)) as {
+            notes?: Record<string, any>;
+            amount?: number;
+          };
+          if (order?.notes && typeof order.notes === 'object') {
+            notes = { ...order.notes, ...notes };
+          }
+        } catch {}
+      }
+
+      const noteUid = String(notes.userId || notes.user_id || '').trim();
+      const paymentEmail = String(p.email || '').trim().toLowerCase();
+      const matchesUser =
+        (noteUid && noteUid === userId) ||
+        (normalizedEmail &&
+          paymentEmail === normalizedEmail &&
+          (notes.app === 'study.io' || p.amount === 9900 || p.amount === 99900));
+
+      if (!matchesUser) continue;
+
+      const plan: 'monthly' | 'yearly' =
+        notes.plan === 'yearly' || (typeof p.amount === 'number' && p.amount >= 90000)
+          ? 'yearly'
+          : 'monthly';
+      const days = plan === 'yearly' ? 365 : 30;
+      const createdMs = (p.created_at || 0) * 1000;
+      if (createdMs > 0 && createdMs + days * ONE_DAY_MS <= Date.now()) {
+        // Older already-expired payment
+        continue;
+      }
+
+      return await upsertOrderPaymentSubscription({
+        userId,
+        paymentId: p.id,
+        plan,
+        paidAtSeconds: p.created_at,
+      });
+    }
+  } catch (err: any) {
+    console.warn('[billing] recoverPaidOrderForUser error:', err?.message || err);
+  }
+
+  return null;
+}

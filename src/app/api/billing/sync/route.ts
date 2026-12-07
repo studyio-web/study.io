@@ -2,7 +2,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabaseServer';
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
-import { syncSubscriptionRecord } from '@/lib/server/billing';
+import { syncSubscriptionRecord, recoverPaidOrderForUser } from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,29 +36,65 @@ export async function POST() {
       );
     }
 
-    if (!subRecord || !subRecord.provider_subscription_id) {
+    const subId = subRecord?.provider_subscription_id || '';
+
+    // 3a. Real Razorpay subscription ID (sub_...)
+    if (subId.startsWith('sub_')) {
+      const syncResult = await syncSubscriptionRecord({
+        userId: user.id,
+        subscriptionId: subId,
+      });
+
       return NextResponse.json({
-        isPremium: false,
-        status: 'none',
-        plan: null,
-        premiumUntil: null,
-        cancelAtCycleEnd: false,
+        success: true,
+        isPremium: syncResult.isPremium,
+        status: syncResult.status,
+        plan: syncResult.plan,
+        premiumUntil: syncResult.premiumUntil,
+        cancelAtCycleEnd: syncResult.cancelAtCycleEnd,
       });
     }
 
-    // 3. Fetch latest details from Razorpay and update local database
-    const syncResult = await syncSubscriptionRecord({
+    // 3b. Existing active one-time order/payment record (pay_... or non-sub_ row)
+    if (subRecord && subRecord.premium_until) {
+      const untilMs = new Date(subRecord.premium_until).getTime();
+      const subStatus = String(subRecord.status || '').toLowerCase();
+      if (!isNaN(untilMs) && untilMs > Date.now() && (subStatus === 'active' || subStatus === 'authenticated')) {
+        return NextResponse.json({
+          success: true,
+          isPremium: true,
+          status: subRecord.status,
+          plan: subRecord.plan,
+          premiumUntil: subRecord.premium_until,
+          cancelAtCycleEnd: Boolean(subRecord.cancel_at_cycle_end),
+        });
+      }
+    }
+
+    // 3c. No active subscription row yet: check Razorpay for any captured order/payment for this user
+    const recovered = await recoverPaidOrderForUser({
       userId: user.id,
-      subscriptionId: subRecord.provider_subscription_id,
+      userEmail: user.email,
     });
 
+    if (recovered) {
+      return NextResponse.json({
+        success: true,
+        recovered: true,
+        isPremium: recovered.isPremium,
+        status: recovered.status,
+        plan: recovered.plan,
+        premiumUntil: recovered.premiumUntil,
+        cancelAtCycleEnd: recovered.cancelAtCycleEnd,
+      });
+    }
+
     return NextResponse.json({
-      success: true,
-      isPremium: syncResult.isPremium,
-      status: syncResult.status,
-      plan: syncResult.plan,
-      premiumUntil: syncResult.premiumUntil,
-      cancelAtCycleEnd: syncResult.cancelAtCycleEnd,
+      isPremium: false,
+      status: subRecord?.status || 'none',
+      plan: subRecord?.plan || null,
+      premiumUntil: subRecord?.premium_until || null,
+      cancelAtCycleEnd: Boolean(subRecord?.cancel_at_cycle_end),
     });
   } catch (error: any) {
     console.error('Error in subscription sync:', error?.message || error);

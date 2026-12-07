@@ -278,31 +278,47 @@ export function useRazorpayCheckout() {
           handler: async function (response: RazorpayResponse) {
             toast.loading('Verifying payment...', { id: 'billing-verify' });
 
+            const verifyPayload = {
+              razorpay_order_id: response.razorpay_order_id || resolvedOrderId,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              plan,
+              userId: user.id,
+            };
+
+            try {
+              localStorage.setItem(
+                'studyio_pending_payment_verify',
+                JSON.stringify({ ...verifyPayload, savedAt: Date.now() })
+              );
+            } catch {}
+
             try {
               // 4. Verify HMAC SHA256 signature on server
               const verifyRes = await fetch('/api/verify-payment', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  razorpay_order_id: response.razorpay_order_id || resolvedOrderId,
-                  razorpay_payment_id: response.razorpay_payment_id,
-                  razorpay_signature: response.razorpay_signature,
-                  plan,
-                  userId: user.id,
-                }),
+                body: JSON.stringify(verifyPayload),
               });
 
               const verifyData = (await verifyRes.json()) as {
                 success?: boolean;
                 isPremium?: boolean;
+                databaseSynced?: boolean;
                 plan?: string;
                 premiumUntil?: string;
                 error?: string;
               };
 
-              if (!verifyRes.ok || !verifyData.success) {
-                throw new Error(verifyData.error || 'Payment signature verification failed');
+              if (!verifyRes.ok || !verifyData.success || verifyData.databaseSynced === false) {
+                throw new Error(
+                  verifyData.error || 'Payment signature verification failed'
+                );
               }
+
+              try {
+                localStorage.removeItem('studyio_pending_payment_verify');
+              } catch {}
 
               // 5. Instantly unlock Premium in UI without hard refresh
               if (verifyData.premiumUntil) {

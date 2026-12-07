@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
 import {
   verifyWebhookSignature,
   syncSubscriptionRecord,
+  upsertOrderPaymentSubscription,
   resolvePlan,
   calculatePremiumUntil,
 } from '@/lib/server/billing';
@@ -160,6 +161,32 @@ export async function POST(req: NextRequest) {
           }
         } catch (syncErr: any) {
           console.error(`Error processing webhook event ${eventType} for ${subId}:`, syncErr?.message);
+        }
+      }
+    } else if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      // Handle one-time Razorpay Order / Payment checkouts
+      const paymentEntity = event.payload?.payment?.entity;
+      const orderEntity = event.payload?.order?.entity;
+      const notes =
+        (paymentEntity?.notes && Object.keys(paymentEntity.notes).length > 0
+          ? paymentEntity.notes
+          : orderEntity?.notes) || {};
+      const userId = String(notes.userId || notes.user_id || '').trim();
+      const paymentId = paymentEntity?.id || orderEntity?.id || '';
+      const amount = Number(paymentEntity?.amount || orderEntity?.amount || 0);
+      const plan: 'monthly' | 'yearly' =
+        notes.plan === 'yearly' || amount >= 90000 ? 'yearly' : 'monthly';
+
+      if (userId && userId !== 'anonymous' && paymentId) {
+        try {
+          await upsertOrderPaymentSubscription({
+            userId,
+            paymentId,
+            plan,
+            paidAtSeconds: paymentEntity?.created_at || orderEntity?.created_at,
+          });
+        } catch (orderErr: any) {
+          console.error(`Error processing ${eventType} webhook for ${userId}:`, orderErr?.message);
         }
       }
     }

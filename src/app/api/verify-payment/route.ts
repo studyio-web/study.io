@@ -2,7 +2,7 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createClient } from '@/lib/supabaseServer';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { upsertOrderPaymentSubscription } from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -119,42 +119,66 @@ export async function POST(req: NextRequest) {
 
     // Update database if user is identified
     let databaseSynced = false;
-    if (targetUserId) {
-      const payload = {
-        user_id: targetUserId,
-        provider: 'razorpay',
-        provider_subscription_id: paymentId,
-        plan,
-        status: 'active',
-        premium_until: expiration.toISOString(),
-        cancel_at_cycle_end: false,
-        updated_at: new Date().toISOString(),
-      };
+    let syncErrorMessage: string | null = null;
+    let savedUntilIso = expiration.toISOString();
 
+    if (targetUserId) {
       const serviceKey =
         process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
       if (serviceKey) {
         try {
-          const supabaseAdmin = getSupabaseAdmin();
-          const { error } = await supabaseAdmin
-            .from('subscriptions')
-            .upsert(payload, { onConflict: 'user_id' });
-          if (!error) databaseSynced = true;
-        } catch (adminErr) {
-          console.warn('[verify-payment] Admin subscription upsert failed:', adminErr);
+          const synced = await upsertOrderPaymentSubscription({
+            userId: targetUserId,
+            paymentId,
+            plan,
+          });
+          databaseSynced = true;
+          savedUntilIso = synced.premiumUntil;
+        } catch (adminErr: any) {
+          syncErrorMessage = adminErr?.message || String(adminErr);
+          console.error('[verify-payment] Admin subscription sync failed:', syncErrorMessage);
         }
       }
 
       if (!databaseSynced) {
         try {
           const supabase = await createClient();
-          const { error } = await supabase
-            .from('subscriptions')
-            .upsert(payload, { onConflict: 'user_id' });
-          if (!error) databaseSynced = true;
-        } catch (userErr) {
-          console.warn('[verify-payment] User subscription upsert failed:', userErr);
+          const { error } = await supabase.from('subscriptions').upsert(
+            {
+              user_id: targetUserId,
+              provider: 'razorpay',
+              provider_subscription_id: paymentId,
+              plan,
+              status: 'active',
+              premium_until: expiration.toISOString(),
+              cancel_at_cycle_end: false,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'user_id' }
+          );
+          if (!error) {
+            databaseSynced = true;
+          } else {
+            syncErrorMessage = syncErrorMessage || error.message;
+            console.error('[verify-payment] User subscription upsert error:', error.message);
+          }
+        } catch (userErr: any) {
+          syncErrorMessage = syncErrorMessage || userErr?.message || String(userErr);
+          console.error('[verify-payment] User subscription upsert failed:', syncErrorMessage);
         }
+      }
+
+      if (!databaseSynced) {
+        return NextResponse.json(
+          {
+            error:
+              syncErrorMessage ||
+              'Payment verified, but failed to activate subscription in database. Please tap Refresh.',
+            success: false,
+            databaseSynced: false,
+          },
+          { status: 500 }
+        );
       }
     }
 
@@ -168,8 +192,8 @@ export async function POST(req: NextRequest) {
       isPremium: true,
       status: 'active',
       plan,
-      premiumUntil: expiration.toISOString(),
-      expires_at: expiration.toISOString(),
+      premiumUntil: savedUntilIso,
+      expires_at: savedUntilIso,
       databaseSynced,
     });
   } catch (error: any) {

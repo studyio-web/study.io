@@ -160,7 +160,20 @@ export function useProWelcomeFlow({
 
   const runServerPollOnce = useCallback(async () => {
     if (!supabase || !userId || !isRealUser) return;
-    const snap = await fetchServerProConfirmationSnapshot(supabase, userId);
+    let snap = await fetchServerProConfirmationSnapshot(supabase, userId);
+
+    if (!snap.isConfirmedPro) {
+      // Fallback: ask server to sync/recover any captured Razorpay order for this user
+      try {
+        const syncRes = await fetch('/api/billing/sync', { method: 'POST' });
+        if (syncRes.ok) {
+          const syncJson = await syncRes.json().catch(() => null);
+          if (syncJson?.isPremium) {
+            snap = await fetchServerProConfirmationSnapshot(supabase, userId);
+          }
+        }
+      } catch {}
+    }
 
     if (snap.isConfirmedPro) {
       const outcome = await tryClaimAndPresent(snap, initiatedCheckoutRef.current);
@@ -259,6 +272,7 @@ export function useProWelcomeFlow({
     if (!supabase || !userId || !isRealUser || isManualRefreshing) return;
     setIsManualRefreshing(true);
     try {
+      await fetch('/api/billing/sync', { method: 'POST' }).catch(() => {});
       const snap = await fetchServerProConfirmationSnapshot(supabase, userId);
       if (snap.isConfirmedPro) {
         const outcome = await tryClaimAndPresent(snap, true);
