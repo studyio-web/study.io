@@ -168,7 +168,6 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
             setLoading(false);
             hasLoadedEntitlementsRef.current = false;
             prevEntitlementRef.current = false;
-            lastEntitlementFetchRef.current = Date.now();
             return;
           }
           resolvedUid = sessData.session.user.id;
@@ -187,9 +186,54 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.rpc('get_my_entitlements');
       console.log('[usePremium] Raw RPC response:', { data, error });
 
-      if (error) {
+      let row = Array.isArray(data) ? data[0] : data;
+      let resolvedError = error;
+
+      // Fallback to direct subscriptions table read if RPC failed or returned non-premium
+      if ((resolvedError || !row?.is_premium) && resolvedUid) {
+        try {
+          const { data: subRow, error: subErr } = await supabase
+            .from('subscriptions')
+            .select('plan, status, premium_until, cancel_at_cycle_end')
+            .eq('user_id', resolvedUid)
+            .maybeSingle();
+
+          if (!subErr && subRow) {
+            const subStatus = String(subRow.status || '').trim().toLowerCase();
+            const subUntil = subRow.premium_until ? new Date(subRow.premium_until) : null;
+            const subUntilValid = subUntil instanceof Date && !isNaN(subUntil.getTime());
+            const subUnexpired = subUntilValid ? subUntil.getTime() > Date.now() : false;
+            const activeStatuses = new Set(['active', 'authenticated', 'trialing', 'cancelled', 'canceled']);
+            const subIsPremium =
+              activeStatuses.has(subStatus) &&
+              (subUntilValid ? subUnexpired : subStatus === 'active' || subStatus === 'authenticated');
+
+            if (subIsPremium) {
+              row = {
+                is_premium: true,
+                plan: subRow.plan ?? row?.plan ?? null,
+                status: subRow.status ?? row?.status ?? 'active',
+                premium_until: subRow.premium_until ?? row?.premium_until ?? null,
+                cancel_at_cycle_end: Boolean(subRow.cancel_at_cycle_end),
+              };
+              resolvedError = null;
+            } else if (resolvedError) {
+              row = {
+                is_premium: false,
+                plan: subRow.plan ?? null,
+                status: subRow.status ?? 'none',
+                premium_until: subRow.premium_until ?? null,
+                cancel_at_cycle_end: Boolean(subRow.cancel_at_cycle_end),
+              };
+              resolvedError = null;
+            }
+          }
+        } catch {}
+      }
+
+      if (resolvedError) {
         if (!hasLoggedErrorRef.current) {
-          console.warn('[usePremium] get_my_entitlements error:', error);
+          console.warn('[usePremium] get_my_entitlements error:', resolvedError);
           hasLoggedErrorRef.current = true;
         }
         // Preserve cached Pro entitlement on transient network/RPC errors instead of resetting to free
@@ -205,8 +249,6 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         }
       } else {
         hasLoggedErrorRef.current = false;
-        // Supabase returns table functions as an array of rows
-        const row = Array.isArray(data) ? data[0] : data;
         console.log('[usePremium] Parsed entitlement row:', row);
 
         // Map snake_case columns to app's names:
@@ -310,9 +352,9 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((event) => {
       console.log('[usePremium] onAuthStateChange event:', event);
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        fetchEntitlements(false);
+        fetchEntitlements(false, true);
       } else if (event === 'INITIAL_SESSION') {
-        fetchEntitlements(false);
+        fetchEntitlements(false, true);
       } else if (event === 'SIGNED_OUT') {
         setRawIsPremium(false);
         setPremiumUntilDate(null);
@@ -334,15 +376,15 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
 
   // Refresh on user ID changes if present
   useEffect(() => {
-    if (user?.id && !user.id.startsWith('guest')) {
-      fetchEntitlements(false);
+    if (user?.id && isRealUserAccount(user.id)) {
+      fetchEntitlements(false, true);
     }
   }, [user?.id, fetchEntitlements]);
 
   // Listen to custom auth events from AuthContext
   useEffect(() => {
     const handleAuthChanged = () => {
-      fetchEntitlements(false);
+      fetchEntitlements(false, true);
     };
     window.addEventListener('studypulse:auth-changed', handleAuthChanged);
     return () => {
