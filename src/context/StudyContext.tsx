@@ -1931,6 +1931,97 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [timerMode]);
 
+  // Global app-wide Realtime Presence so Study Rooms see when a member is Online
+  // or Focusing from anywhere in Study.io (even before they enter the room).
+  const globalPresenceChannelRef = useRef<any>(null);
+  const globalPresenceSubscribedRef = useRef(false);
+
+  const trackGlobalPresence = useCallback(() => {
+    const channel = globalPresenceChannelRef.current;
+    if (!channel || !globalPresenceSubscribedRef.current) return;
+    const uid = realtimeUserId || user?.id;
+    if (!uid || !isAuthenticated || uid.startsWith('user-scholar') || uid.startsWith('guest')) return;
+
+    const liveStudying =
+      isStudyingRef.current &&
+      !isPausedRef.current &&
+      !(timerMode === 'pomodoro' && pomodoroPhase === 'shortBreak');
+    const serverNow = getServerNow();
+    const currentElapsed =
+      liveStudying && startTimeRef.current !== null
+        ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
+        : accumulatedSecondsRef.current;
+    const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
+    const baseToday = Math.max(0, todayTotal - (liveStudying ? currentElapsed : 0));
+
+    channel
+      .track({
+        user_id: uid,
+        is_studying: liveStudying,
+        is_paused: isStudyingRef.current && isPausedRef.current,
+        session_start_time: liveStudying ? Date.now() - currentElapsed * 1000 : null,
+        elapsed_seconds: currentElapsed,
+        base_today_seconds: baseToday,
+        today_seconds: todayTotal,
+        updated_at: Date.now(),
+      })
+      .catch(() => {});
+  }, [realtimeUserId, user?.id, isAuthenticated, timerMode, pomodoroPhase, getTodayTotalSeconds]);
+
+  useEffect(() => {
+    const uid = realtimeUserId || user?.id;
+    if (typeof window === 'undefined' || !isAuthenticated || !uid || uid.startsWith('user-scholar') || uid.startsWith('guest')) {
+      return;
+    }
+    const supabase = getSupabase();
+    if (!supabase) return;
+
+    const presenceKey = `${uid}_${getDeviceId()}`;
+    const channel = supabase.channel('studyio_global_presence', {
+      config: { presence: { key: presenceKey } },
+    });
+    globalPresenceChannelRef.current = channel;
+    globalPresenceSubscribedRef.current = false;
+
+    const syncGlobalPresence = () => {
+      try {
+        const state = channel.presenceState();
+        const flat = Object.values(state).flat();
+        (window as any).__studyioGlobalPresence = flat;
+        window.dispatchEvent(new CustomEvent('studyio:global-presence-sync', { detail: flat }));
+      } catch {}
+    };
+
+    channel
+      .on('presence', { event: 'sync' }, syncGlobalPresence)
+      .on('presence', { event: 'join' }, syncGlobalPresence)
+      .on('presence', { event: 'leave' }, syncGlobalPresence)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          globalPresenceSubscribedRef.current = true;
+          trackGlobalPresence();
+          syncGlobalPresence();
+        }
+      });
+
+    const heartbeat = setInterval(() => {
+      trackGlobalPresence();
+    }, 25000);
+
+    return () => {
+      clearInterval(heartbeat);
+      globalPresenceSubscribedRef.current = false;
+      globalPresenceChannelRef.current = null;
+      channel.untrack().catch(() => {});
+      supabase.removeChannel(channel);
+    };
+  }, [realtimeUserId, user?.id, isAuthenticated, trackGlobalPresence]);
+
+  // Re-broadcast global presence immediately when timer starts, pauses, resumes, or stops
+  useEffect(() => {
+    trackGlobalPresence();
+  }, [isStudying, isPaused, timerMode, pomodoroPhase, trackGlobalPresence]);
+
   // Paused session auto-close: if paused longer than 24 hours, auto-close and save
   useEffect(() => {
     if (!isPaused || !isStudying) return;
@@ -2486,7 +2577,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid);
 
         if (typeof navigator !== 'undefined' && navigator.onLine) {
-          await flushSyncOutbox().catch(() => {});
+          await flushSyncOutbox().catch(() => { });
         }
         const pendingOutboxQueue = await getSyncOutboxQueue().catch(() => []);
 
@@ -2537,7 +2628,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           dbSubjects
             .filter(s => s && !s.is_archived && isPlaceholderSubjectName(s.name))
             .forEach(s => {
-              supabase.from('subjects').update({ is_archived: true }).eq('id', s.id).eq('user_id', uid).then(() => {}, () => {});
+              supabase.from('subjects').update({ is_archived: true }).eq('id', s.id).eq('user_id', uid).then(() => { }, () => { });
             });
 
           const mappedSubjects: Subject[] = dbSubjects.map(s => ({
@@ -2810,7 +2901,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   // Synchronize pending sessions from outbox queue to Supabase when online
   const syncPendingSessions = useCallback(async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      await flushSyncOutbox().catch(() => {});
+      await flushSyncOutbox().catch(() => { });
     }
   }, []);
 
@@ -2890,7 +2981,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               );
               setSubjectsState(subjectsToUse);
             }
-          } catch {}
+          } catch { }
         }
 
         const mappedSessions = normalizeStudySessions(dbSessions, subjectsToUse, currentUser);
@@ -3389,6 +3480,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const targetSub = selectedSubject;
       updateProfile({
         status: 'studying',
+        activeSessionStartTime: new Date(resumeAnchor).toISOString(),
         currentSubjectId: targetSub?.id,
         currentSubjectName: targetSub?.name,
         currentSubjectColor: targetSub?.color,
@@ -3789,9 +3881,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                   offline_synced: false,
                   created_at: new Date().toISOString(),
                 });
-              } catch {}
+              } catch { }
             }
-            await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at).catch(() => {});
+            await enqueueSyncEvent('session', 'create', payload, payload.client_session_id, payload.ended_at).catch(() => { });
           }
         }
       }
@@ -4469,7 +4561,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         },
         sub.id,
         sub.createdAt
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     setSubjectsState(prev => {
@@ -4532,7 +4624,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         },
         id,
         new Date().toISOString()
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     const targetSubject = subjectList.find(s => s && s.id === id);
@@ -4592,7 +4684,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
     }
     if (!syncedRemote && isRealUserAccount(uid)) {
-      await enqueueSyncEvent('subject', 'delete', { id, user_id: uid }, id, new Date().toISOString()).catch(() => {});
+      await enqueueSyncEvent('subject', 'delete', { id, user_id: uid }, id, new Date().toISOString()).catch(() => { });
     }
   };
 
@@ -4638,7 +4730,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         },
         tempId,
         item.createdAt
-      ).catch(() => {});
+      ).catch(() => { });
     };
 
     const supabase = getSupabase();
@@ -4713,7 +4805,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const updatedAt = new Date().toISOString();
     const enqueueTodoUpdate = () => {
       if (!isRealUserAccount(uid)) return;
-      void enqueueSyncEvent('task', 'update', { id, user_id: uid, is_completed: nextCompleted }, id, updatedAt).catch(() => {});
+      void enqueueSyncEvent('task', 'update', { id, user_id: uid, is_completed: nextCompleted }, id, updatedAt).catch(() => { });
     };
 
     const supabase = getSupabase();
@@ -4744,7 +4836,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const deletedAt = new Date().toISOString();
     const enqueueTodoDelete = () => {
       if (!isRealUserAccount(uid)) return;
-      void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => {});
+      void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => { });
     };
 
     const supabase = getSupabase();
@@ -4775,7 +4867,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const updatedAt = new Date().toISOString();
     const enqueueTitleUpdate = () => {
       if (!isRealUserAccount(uid)) return;
-      void enqueueSyncEvent('task', 'update', { id, user_id: uid, task: title }, id, updatedAt).catch(() => {});
+      void enqueueSyncEvent('task', 'update', { id, user_id: uid, task: title }, id, updatedAt).catch(() => { });
     };
 
     const supabase = getSupabase();
@@ -4810,7 +4902,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     completedIds.forEach(id => {
       const enqueueDelete = () => {
         if (isRealUserAccount(uid)) {
-          void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => {});
+          void enqueueSyncEvent('task', 'delete', { id, user_id: uid }, id, deletedAt).catch(() => { });
         }
       };
       if (supabase && typeof navigator !== 'undefined' && navigator.onLine && isUuidString(id)) {

@@ -1305,6 +1305,12 @@ CREATE POLICY "Hosts can update their own study rooms"
     return cached.length === 0;
   });
   const [presentUsers, setPresentUsers] = useState<any[]>([]);
+  const [globalPresentUsers, setGlobalPresentUsers] = useState<any[]>(() => {
+    if (typeof window !== 'undefined' && Array.isArray((window as any).__studyioGlobalPresence)) {
+      return (window as any).__studyioGlobalPresence;
+    }
+    return [];
+  });
   const [nowTick, setNowTick] = useState<number>(Date.now());
 
   // Real-time peer-to-peer focus telemetry map (calibrated to local receiver clock to eliminate drift/skew)
@@ -2090,6 +2096,20 @@ CREATE POLICY "Hosts can update their own study rooms"
         }
       });
 
+    // Subscribe to global app-wide presence events managed by StudyContext
+    const handleGlobalPresenceSync = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (Array.isArray(detail)) {
+        setGlobalPresentUsers(detail);
+      }
+    };
+    if (typeof window !== 'undefined') {
+      if (Array.isArray((window as any).__studyioGlobalPresence)) {
+        setGlobalPresentUsers((window as any).__studyioGlobalPresence);
+      }
+      window.addEventListener('studyio:global-presence-sync', handleGlobalPresenceSync);
+    }
+
     // Switched to Broadcast to bypass RLS streaming blocks
     const chatChannel = supabase.channel(`chat_room_${roomId}`);
     chatChannelRef.current = chatChannel;
@@ -2213,6 +2233,9 @@ CREATE POLICY "Hosts can update their own study rooms"
     return () => {
       isSubscribedRef.current = false;
       supabase.removeChannel(presenceChannel);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('studyio:global-presence-sync', handleGlobalPresenceSync);
+      }
       supabase.removeChannel(chatChannel);
       channelRef.current = null;
       chatChannelRef.current = null;
@@ -2693,13 +2716,26 @@ CREATE POLICY "Hosts can update their own study rooms"
       }
     });
 
+    const globalPresentMap = new Map<string, any>();
+    globalPresentUsers.forEach((gu) => {
+      if (gu?.user_id) {
+        const prev = globalPresentMap.get(gu.user_id);
+        // Prefer an actively studying device entry if a user has multiple tabs/devices open
+        if (!prev || (gu.is_studying && !prev.is_studying)) {
+          globalPresentMap.set(gu.user_id, gu);
+        }
+      }
+    });
+
     const result: any[] = [];
     const seenUserIds = new Set<string>();
 
     for (const member of dbMembers) {
       seenUserIds.add(member.user_id);
       const isCurrentUser = member.user_id === user?.id;
-      const pu = presentMap.get(member.user_id);
+      const roomPu = presentMap.get(member.user_id);
+      const globalPu = globalPresentMap.get(member.user_id);
+      const pu = roomPu || globalPu;
       const liveFocus = liveFocusMap[member.user_id];
 
       let isStudying = false;
@@ -2714,7 +2750,11 @@ CREATE POLICY "Hosts can update their own study rooms"
         isOnline = true;
         totalFocusSeconds = getTodayTotalSeconds ? getTodayTotalSeconds() : sessionSeconds;
         baseToday = Math.max(0, totalFocusSeconds - sessionSeconds);
-      } else if (liveFocus && (nowTick - liveFocus.last_seen < 60000 || pu)) {
+      } else if (
+        liveFocus &&
+        (nowTick - liveFocus.last_seen < 60000 || roomPu) &&
+        !(globalPu && globalPu.updated_at && globalPu.updated_at > liveFocus.last_seen)
+      ) {
         // High-priority peer-to-peer broadcast telemetry
         isOnline = Boolean(pu || nowTick - liveFocus.last_seen < 60000);
         isStudying = liveFocus.is_studying;
@@ -2733,7 +2773,7 @@ CREATE POLICY "Hosts can update their own study rooms"
           totalFocusSeconds = Math.max(baseToday, liveFocus.today_seconds || baseToday);
         }
       } else if (pu) {
-        // Realtime presence state
+        // Realtime presence state (room presence or global app-wide presence)
         isOnline = true;
         isStudying = Boolean(pu.is_studying);
         const puElapsed = Number(pu.elapsed_seconds || 0);
@@ -2744,7 +2784,9 @@ CREATE POLICY "Hosts can update their own study rooms"
         baseToday = Math.max(baseToday, puBase);
 
         if (isStudying) {
-          sessionSeconds = puElapsed;
+          sessionSeconds = pu.session_start_time
+            ? Math.max(0, Math.floor((nowTick - Number(pu.session_start_time)) / 1000))
+            : puElapsed;
           totalFocusSeconds = baseToday + sessionSeconds;
         } else {
           sessionSeconds = 0;
@@ -2883,6 +2925,7 @@ CREATE POLICY "Hosts can update their own study rooms"
   }, [
     dbMembers,
     presentUsers,
+    globalPresentUsers,
     liveFocusMap,
     user?.id,
     profile?.username,
@@ -3449,9 +3492,9 @@ CREATE POLICY "Hosts can update their own study rooms"
                           <span>Focusing ({formatSeconds(sessionSec)})</span>
                         </span>
                       ) : u.is_online ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300/90 px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/25 shadow-sm">
-                          <Pause className="w-2.5 h-2.5 fill-current" />
-                          <span>Paused</span>
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 shadow-sm">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span>Online</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/5">
