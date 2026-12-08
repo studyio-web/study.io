@@ -4575,7 +4575,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                   setMemberToTransfer({ userId: member.user_id, username: member.username });
                                 }}
                                 title={`Transfer ownership to @${member.username}`}
-                                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 hover:border-amber-500/60 text-amber-300 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
+                                className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white/90 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
                               >
                                 <span>Make Host</span>
                               </button>
@@ -4829,36 +4829,33 @@ CREATE POLICY "Hosts can update their own study rooms"
               setMemberToTransfer(null);
             }
           }}
-          className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
         >
-          <div className="bg-[#0f111a] border border-amber-500/30 rounded-3xl w-full max-w-sm p-6 shadow-2xl relative space-y-4 animate-in zoom-in-95 duration-150">
+          <div className="bg-[var(--surface,#121214)] border border-[var(--border,rgba(255,255,255,0.1))] rounded-3xl w-full max-w-sm p-6 shadow-2xl relative">
             <button
+              type="button"
               onClick={() => setMemberToTransfer(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              aria-label="Close"
+              className="absolute top-5 right-5 text-white/40 hover:text-white transition-colors cursor-pointer"
               disabled={isTransferringOwnership}
             >
               <X className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-hud font-bold text-lg text-white">Transfer Ownership</h3>
-                <p className="text-xs text-amber-300/80">Assign a new room host</p>
-              </div>
-            </div>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Transfer host ownership of this room to{' '}
-              <span className="font-bold text-white font-hud">{memberToTransfer.username}</span>? You will become a regular member and lose access to host settings.
+
+            <h3 className="font-hud font-bold text-lg text-white tracking-wide pr-6">
+              Transfer Ownership?
+            </h3>
+
+            <p className="mt-2.5 text-sm text-white/60 leading-relaxed">
+              Make <span className="font-semibold text-white">@{memberToTransfer.username}</span> the host of this room? You will remain a member without host controls.
             </p>
 
-            <div className="flex gap-3 pt-2">
+            <div className="mt-6 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setMemberToTransfer(null)}
                 disabled={isTransferringOwnership}
-                className="flex-1 py-2.5 rounded-xl font-bold text-slate-300 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 cursor-pointer text-xs uppercase font-hud"
+                className="flex-1 py-2.5 rounded-xl font-hud font-bold text-xs uppercase tracking-wider text-white/70 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] transition-colors disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -4866,9 +4863,9 @@ CREATE POLICY "Hosts can update their own study rooms"
                 type="button"
                 onClick={handleConfirmTransferOwnership}
                 disabled={isTransferringOwnership}
-                className="flex-1 py-2.5 rounded-xl font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition-colors disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 text-xs uppercase font-hud shadow-lg shadow-amber-500/25"
+                className="flex-1 py-2.5 rounded-xl font-hud font-bold text-xs uppercase tracking-wider bg-white hover:bg-zinc-200 text-black transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98]"
               >
-                <span>{isTransferringOwnership ? 'Transferring...' : 'Confirm Transfer'}</span>
+                <span>{isTransferringOwnership ? 'Transferring...' : 'Confirm'}</span>
               </button>
             </div>
           </div>
