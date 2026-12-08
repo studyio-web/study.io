@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, ReactNode, useRef, useCallback, useMemo } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Subject, StudySession, TodoItem, TimerMode, PomodoroPhase, PomodoroPreset, PomodoroCompletedPhase, RankSettlementData, SeasonRecapData, SeasonResetData, UserProfile, ActiveSession } from '../types';
 import { INITIAL_TODOS, getTodayDateString, calculateStreak, getLastStreakStudyDate, cleanupLegacyDemoData, setCachedStreak } from '../lib/mockData';
 import { getLocalStartOfDay, getLocalEndOfDay, getLocalDateString } from '../lib/dateUtils';
@@ -1870,22 +1871,65 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
   }, [isStudying, isPaused, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration, rearmTimerInterval]);
 
-  // On page hide / backgrounding, ensure current elapsed seconds are persisted to localStorage without pausing
+  // On web tab close / unload (pagehide without bfcache), auto-pause the running local timer
+  // so it never continues running indefinitely after the Chrome tab is closed.
   useEffect(() => {
-    const handlePageHide = () => {
-      if (isStudying && !isPaused && startTimeRef.current !== null) {
-        const actualElapsed = Math.max(0, Math.floor((getServerNow() - startTimeRef.current) / 1000));
-        if (typeof window !== 'undefined') {
-          try {
-            localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
-          } catch { }
+    const handlePageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      if (!isStudyingRef.current || isPausedRef.current) return;
+
+      const serverNow = getServerNow();
+      const actualElapsed =
+        startTimeRef.current !== null
+          ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
+          : accumulatedSecondsRef.current;
+
+      // Native Android uses TimerForegroundService; only persist elapsed seconds without pausing
+      if (Capacitor.isNativePlatform() || isRemoteSessionRef.current) {
+        try {
+          localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
+        } catch { }
+        return;
+      }
+
+      // Web tab close: pause locally & send keepalive pause to server
+      try {
+        localStorage.setItem('timer-is-active', 'false');
+        localStorage.setItem('studyio_timer_is_active', 'false');
+        localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
+        localStorage.setItem('studyio_timer_mode', timerMode);
+        localStorage.removeItem('studyio_timer_start_time');
+        if (clientSessionIdRef.current) {
+          localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
+      } catch { }
+
+      if (clientSessionIdRef.current && typeof navigator !== 'undefined' && navigator.onLine) {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (accessTokenRef.current) {
+          headers['Authorization'] = `Bearer ${accessTokenRef.current}`;
+        }
+        try {
+          void fetch('/api/timer/action', {
+            method: 'POST',
+            keepalive: true,
+            headers,
+            body: JSON.stringify({
+              action: 'pause',
+              session_id: clientSessionIdRef.current,
+              expected_version: sessionVersionRef.current || 1,
+              event_id: `tab_close_pause_${clientSessionIdRef.current}_${Date.now()}`,
+              client_ts: new Date(serverNow).toISOString(),
+              device_id: getDeviceId(),
+            }),
+          }).catch(() => { });
+        } catch { }
       }
     };
 
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
-  }, [isStudying, isPaused]);
+  }, [timerMode]);
 
   // Paused session auto-close: if paused longer than 24 hours, auto-close and save
   useEffect(() => {
