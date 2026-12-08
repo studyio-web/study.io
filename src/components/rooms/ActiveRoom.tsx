@@ -44,6 +44,7 @@ import {
   Reply,
   BellOff,
   Flag,
+  Crown,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { UserAvatar } from '../common/UserAvatar';
@@ -71,6 +72,7 @@ import {
   updateRoomSettingsAction,
   banRoomMemberAction,
   unbanRoomMemberAction,
+  transferRoomOwnershipAction,
 } from '../../app/actions/rooms';
 import { useAuth } from '../../context/AuthContext';
 import { useStudy } from '../../context/StudyContext';
@@ -1015,6 +1017,8 @@ export default function ActiveRoom({
   };
   const [memberToBan, setMemberToBan] = useState<{ userId: string; username: string } | null>(null);
   const [isBanning, setIsBanning] = useState(false);
+  const [memberToTransfer, setMemberToTransfer] = useState<{ userId: string; username: string } | null>(null);
+  const [isTransferringOwnership, setIsTransferringOwnership] = useState(false);
   const [isUnbanning, setIsUnbanning] = useState<string | null>(null);
 
   // Premium flair for room members
@@ -2520,6 +2524,92 @@ CREATE POLICY "Hosts can update their own study rooms"
       toast.error('Failed to ban member: ' + (err.message || 'Unknown error'));
     } finally {
       setIsBanning(false);
+    }
+  };
+
+  const handleConfirmTransferOwnership = async () => {
+    if (!memberToTransfer || !user || !roomId || !isHost) return;
+    setIsTransferringOwnership(true);
+
+    try {
+      const newHostId = memberToTransfer.userId;
+      const newHostUsername = memberToTransfer.username;
+
+      let transferred = false;
+      let serverError: string | null = null;
+
+      try {
+        const res = await transferRoomOwnershipAction({
+          roomId,
+          newHostId,
+          newHostUsername,
+        });
+        if (res && res.success) {
+          transferred = true;
+        } else if (res?.error) {
+          serverError = res.error;
+        }
+      } catch (e: any) {
+        serverError = e?.message || null;
+      }
+
+      const supabase = getSupabase();
+      if (!transferred && supabase) {
+        try {
+          await supabase
+            .from('room_members')
+            .upsert({ room_id: roomId, user_id: user.id }, { onConflict: 'room_id,user_id' });
+        } catch {}
+
+        const { data: updatedRows, error: clientErr } = await supabase
+          .from('study_rooms')
+          .update({ host_id: newHostId })
+          .eq('id', roomId)
+          .eq('host_id', user.id)
+          .select();
+
+        if (clientErr) {
+          throw new Error(clientErr.message);
+        }
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(serverError || 'Unable to transfer room ownership.');
+        }
+        transferred = true;
+      }
+
+      if (!transferred) {
+        throw new Error(serverError || 'Failed to transfer ownership.');
+      }
+
+      if (supabase) {
+        const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+        roomChannel.send({
+          type: 'broadcast',
+          event: 'room_changed',
+          payload: { roomId, newHostId, timestamp: Date.now() },
+        });
+
+        const lobbyChannel = supabase.channel('study_rooms_lobby_hub');
+        lobbyChannel.send({
+          type: 'broadcast',
+          event: 'lobby_update',
+          payload: { timestamp: Date.now() },
+        });
+      }
+
+      try {
+        broadcast?.postMessage({ type: 'room_changed', roomId, timestamp: Date.now() });
+      } catch {}
+
+      setRoomInfo((prev) => (prev ? { ...prev, host_id: newHostId } : prev));
+      setMemberToTransfer(null);
+      setRoomTab('home');
+      toast.success(`Room ownership transferred to ${newHostUsername}.`);
+      await fetchRoomMembers();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to transfer ownership');
+    } finally {
+      setIsTransferringOwnership(false);
     }
   };
 
@@ -4478,14 +4568,28 @@ CREATE POLICY "Hosts can update their own study rooms"
                           )}
 
                           {isHost && !member.is_host && !member.is_current_user && (
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setMemberToBan({ userId: member.user_id, username: member.username }); }}
-                              className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 hover:border-rose-500/60 text-rose-400 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
-                            >
-                              <Ban className="w-3.5 h-3.5" />
-                              <span>BAN</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMemberToTransfer({ userId: member.user_id, username: member.username });
+                                }}
+                                title={`Transfer ownership to @${member.username}`}
+                                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 hover:border-amber-500/60 text-amber-300 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
+                              >
+                                <Crown className="w-3.5 h-3.5" />
+                                <span>Make Host</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setMemberToBan({ userId: member.user_id, username: member.username }); }}
+                                className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 hover:border-rose-500/60 text-rose-400 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>BAN</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -4712,6 +4816,62 @@ CREATE POLICY "Hosts can update their own study rooms"
               >
                 <Ban className="w-3.5 h-3.5" />
                 <span>{isBanning ? 'Banning...' : 'Confirm Ban'}</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Transfer Ownership Confirmation Modal */}
+      {mounted && typeof document !== 'undefined' && memberToTransfer && createPortal(
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isTransferringOwnership) {
+              setMemberToTransfer(null);
+            }
+          }}
+          className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        >
+          <div className="bg-[#0f111a] border border-amber-500/30 rounded-3xl w-full max-w-sm p-6 shadow-2xl relative space-y-4 animate-in zoom-in-95 duration-150">
+            <button
+              onClick={() => setMemberToTransfer(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              disabled={isTransferringOwnership}
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">
+                <Crown className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-hud font-bold text-lg text-white">Transfer Ownership</h3>
+                <p className="text-xs text-amber-300/80">Assign a new room host</p>
+              </div>
+            </div>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Transfer host ownership of this room to{' '}
+              <span className="font-bold text-white font-hud">{memberToTransfer.username}</span>? You will become a regular member and lose access to host settings.
+            </p>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setMemberToTransfer(null)}
+                disabled={isTransferringOwnership}
+                className="flex-1 py-2.5 rounded-xl font-bold text-slate-300 bg-white/5 hover:bg-white/10 transition-colors disabled:opacity-50 cursor-pointer text-xs uppercase font-hud"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmTransferOwnership}
+                disabled={isTransferringOwnership}
+                className="flex-1 py-2.5 rounded-xl font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition-colors disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 text-xs uppercase font-hud shadow-lg shadow-amber-500/25"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span>{isTransferringOwnership ? 'Transferring...' : 'Confirm Transfer'}</span>
               </button>
             </div>
           </div>

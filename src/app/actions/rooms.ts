@@ -248,3 +248,85 @@ export async function unbanRoomMemberAction(params: BanMemberParams) {
   }
 }
 
+export interface TransferOwnershipParams {
+  roomId: string;
+  newHostId: string;
+  newHostUsername?: string;
+}
+
+export async function transferRoomOwnershipAction(params: TransferOwnershipParams) {
+  try {
+    const supabase = await createClient();
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+
+    if (authErr || !user) {
+      return { success: false, error: 'User session not found on server.' };
+    }
+
+    if (!params.newHostId || params.newHostId === user.id) {
+      return { success: false, error: 'Please select another room member to transfer ownership to.' };
+    }
+
+    const admin = createAdminClient();
+    const client = admin || supabase;
+
+    // 1. Verify room exists and caller is the current host
+    const { data: room, error: roomErr } = await client
+      .from('study_rooms')
+      .select('id, host_id')
+      .eq('id', params.roomId)
+      .maybeSingle();
+
+    if (roomErr || !room) {
+      return { success: false, error: 'Study room not found.' };
+    }
+
+    if (room.host_id !== user.id) {
+      return { success: false, error: 'Only the room host can transfer ownership.' };
+    }
+
+    // 2. Verify target user is an enrolled member of this room
+    const { data: targetMember, error: memberErr } = await client
+      .from('room_members')
+      .select('user_id')
+      .eq('room_id', params.roomId)
+      .eq('user_id', params.newHostId)
+      .maybeSingle();
+
+    if (memberErr || !targetMember) {
+      return { success: false, error: 'Selected scholar is not a member of this room.' };
+    }
+
+    // 3. Ensure outgoing host remains enrolled in room_members before losing host_id
+    try {
+      await client
+        .from('room_members')
+        .upsert({ room_id: params.roomId, user_id: user.id }, { onConflict: 'room_id,user_id' });
+    } catch {}
+
+    // 4. Update host_id on study_rooms
+    const { data: updated, error: updateErr } = await client
+      .from('study_rooms')
+      .update({ host_id: params.newHostId })
+      .eq('id', params.roomId)
+      .eq('host_id', user.id)
+      .select()
+      .maybeSingle();
+
+    if (updateErr) {
+      return { success: false, error: updateErr.message };
+    }
+
+    if (!updated) {
+      return {
+        success: false,
+        error: 'Unable to update room host. Please check database permissions.',
+      };
+    }
+
+    return { success: true, room: updated };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to transfer room ownership.' };
+  }
+}
+
