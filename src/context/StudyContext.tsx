@@ -613,6 +613,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         try {
           const uid = user?.id || 'guest';
           const storedSubId =
+            localStorage.getItem('studyio_timer_subject') ||
             localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
             localStorage.getItem('study_io_selected_subject_guest') ||
             localStorage.getItem('studypulse_selected_subject_id');
@@ -644,6 +645,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const uid = userRef.current?.id || 'guest';
         localStorage.setItem(getSelectedSubjectStorageKey(uid), id);
         localStorage.setItem('studypulse_selected_subject_id', id);
+        if (isStudyingRef.current && id) {
+          localStorage.setItem('studyio_timer_subject', id);
+        }
 
         const supabase = getSupabase();
         if (supabase && !uid.startsWith('guest') && !uid.startsWith('user-scholar')) {
@@ -1965,7 +1969,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         today_seconds: todayTotal,
         updated_at: Date.now(),
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [realtimeUserId, user?.id, isAuthenticated, timerMode, pomodoroPhase, getTodayTotalSeconds]);
 
   useEffect(() => {
@@ -1989,7 +1993,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const flat = Object.values(state).flat();
         (window as any).__studyioGlobalPresence = flat;
         window.dispatchEvent(new CustomEvent('studyio:global-presence-sync', { detail: flat }));
-      } catch {}
+      } catch { }
     };
 
     channel
@@ -2012,7 +2016,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       clearInterval(heartbeat);
       globalPresenceSubscribedRef.current = false;
       globalPresenceChannelRef.current = null;
-      channel.untrack().catch(() => {});
+      channel.untrack().catch(() => { });
       supabase.removeChannel(channel);
     };
   }, [realtimeUserId, user?.id, isAuthenticated, trackGlobalPresence]);
@@ -2705,8 +2709,23 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Restore synced subject selection from user metadata if available
-        if (user?.user_metadata?.current_subject_id) {
+        // Restore synced subject selection from user metadata ONLY as a fallback when
+        // there is no active/paused session and no locally selected subject in localStorage.
+        const hasLocalActiveOrSelected = (() => {
+          if (isStudyingRef.current || hasPersistedActiveTimerStorage()) return true;
+          if (typeof window === 'undefined') return false;
+          try {
+            return Boolean(
+              localStorage.getItem('studyio_timer_subject') ||
+              localStorage.getItem(getSelectedSubjectStorageKey(uid)) ||
+              localStorage.getItem('studypulse_selected_subject_id')
+            );
+          } catch {
+            return false;
+          }
+        })();
+
+        if (!hasLocalActiveOrSelected && user?.user_metadata?.current_subject_id) {
           const syncedSubId = String(user.user_metadata.current_subject_id);
           const found = latestSubjects.find(s => s.id === syncedSubId && !s.is_archived && !isPlaceholderSubjectName(s.name));
           if (found) {
@@ -3313,6 +3332,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('timer-is-active', 'true');
         localStorage.setItem('studyio_timer_is_active', 'true');
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
+        localStorage.setItem('studyio_timer_subject', targetSub.id);
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.setItem('studyio_timer_start_time', String(nowAnchor));
         localStorage.setItem('studyio_timer_session_id', engineStart.sessionId);
@@ -3459,6 +3479,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('timer-is-active', 'true');
         localStorage.setItem('studyio_timer_is_active', 'true');
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
+        const resumeSubId = selectedSubject?.id || selectedSubjectId;
+        if (resumeSubId) {
+          localStorage.setItem('studyio_timer_subject', resumeSubId);
+        }
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.setItem('studyio_timer_start_time', String(resumeAnchor));
         if (clientSessionIdRef.current) {
