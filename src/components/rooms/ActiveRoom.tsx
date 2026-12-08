@@ -4397,51 +4397,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                 </div>
               </div>
 
-              {/* Submit CTA */}
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="flex-1 py-3.5 px-6 rounded-xl hover:brightness-110 font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 4px 20px var(--glow)' }}
-                >
-                  {isSaving ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                      <span>Saving Settings...</span>
-                    </>
-                  ) : saveSuccess ? (
-                    <>
-                      <Check className="w-4 h-4 text-slate-950" />
-                      <span>Settings Saved!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-4 h-4 text-slate-950" />
-                      <span>Save Room Changes</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (roomInfo) {
-                      isFormDirtyRef.current = false;
-                      setEditName(roomInfo.name || '');
-                      setEditDescription(roomInfo.description || '');
-                      setIsPrivate(Boolean(roomInfo.is_private));
-                      setEditPassword(roomInfo.password || '');
-                      setEditMaxCapacity(roomInfo.max_capacity || 4);
-                      toast('Changes reset to current settings', { icon: '🔄' });
-                    }
-                  }}
-                  className="py-3.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 font-bold text-sm transition-all cursor-pointer"
-                >
-                  Reset
-                </button>
-              </div>
-
               {/* Scholar Management & Ban Section */}
               <div className="rounded-3xl bg-white/[0.02] border border-white/5 p-5 sm:p-6 space-y-5">
                 <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
@@ -4652,6 +4607,51 @@ CREATE POLICY "Hosts can update their own study rooms"
                     <span>Delete Room</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Submit CTA (Bottom of Room Settings) */}
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="flex-1 py-3.5 px-6 rounded-xl hover:brightness-110 font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 4px 20px var(--glow)' }}
+                >
+                  {isSaving ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                      <span>Saving Settings...</span>
+                    </>
+                  ) : saveSuccess ? (
+                    <>
+                      <Check className="w-4 h-4 text-slate-950" />
+                      <span>Settings Saved!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 text-slate-950" />
+                      <span>Save Room Changes</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (roomInfo) {
+                      isFormDirtyRef.current = false;
+                      setEditName(roomInfo.name || '');
+                      setEditDescription(roomInfo.description || '');
+                      setIsPrivate(Boolean(roomInfo.is_private));
+                      setEditPassword(roomInfo.password || '');
+                      setEditMaxCapacity(roomInfo.max_capacity || 4);
+                      toast('Changes reset to current settings', { icon: '🔄' });
+                    }
+                  }}
+                  className="py-3.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 font-bold text-sm transition-all cursor-pointer"
+                >
+                  Reset
+                </button>
               </div>
             </form>
           </div>
