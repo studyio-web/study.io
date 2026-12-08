@@ -1136,8 +1136,13 @@ CREATE POLICY "Hosts can update their own study rooms"
     }
   };
 
+  // Only show rooms the user has NOT already joined or hosted in Explore Rooms
+  const unjoinedExplorerRooms = explorerRooms.filter(
+    (room) => !myGroups.some((g) => g.id === room.id) && room.host_id !== user?.id
+  );
+
   // Filtered explorer rooms based on search query and privacy filter
-  const filteredExplorerRooms = explorerRooms.filter((room) => {
+  const filteredExplorerRooms = unjoinedExplorerRooms.filter((room) => {
     const matchesFilter =
       filterType === 'all'
         ? true
@@ -1246,7 +1251,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             )}
 
             {/* Search & Filter Bar */}
-            {(explorerRooms.length > 0 || !isLoadingExplorer) && (
+            {(unjoinedExplorerRooms.length > 0 || !isLoadingExplorer) && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm focus-within:border-[var(--accent)]/50 focus-within:ring-1 focus-within:ring-[var(--accent)]/20 transition-colors duration-150 relative z-10">
                   <div className="flex-1 flex items-center gap-3 px-1">
@@ -1282,10 +1287,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                         style={filterType === ft ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' } : undefined}
                       >
                         {ft === 'all'
-                          ? `All (${explorerRooms.length})`
+                          ? `All (${unjoinedExplorerRooms.length})`
                           : ft === 'public'
-                            ? `Public (${explorerRooms.filter((r) => !r.is_private).length})`
-                            : `Protected (${explorerRooms.filter((r) => r.is_private).length})`}
+                            ? `Public (${unjoinedExplorerRooms.filter((r) => !r.is_private).length})`
+                            : `Protected (${unjoinedExplorerRooms.filter((r) => r.is_private).length})`}
                       </button>
                     ))}
                   </div>
