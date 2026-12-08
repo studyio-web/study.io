@@ -4463,31 +4463,18 @@ CREATE POLICY "Hosts can update their own study rooms"
 
                         <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
                           {!member.is_current_user && (
-                            <>
-                              <ClassicNudgeButton
-                                targetUserId={member.user_id}
-                                targetUsername={member.username}
-                                onNudge={(e) => {
-                                  e.stopPropagation();
-                                  handleSendNudge(member.user_id, member.username);
-                                }}
-                                cooldownSeconds={nudgeCooldowns[member.user_id] || 0}
-                                size="sm"
-                              />
-
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setReportingUser({ userId: member.user_id, username: member.username });
-                                }}
-                                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/30 text-neutral-400 hover:text-rose-400 text-xs transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
-                                title={`Report @${member.username}`}
-                                aria-label={`Report @${member.username}`}
-                              >
-                                <Flag className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReportingUser({ userId: member.user_id, username: member.username });
+                              }}
+                              className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/30 text-neutral-400 hover:text-rose-400 text-xs transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
+                              title={`Report @${member.username}`}
+                              aria-label={`Report @${member.username}`}
+                            >
+                              <Flag className="w-3.5 h-3.5" />
+                            </button>
                           )}
 
                           {isHost && !member.is_host && !member.is_current_user && (
@@ -4549,40 +4536,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                     </div>
                   )}
                 </div>
-              </div>
-
-              {/* Touch Vibrations (Haptics) Preference */}
-              <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-5 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center shrink-0 text-amber-400">
-                    <Vibrate className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white tracking-wide uppercase font-hud">
-                      Touch Vibrations (Haptics)
-                    </h4>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Tactile touch vibration on timer controls, focus actions, and tabs
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={hapticsActive}
-                  onClick={handleToggleHaptics}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    hapticsActive ? 'bg-emerald-500' : 'bg-zinc-700'
-                  }`}
-                  title={hapticsActive ? 'Disable touch vibrations' : 'Enable touch vibrations'}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                      hapticsActive ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
               </div>
 
               {/* Danger Zone: Delete Room */}
