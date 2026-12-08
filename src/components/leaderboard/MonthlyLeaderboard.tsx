@@ -451,17 +451,15 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
     (row: LeaderboardEntry | null) => {
       if (!row) return false;
       if (row.is_current_user) return true;
-      if (user?.id && row.user_id && String(row.user_id) === String(user.id)) return true;
+      if (user?.id && row.user_id) {
+        return String(row.user_id) === String(user.id);
+      }
       const u1 = user?.username?.toLowerCase().trim();
       const u2 = row.username?.toLowerCase().trim();
       if (u1 && u2 && u1 === u2) return true;
-      const d1 = (user?.displayName || user?.name)?.toLowerCase().trim();
-      const d2 = (row.display_name || row.name)?.toLowerCase().trim();
-      if (d1 && d2 && d1 === d2) return true;
-      if ((u1 === 'wren' || d1 === 'wren') && (u2 === 'wren' || d2 === 'wren')) return true;
       return false;
     },
-    [user?.id, user?.username, user?.displayName, user?.name]
+    [user?.id, user?.username]
   );
 
   const currentUserEntry = useMemo(() => {
