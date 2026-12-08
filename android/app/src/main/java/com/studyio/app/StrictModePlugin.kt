@@ -104,6 +104,24 @@ class StrictModePlugin : Plugin() {
     }
 
     /**
+     * Open App Info (Application Details) so the user can tap ⋮ -> Allow restricted settings on Android 13+
+     */
+    @PluginMethod
+    fun openAppDetailsSettings(call: PluginCall) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:" + context.packageName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+            call.resolve()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error opening app details settings", e)
+            call.reject("Cannot open app settings: ${e.message}", e)
+        }
+    }
+
+    /**
      * Check if Display over other apps (SYSTEM_ALERT_WINDOW) is granted
      */
     @PluginMethod

@@ -337,6 +337,54 @@ interface PermissionModalProps {
   onRequestOverlayPermission?: () => void;
 }
 
+function RestrictedSettingsHelper({
+  hasUsagePermission,
+  attemptedGrant,
+}: {
+  hasUsagePermission: boolean;
+  attemptedGrant: boolean;
+}) {
+  const [manualExpand, setManualExpand] = useState(false);
+
+  if (hasUsagePermission) return null;
+
+  const isExpanded = attemptedGrant || manualExpand;
+
+  if (!isExpanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic('light');
+          setManualExpand(true);
+        }}
+        className="w-full text-left text-[11px] text-amber-300/80 hover:text-amber-200 underline underline-offset-2 transition-colors cursor-pointer pt-0.5"
+      >
+        Toggle greyed out (&quot;Controlled by restricted setting&quot;)?
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-1 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-left space-y-2">
+      <p className="text-[11px] text-amber-200/90 leading-relaxed">
+        If &quot;Allow permission&quot; is greyed out: tap <strong className="text-white">Open App Info</strong> below, tap <strong className="text-white">⋮</strong> (top-right) → <strong className="text-white">Allow restricted settings</strong>, then come back and tap <strong className="text-white">Grant</strong>.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic('medium');
+          StrictMode.openAppDetailsSettings().catch(() => {});
+        }}
+        className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-[10px] uppercase tracking-wider transition-colors cursor-pointer inline-flex items-center gap-1.5"
+      >
+        <Settings className="w-3 h-3" />
+        <span>Open App Info</span>
+      </button>
+    </div>
+  );
+}
+
 export function StrictModePermissionModal({
   isOpen,
   onClose,
@@ -346,6 +394,7 @@ export function StrictModePermissionModal({
   onRequestOverlayPermission,
 }: PermissionModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [attemptedUsageGrant, setAttemptedUsageGrant] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -385,6 +434,7 @@ export function StrictModePermissionModal({
                 type="button"
                 onClick={() => {
                   triggerHaptic('medium');
+                  setAttemptedUsageGrant(true);
                   onRequestPermission();
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[10px] uppercase tracking-wider shrink-0 cursor-pointer"
@@ -393,6 +443,10 @@ export function StrictModePermissionModal({
               </button>
             )}
           </div>
+          <RestrictedSettingsHelper
+            hasUsagePermission={hasUsagePermission}
+            attemptedGrant={attemptedUsageGrant}
+          />
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-white/80">2. Display Over Apps (Block screen)</span>
             {hasOverlayPermission ? (
@@ -422,6 +476,7 @@ export function StrictModePermissionModal({
             type="button"
             onClick={() => {
               triggerHaptic('medium');
+              if (!hasUsagePermission) setAttemptedUsageGrant(true);
               primaryAction();
             }}
             className="w-full py-3 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white hover:bg-zinc-200 text-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
@@ -606,6 +661,7 @@ export function StrictModeConfigModal({
   onRequestOverlayPermission,
 }: StrictConfigModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [attemptedUsageGrant, setAttemptedUsageGrant] = useState(false);
   const lastToggleTimeRef = useRef<{ [key: string]: number }>({});
   const canToggle = (key: string, cooldownMs = 400) => {
     const now = Date.now();
@@ -844,13 +900,20 @@ export function StrictModeConfigModal({
               ) : (
                 <button
                   type="button"
-                  onClick={onRequestUsagePermission}
+                  onClick={() => {
+                    setAttemptedUsageGrant(true);
+                    onRequestUsagePermission();
+                  }}
                   className="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[10px] uppercase tracking-wider"
                 >
                   Grant
                 </button>
               )}
             </div>
+            <RestrictedSettingsHelper
+              hasUsagePermission={hasUsagePermission}
+              attemptedGrant={attemptedUsageGrant}
+            />
 
             {/* Display Over Apps (Overlay) */}
             <div className="flex items-center justify-between text-xs">

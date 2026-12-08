@@ -15,6 +15,7 @@ export interface ForegroundAppInfo {
 export interface StrictModePlugin {
   hasUsagePermission(): Promise<{ granted: boolean }>;
   requestUsagePermission(): Promise<void>;
+  openAppDetailsSettings(): Promise<void>;
   hasOverlayPermission(): Promise<{ granted: boolean }>;
   requestOverlayPermission(): Promise<void>;
   getInstalledApps(): Promise<{ apps: InstalledApp[] }>;
@@ -41,6 +42,7 @@ const NativeStrictMode = registerPlugin<StrictModePlugin>('StrictMode', {
   web: {
     hasUsagePermission: async () => ({ granted: false }),
     requestUsagePermission: async () => {},
+    openAppDetailsSettings: async () => {},
     hasOverlayPermission: async () => ({ granted: false }),
     requestOverlayPermission: async () => {},
     getInstalledApps: async () => ({ apps: [] }),
