@@ -1018,12 +1018,42 @@ CREATE POLICY "Hosts can update their own study rooms"
         return;
       }
 
-      const { error } = await supabase.from('room_members').insert([
+      let { data: sessData } = await supabase.auth.getSession();
+      if (!sessData?.session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        if (refreshed?.data?.session) {
+          sessData = refreshed.data;
+        }
+      }
+
+      const activeSessionUserId = sessData?.session?.user?.id;
+      if (!activeSessionUserId) {
+        setJoinError('Your login session expired. Please sign out and sign in again.');
+        setIsJoining(false);
+        return;
+      }
+
+      let { error } = await supabase.from('room_members').insert([
         {
           room_id: roomId,
-          user_id: user.id,
+          user_id: activeSessionUserId,
         },
       ]);
+
+      // Retry once after refreshing session if JWT was stale and hit RLS
+      if (error && (error.code === '42501' || error.message?.toLowerCase().includes('row-level security'))) {
+        const refreshed = await supabase.auth.refreshSession().catch(() => null);
+        const retryUid = refreshed?.data?.session?.user?.id || activeSessionUserId;
+        if (refreshed?.data?.session?.access_token) {
+          const retryRes = await supabase.from('room_members').insert([
+            {
+              room_id: roomId,
+              user_id: retryUid,
+            },
+          ]);
+          error = retryRes.error;
+        }
+      }
 
       if (error) {
         // If error is duplicate key, the user was already a member
