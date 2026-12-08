@@ -187,6 +187,7 @@ export function StudyDashboard() {
   const [showDailyBoost, setShowDailyBoost] = useState(false);
   const [isInsideRoom, setIsInsideRoom] = useState(false);
   const hasTriggeredBoostRef = useRef(false);
+  const autoOpenedOnboardingRef = useRef(false);
 
   // Hardware Android Back Button management via Native Feel Bridge:
   // - Close any open modal / banner first
@@ -263,14 +264,32 @@ export function StudyDashboard() {
 
     if (!isAuthenticated) {
       hasTriggeredBoostRef.current = false;
+      autoOpenedOnboardingRef.current = false;
       return;
     }
 
+    // If profile finished loading with is_onboarded === true, dismiss any premature onboarding prompt
+    if (user?.is_onboarded === true && autoOpenedOnboardingRef.current) {
+      autoOpenedOnboardingRef.current = false;
+      setIsProfileOpen(false);
+      setShowDailyBoost(true);
+    }
+
     if (isAuthenticated && !hasTriggeredBoostRef.current) {
+      // Wait until profile hydration resolves is_onboarded or confirms a real non-placeholder username
+      const hasCustomHandle = Boolean(
+        user?.username && !user.username.toLowerCase().startsWith('scholar')
+      );
+      if (user?.is_onboarded === undefined && !hasCustomHandle) {
+        return;
+      }
+
       hasTriggeredBoostRef.current = true;
-      if (user && user.is_onboarded !== true) {
+      if (user && user.is_onboarded !== true && !hasCustomHandle) {
+        autoOpenedOnboardingRef.current = true;
         setIsProfileOpen(true);
       } else {
+        autoOpenedOnboardingRef.current = false;
         setShowDailyBoost(true);
       }
       try {
@@ -350,7 +369,10 @@ export function StudyDashboard() {
           activeTab={activeTab}
           setActiveTab={handleTabChange}
           onOpenAuth={() => setIsAuthOpen(true)}
-          onOpenProfile={() => setIsProfileOpen(true)}
+          onOpenProfile={() => {
+            autoOpenedOnboardingRef.current = false;
+            setIsProfileOpen(true);
+          }}
           onOpenSettings={() => handleTabChange('settings')}
           hideTopBar={activeTab === 'rooms' && isInsideRoom}
           hideBottomBar={activeTab === 'rooms' && isInsideRoom}
@@ -419,7 +441,14 @@ export function StudyDashboard() {
         <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
       </ErrorBoundary>
       <ErrorBoundary fallbackTitle="Profile">
-        <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} user={user} />
+        <ProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => {
+          autoOpenedOnboardingRef.current = false;
+          setIsProfileOpen(false);
+        }}
+        user={user}
+      />
       </ErrorBoundary>
       <ErrorBoundary fallbackTitle="Settings">
         <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
