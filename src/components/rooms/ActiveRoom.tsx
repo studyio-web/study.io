@@ -44,7 +44,6 @@ import {
   Reply,
   BellOff,
   Flag,
-  Crown,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { UserAvatar } from '../common/UserAvatar';
@@ -4578,7 +4577,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 title={`Transfer ownership to @${member.username}`}
                                 className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 hover:border-amber-500/60 text-amber-300 text-xs font-hud font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
                               >
-                                <Crown className="w-3.5 h-3.5" />
                                 <span>Make Host</span>
                               </button>
                               <button
@@ -4843,7 +4841,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             </button>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-400">
-                <Crown className="w-5 h-5" />
+                <UserCheck className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="font-hud font-bold text-lg text-white">Transfer Ownership</h3>
@@ -4870,7 +4868,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                 disabled={isTransferringOwnership}
                 className="flex-1 py-2.5 rounded-xl font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition-colors disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 text-xs uppercase font-hud shadow-lg shadow-amber-500/25"
               >
-                <Crown className="w-3.5 h-3.5" />
                 <span>{isTransferringOwnership ? 'Transferring...' : 'Confirm Transfer'}</span>
               </button>
             </div>
