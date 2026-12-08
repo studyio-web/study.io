@@ -65,6 +65,9 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
         provider: 'google',
         options: {
           redirectTo: 'https://studyio-web.vercel.app/auth/callback',
+          queryParams: {
+            prompt: 'select_account',
+          },
         },
       });
 
