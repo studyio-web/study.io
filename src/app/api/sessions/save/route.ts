@@ -2,7 +2,7 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { getSupabaseAdmin, withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
 import { validateAndSaveSession } from '@/lib/server/sessionValidation';
 
 export const runtime = 'nodejs';
@@ -26,19 +26,27 @@ export async function POST(req: NextRequest) {
       const token = authHeader.substring(7).trim();
       if (token) {
         try {
-          const admin = getSupabaseAdmin();
-          const { data: tokenData } = await admin.auth.getUser(token);
-          if (tokenData?.user) {
-            user = tokenData.user;
+          const { data: adminUser } = await withSupabaseAdminFallback(async (client) => {
+            const res = await client.auth.getUser(token);
+            return { data: res.data?.user ?? null, error: res.error };
+          });
+          if (adminUser) {
+            user = adminUser;
           }
-        } catch {
-          // If service role key is unavailable, verify JWT with public Supabase client
+        } catch {}
+
+        if (!user) {
+          // If admin key is unavailable or invalid, verify JWT with public Supabase client
           try {
             const { data: tokenData } = await supabase.auth.getUser(token);
             if (tokenData?.user) {
               user = tokenData.user;
               const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-              const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+              const key =
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+                process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+                process.env.SUPABASE_ANON_KEY ||
+                '';
               if (url && key) {
                 dbClient = createSupabaseClient(url, key, {
                   global: { headers: { Authorization: `Bearer ${token}` } },
@@ -46,9 +54,7 @@ export async function POST(req: NextRequest) {
                 });
               }
             }
-          } catch {
-            // Token verification fallback
-          }
+          } catch {}
         }
       }
     }

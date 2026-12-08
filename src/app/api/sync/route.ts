@@ -2,7 +2,7 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { getSupabaseAdmin, withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
 import { validateAndSaveSession } from '@/lib/server/sessionValidation';
 
 export const runtime = 'nodejs';
@@ -25,23 +25,33 @@ export async function POST(req: NextRequest) {
     let dbClient = supabase;
 
     // 1. Authenticate via Authorization Bearer JWT (mobile WebView / reliable) or SSR cookies
+    let adminKeyHealthy = false;
     const authHeader = req.headers.get('authorization');
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.substring(7).trim();
       if (token) {
         try {
-          const admin = getSupabaseAdmin();
-          const { data: tokenData } = await admin.auth.getUser(token);
-          if (tokenData?.user) {
-            user = tokenData.user;
+          const { data: adminUser } = await withSupabaseAdminFallback(async (client) => {
+            const res = await client.auth.getUser(token);
+            return { data: res.data?.user ?? null, error: res.error };
+          });
+          if (adminUser) {
+            user = adminUser;
+            adminKeyHealthy = true;
           }
-        } catch {
+        } catch {}
+
+        if (!user) {
           try {
             const { data: tokenData } = await supabase.auth.getUser(token);
             if (tokenData?.user) {
               user = tokenData.user;
-              const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-              const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+              const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+              const anonKey =
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+                process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+                process.env.SUPABASE_ANON_KEY ||
+                '';
               if (url && anonKey) {
                 dbClient = createSupabaseClient(url, anonKey, {
                   global: { headers: { Authorization: `Bearer ${token}` } },
@@ -69,10 +79,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    try {
-      const admin = getSupabaseAdmin();
-      if (admin) dbClient = admin;
-    } catch {}
+    if (adminKeyHealthy) {
+      try {
+        const admin = getSupabaseAdmin();
+        if (admin) dbClient = admin;
+      } catch {}
+    }
 
     const body = (await req.json().catch(() => null)) as SyncEventRequest;
     if (!body || !body.event_id || !body.entity_type) {

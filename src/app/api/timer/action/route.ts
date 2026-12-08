@@ -2,7 +2,7 @@ import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabaseServer';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { getSupabaseAdmin, withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
 import { getActiveUltraLock } from '@/lib/timerUltraLock';
 import {
   STILL_STUDYING_AFTER_HOURS,
@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
       data: { user: cookieUser },
     } = await supabase.auth.getUser();
 
+    let adminKeyHealthy = false;
     if (cookieUser) {
       user = cookieUser;
     } else {
@@ -45,18 +46,27 @@ export async function POST(req: NextRequest) {
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.substring(7).trim();
         try {
-          const admin = getSupabaseAdmin();
-          const { data: tokenData } = await admin.auth.getUser(token);
-          if (tokenData?.user) {
-            user = tokenData.user;
+          const { data: adminUser } = await withSupabaseAdminFallback(async (client) => {
+            const res = await client.auth.getUser(token);
+            return { data: res.data?.user ?? null, error: res.error };
+          });
+          if (adminUser) {
+            user = adminUser;
+            adminKeyHealthy = true;
           }
-        } catch {
+        } catch {}
+
+        if (!user) {
           try {
             const { data: tokenData } = await supabase.auth.getUser(token);
             if (tokenData?.user) {
               user = tokenData.user;
               const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-              const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+              const key =
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+                process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+                process.env.SUPABASE_ANON_KEY ||
+                '';
               if (url && key) {
                 userScopedClient = createSupabaseClient(url, key, {
                   global: { headers: { Authorization: `Bearer ${token}` } },
@@ -87,10 +97,12 @@ export async function POST(req: NextRequest) {
     }
 
     let dbClient = userScopedClient;
-    try {
-      const admin = getSupabaseAdmin();
-      if (admin) dbClient = admin;
-    } catch { }
+    if (adminKeyHealthy) {
+      try {
+        const admin = getSupabaseAdmin();
+        if (admin) dbClient = admin;
+      } catch { }
+    }
 
     const serverNow = new Date();
 
