@@ -2725,7 +2725,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }
         })();
 
-        if (!hasLocalActiveOrSelected && user?.user_metadata?.current_subject_id) {
+        if (!selectedSubjectId && !hasLocalActiveOrSelected && user?.user_metadata?.current_subject_id) {
           const syncedSubId = String(user.user_metadata.current_subject_id);
           const found = latestSubjects.find(s => s.id === syncedSubId && !s.is_archived && !isPlaceholderSubjectName(s.name));
           if (found) {
