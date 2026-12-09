@@ -20,19 +20,21 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { ProCrown } from '../../components/common/ProCrown';
-import { useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Logo } from '../../components/Logo';
 import { useAuth } from '../../context/AuthContext';
 import { usePremium } from '../../context/PremiumContext';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { RankCrestBadge } from '../../components/common/RankCrestBadge';
-import { RankTierName } from '../../lib/rankedSystem';
+import { RankBadge } from '../../components/common/RankBadge';
+import { RankTierName, getRankBadgePath } from '../../lib/rankedSystem';
 import { useRazorpayCheckout } from '../../hooks/useRazorpayCheckout';
 import { PAYMENTS_ENABLED } from '../../config/billing';
 import { updateNativeStatusBar, registerBackButtonHandler, isNativeApp } from '../../lib/native-feel';
 import { ProAvatarRing } from '../../components/ui/ProAvatarRing';
 import { UserAvatar } from '../../components/common/UserAvatar';
 import { FlairCrown } from '../../components/common/FlairBadge';
+import { RestorePurchaseButton } from '../../components/billing/RestorePurchaseButton';
 
 const AndroidPremiumView = dynamic(
   () => import('../../components/premium/AndroidPremiumView').then((mod) => mod.AndroidPremiumView),
@@ -797,12 +799,12 @@ function HeroProductMockup({
         </div>
 
         {/* Card Footer: Live Telemetry Indicator */}
-        <div className="flex items-center justify-between rounded-xl bg-white/[0.03] border border-white/[0.05] p-2.5 text-[10px] font-mono text-white/60">
-          <span className="flex items-center gap-1.5 text-white">
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.03] border border-white/[0.05] px-3 py-2.5 text-[10px] font-mono text-white/60">
+          <span className="flex items-center gap-1.5 text-white shrink-0 whitespace-nowrap">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
             <span>Session in flow</span>
           </span>
-          <span className="text-[#E6C15A] font-bold">+18% Weekly Growth</span>
+          <span className="text-[#E6C15A] font-bold shrink-0 whitespace-nowrap">+18% Weekly Growth</span>
         </div>
       </div>
     </div>
@@ -819,6 +821,8 @@ function WebPremiumView() {
   const { isPremium, premiumUntil, loading: premiumLoading } = usePremium();
   const { userRank } = useRankTheme();
   const [activeThemeId, setActiveThemeId] = useState<string>('goldleaf');
+  const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly'>('yearly');
+  const [scrolled24, setScrolled24] = useState(false);
 
   // Dynamic Razorpay checkout & live plan rates
   const { plans, isProcessing, startCheckout } = useRazorpayCheckout();
@@ -832,6 +836,14 @@ function WebPremiumView() {
     Math.round((1 - yearlyAmount / (monthlyAmount * 12)) * 100)
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => setScrolled24(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   // Sync native status bar color and back button navigation
   useEffect(() => {
     updateNativeStatusBar('#0C0A06', true);
@@ -841,23 +853,31 @@ function WebPremiumView() {
     });
   }, [router]);
 
-  // Track if pricing section is visible on screen to hide mobile sticky bar
+  // Track if pricing / hero sections are visible on screen
+  const heroRef = useRef<HTMLElement>(null);
   const pricingRef = useRef<HTMLDivElement>(null);
+  const [isHeroVisible, setIsHeroVisible] = useState(true);
   const [isPricingVisible, setIsPricingVisible] = useState(false);
 
   useEffect(() => {
-    const el = pricingRef.current;
-    if (!el || typeof window === 'undefined') return;
+    const heroEl = heroRef.current;
+    const pricingEl = pricingRef.current;
+    if (typeof window === 'undefined') return;
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsPricingVisible(entry.isIntersecting);
-      },
-      { threshold: 0.1 }
-    );
+    const heroObs = heroEl
+      ? new IntersectionObserver(([entry]) => setIsHeroVisible(entry.isIntersecting), { threshold: 0.1 })
+      : null;
+    const pricingObs = pricingEl
+      ? new IntersectionObserver(([entry]) => setIsPricingVisible(entry.isIntersecting), { threshold: 0.1 })
+      : null;
 
-    observer.observe(el);
-    return () => observer.disconnect();
+    if (heroEl && heroObs) heroObs.observe(heroEl);
+    if (pricingEl && pricingObs) pricingObs.observe(pricingEl);
+
+    return () => {
+      heroObs?.disconnect();
+      pricingObs?.disconnect();
+    };
   }, []);
 
   // Smooth scroll helpers
@@ -888,11 +908,11 @@ function WebPremiumView() {
     DEMO_PREMIUM_THEMES[0];
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] selection:bg-[#E6C15A]/30 selection:text-[#F6EFD9] relative overflow-x-clip pb-24 lg:pb-12">
+    <div className="min-h-screen bg-[var(--bg)] lg:bg-[#0A0A0B] text-[var(--text)] selection:bg-[#E6C15A]/30 selection:text-[#F6EFD9] relative overflow-x-clip pb-24 lg:pb-24">
       {/* Barely visible SVG film grain (~3% opacity) */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[2] h-full w-full opacity-[0.03]"
+        className="pointer-events-none fixed inset-0 z-[2] h-full w-full opacity-[0.03] lg:opacity-[0.02]"
       >
         <filter id="premium-grain">
           <feTurbulence
@@ -905,33 +925,37 @@ function WebPremiumView() {
         <rect width="100%" height="100%" filter="url(#premium-grain)" />
       </svg>
 
-      {/* Dotted grid background */}
-      <div className="fixed inset-0 pointer-events-none bg-dot-grid opacity-30 z-0" />
+      {/* Dotted grid background (mobile/tablet) */}
+      <div className="fixed inset-0 pointer-events-none bg-dot-grid opacity-30 lg:opacity-0 z-0" />
 
-      {/* Two soft warm-gold radial ambient glows */}
+      {/* Warm gold radial glow behind hero */}
       <div
-        className="pointer-events-none fixed -top-24 left-1/4 h-[500px] w-[500px] -translate-x-1/2 rounded-full blur-[160px] opacity-20 z-0"
+        className="pointer-events-none fixed -top-24 left-1/4 lg:left-2/3 h-[500px] w-[500px] lg:h-[640px] lg:w-[640px] -translate-x-1/2 rounded-full blur-[160px] opacity-20 lg:opacity-25 z-0"
         style={{ backgroundColor: '#E6C15A' }}
       />
       <div
-        className="pointer-events-none fixed top-1/2 right-0 h-[450px] w-[450px] rounded-full blur-[160px] opacity-15 z-0"
+        className="pointer-events-none fixed top-1/2 right-0 h-[450px] w-[450px] rounded-full blur-[160px] opacity-15 lg:opacity-0 z-0"
         style={{ backgroundColor: '#E6C15A' }}
       />
 
-      {/* Slim Top Navigation Bar with exact app safe-area padding and native styling */}
-      <header className="sticky top-0 z-40 w-full border-b border-white/[0.08] bg-[#0C0A06]/95 backdrop-blur-xl pt-[max(env(safe-area-inset-top,0px),10px)] pb-2.5 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+      {/* Top Navigation Bar: transparent on desktop until scrolled 24px; borderless */}
+      <header
+        className={`sticky top-0 z-40 w-full pt-[max(env(safe-area-inset-top,0px),10px)] lg:pt-4 pb-2.5 lg:pb-4 px-4 sm:px-6 transition-colors duration-250 border-b border-white/[0.08] bg-[#0C0A06]/95 backdrop-blur-xl lg:border-b-0 ${
+          scrolled24 ? 'lg:bg-[#0A0A0B]/80 lg:backdrop-blur-xl' : 'lg:bg-transparent lg:backdrop-blur-none'
+        }`}
+      >
+        <div className="max-w-6xl lg:max-w-[1200px] mx-auto flex items-center justify-between">
           <Link
             href="/dashboard"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] border border-white/10 text-white/80 hover:text-white transition-all text-xs font-hud font-bold tracking-wider group cursor-pointer active:scale-95 shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 lg:px-3 lg:py-2 rounded-xl lg:rounded-full bg-white/[0.05] lg:bg-transparent hover:bg-white/[0.08] border border-white/10 lg:border-transparent text-white/80 hover:text-white transition-all text-xs font-hud font-bold tracking-wider group cursor-pointer active:scale-95 shrink-0"
           >
-            <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-1" />
-            <Logo className="w-4 h-4" />
-            <span className="hidden xs:inline">DASHBOARD</span>
+            <ArrowLeft className="w-3.5 h-3.5 lg:w-4 lg:h-4 transition-transform group-hover:-translate-x-1" />
+            <Logo className="w-4 h-4 lg:hidden" />
+            <span className="hidden xs:inline lg:hidden">DASHBOARD</span>
           </Link>
 
           {/* Centered Brand Title */}
-          <div className="flex items-center gap-1.5 font-hud font-black text-xs sm:text-sm tracking-wider uppercase text-white/90">
+          <div className="flex items-center gap-1.5 font-hud font-black text-xs sm:text-sm lg:text-base tracking-wider uppercase text-white/90">
             <ProCrown size={18} variant="gold" />
             <span>study.io <span className="text-[#E6C15A]">PRO</span></span>
           </div>
@@ -955,7 +979,7 @@ function WebPremiumView() {
               <button
                 type="button"
                 onClick={handleScrollToPricing}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[10px] font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-sm shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1 lg:px-4 lg:py-1.5 rounded-xl lg:rounded-full text-[10px] lg:text-xs font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-sm shrink-0"
                 style={{ background: PREMIUM_GOLD_GRADIENT }}
               >
                 <ProCrown size={13} variant="mono" />
@@ -966,18 +990,19 @@ function WebPremiumView() {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pb-28 sm:pb-32 lg:pb-16">
+      <main className="relative z-10 max-w-6xl lg:max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-10 pb-28 sm:pb-32 lg:pb-24">
         {/* ═══════════════════════════════════════════════════════════════════
             SECTION 1: ASYMMETRIC HERO
             ═══════════════════════════════════════════════════════════════════ */}
         <section
+          ref={heroRef}
           aria-labelledby="hero-heading"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center pt-10 sm:pt-16 pb-12 sm:pb-16"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center pt-10 sm:pt-16 lg:pt-16 pb-12 sm:pb-16 lg:pb-[120px]"
         >
           {/* Left Column: Text & Buttons */}
-          <div className="lg:col-span-7 flex flex-col items-start text-left">
+          <div className="lg:col-span-6 flex flex-col items-start text-left">
             {/* Small Gold Pill */}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[rgba(230,193,90,0.3)] bg-[#E6C15A]/10 text-[10px] font-hud font-bold uppercase tracking-widest text-[#E6C15A] mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[rgba(230,193,90,0.3)] bg-[#E6C15A]/10 text-[10px] font-hud font-bold uppercase tracking-widest text-[#E6C15A] mb-5">
               <ProCrown size={13} variant="gold" />
               <span>Premium</span>
             </div>
@@ -985,7 +1010,7 @@ function WebPremiumView() {
             {/* Display Headline */}
             <h1
               id="hero-heading"
-              className="text-4xl sm:text-5xl lg:text-6xl font-hud font-black tracking-tight leading-[1.08] text-transparent bg-clip-text"
+              className="text-4xl sm:text-5xl lg:text-[72px] xl:text-[84px] font-hud font-black tracking-tight leading-[1.08] lg:leading-[0.98] text-transparent bg-clip-text"
               style={{
                 backgroundImage: PREMIUM_GOLD_GRADIENT,
               }}
@@ -993,20 +1018,20 @@ function WebPremiumView() {
               Study with an unfair advantage.
             </h1>
 
-            {/* Subline strictly 10 words or fewer */}
-            <p className="mt-3.5 text-base sm:text-lg text-white/70 max-w-lg leading-snug">
+            {/* Subline */}
+            <p className="mt-4 lg:mt-6 text-base sm:text-lg lg:text-[18px] text-white/70 max-w-lg leading-snug lg:leading-relaxed">
               Themes, scenes, reports and flair for serious studiers.
             </p>
 
             {/* Action Buttons: Skeleton while loading to prevent upsell flash */}
-            <div className="mt-7 flex flex-wrap items-center gap-3" suppressHydrationWarning>
+            <div className="mt-7 lg:mt-9 flex flex-wrap items-center gap-3" suppressHydrationWarning>
               {premiumLoading ? (
                 <div className="h-11 w-36 rounded-2xl bg-white/10 animate-pulse" />
               ) : isPremium ? (
                 <button
                   type="button"
                   onClick={handleScrollToPricing}
-                  className="px-6 py-3 rounded-2xl font-hud font-bold text-xs uppercase tracking-wider text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-lg cursor-pointer flex items-center gap-2"
+                  className="px-6 py-3 lg:px-8 lg:py-4 rounded-2xl lg:rounded-full font-hud font-bold text-xs lg:text-sm uppercase tracking-wider text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-lg cursor-pointer flex items-center gap-2"
                   style={{ background: PREMIUM_GOLD_GRADIENT }}
                 >
                   <span>View your benefits</span>
@@ -1017,7 +1042,7 @@ function WebPremiumView() {
                   <button
                     type="button"
                     onClick={handleScrollToPricing}
-                    className="px-6 py-3 rounded-2xl font-hud font-extrabold text-xs uppercase tracking-wider text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-lg cursor-pointer flex items-center gap-2"
+                    className="px-6 py-3 lg:px-8 lg:py-4 rounded-2xl lg:rounded-full font-hud font-extrabold text-xs lg:text-sm uppercase tracking-wider text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-lg cursor-pointer flex items-center gap-2"
                     style={{ background: PREMIUM_GOLD_GRADIENT }}
                   >
                     <span>Get Premium</span>
@@ -1026,7 +1051,7 @@ function WebPremiumView() {
                   <button
                     type="button"
                     onClick={handleScrollToFeatures}
-                    className="px-5 py-3 rounded-2xl text-xs font-hud font-bold tracking-wider uppercase text-white/60 hover:text-white hover:bg-white/5 border border-white/10 transition-all cursor-pointer"
+                    className="px-5 py-3 lg:px-6 lg:py-4 rounded-2xl lg:rounded-full text-xs lg:text-sm font-hud font-bold tracking-wider uppercase text-white/60 hover:text-white hover:bg-white/5 border border-white/10 transition-all cursor-pointer"
                   >
                     See what&apos;s included
                   </button>
@@ -1034,47 +1059,84 @@ function WebPremiumView() {
               )}
             </div>
 
-            {/* True facts line: No fake timers or countdowns */}
-            <p className="mt-4 text-[11px] text-white/40">
+            {/* True facts line */}
+            <p className="mt-4 lg:mt-5 text-[11px] lg:text-xs text-white/40">
               Billed via Razorpay • Cancel renewal anytime in Settings
             </p>
           </div>
 
-          {/* Right Column: Floating CSS Product Mockup */}
-          <div className="lg:col-span-5 flex justify-center lg:justify-end">
-            <HeroProductMockup
-              tier={userRank.tier}
-              division={userRank.division}
-            />
+          {/* Right Column: Mobile single card vs Desktop Layered Showpiece */}
+          <div className="lg:col-span-6 flex justify-center lg:justify-end relative">
+            {/* Mobile & Tablet (<1024px) keeps exact existing HeroProductMockup */}
+            <div className="lg:hidden">
+              <HeroProductMockup
+                tier={userRank.tier}
+                division={userRank.division}
+              />
+            </div>
+
+            {/* Desktop (1024px+): Layered Showpiece matching Android Pro hero */}
+            <motion.div
+              animate={shouldReduceMotion ? undefined : { y: [-6, 6, -6] }}
+              transition={shouldReduceMotion ? undefined : { duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+              className="hidden lg:flex relative items-center justify-center w-full max-w-[520px] min-h-[420px]"
+            >
+              {/* Big soft gold glow */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-6 rounded-full blur-[90px] opacity-35"
+                style={{ background: 'radial-gradient(circle, #E6C15A 0%, transparent 70%)' }}
+              />
+
+              {/* Layered Showpiece: Rank badge floating in front + Scholar Pro / 25:00 card */}
+              <div className="relative z-10 flex items-center justify-center">
+                <div className="relative z-20 -mr-10 -mt-28 drop-shadow-[0_24px_48px_rgba(0,0,0,0.85)]">
+                  <RankBadge
+                    src={getRankBadgePath(`${userRank.tier} ${userRank.division}`.trim())}
+                    tier={String(userRank.tier || 'gold').toLowerCase()}
+                    division={userRank.division}
+                    size={136}
+                  />
+                </div>
+                <div className="relative z-10 shadow-[0_32px_80px_rgba(0,0,0,0.8)] rounded-3xl">
+                  <HeroProductMockup
+                    tier={userRank.tier}
+                    division={userRank.division}
+                  />
+                </div>
+              </div>
+            </motion.div>
           </div>
         </section>
 
         {/* ═══════════════════════════════════════════════════════════════════
-            SECTION 2: ALL PREMIUM FEATURES (Bento Grid)
+            SECTION 2: ALL PREMIUM FEATURES
+            Mobile/Tablet (<1024px): existing Bento Grid
+            Desktop (1024px+): borderless alternating story layout
             ═══════════════════════════════════════════════════════════════════ */}
         <section
           id="features"
           aria-labelledby="bento-heading"
-          className="pt-10 sm:pt-14 pb-16 sm:pb-20"
+          className="pt-10 sm:pt-14 lg:pt-0 pb-16 sm:pb-20 lg:pb-[120px]"
         >
-          <div className="text-center max-w-2xl mx-auto mb-10">
+          <div className="text-center max-w-2xl mx-auto mb-10 lg:mb-16">
             <span className="text-[10px] font-hud font-bold tracking-widest uppercase text-[#E6C15A] px-3 py-1 rounded-full border border-[rgba(230,193,90,0.3)] bg-[#E6C15A]/10">
               Complete Feature Suite
             </span>
-            <h2 id="bento-heading" className="mt-3 font-hud text-2xl sm:text-3xl font-black text-white tracking-tight">
+            <h2 id="bento-heading" className="mt-3 font-hud text-2xl sm:text-3xl lg:text-[48px] lg:leading-[1.08] font-black text-white tracking-tight">
               Every tool to elevate your discipline.
             </h2>
-            <p className="mt-2 text-xs sm:text-sm text-white/60">
+            <p className="mt-2 lg:mt-4 text-xs sm:text-sm lg:text-[17px] text-white/60 lg:text-white/70">
               Handcrafted luxury themes, atmospheric scenes, AI insights, and prestige recognition.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* ROW 1: 7 Luxury Themes (cols 1-7) with 100% Synced Title & Tab Controls */}
+          {/* Mobile & Tablet (<1024px) unchanged */}
+          <div className="grid grid-cols-1 lg:hidden gap-5">
             <BentoCard
               title={`7 Luxury Themes — ${currentTheme.name}`}
               caption={currentTheme.desc}
-              className="lg:col-span-7 min-h-[250px] sm:min-h-[270px]"
+              className="min-h-[250px] sm:min-h-[270px]"
               isPremium={isPremium}
               href="/dashboard"
               delayIndex={0}
@@ -1082,11 +1144,10 @@ function WebPremiumView() {
               <ThemesDemo activeThemeId={activeThemeId} onSelectTheme={setActiveThemeId} />
             </BentoCard>
 
-            {/* ROW 1: Focus Scenes (cols 8-12) */}
             <BentoCard
               title="Animated focus scenes"
               caption="Atmospheric living environments for deep flow & serenity."
-              className="lg:col-span-5 min-h-[250px] sm:min-h-[270px]"
+              className="min-h-[250px] sm:min-h-[270px]"
               isPremium={isPremium}
               href="/dashboard"
               delayIndex={1}
@@ -1094,11 +1155,10 @@ function WebPremiumView() {
               <FocusScenesDemo />
             </BentoCard>
 
-            {/* ROW 2: Pro Avatars & Study Room Flairs (cols 1-6) */}
             <BentoCard
               title="Pro avatars & study room flairs"
               caption="Exclusive Cyber Visor avatar and glowing animated focus rings in study rooms."
-              className="lg:col-span-6 min-h-[250px] sm:min-h-[270px]"
+              className="min-h-[250px] sm:min-h-[270px]"
               isPremium={isPremium}
               href="/dashboard"
               delayIndex={2}
@@ -1106,11 +1166,10 @@ function WebPremiumView() {
               <ScholarAvatarsDemo />
             </BentoCard>
 
-            {/* ROW 2: Scholar Crown (cols 7-12) */}
             <BentoCard
               title="Verified scholar badge"
               caption="Distinctive gold verified crest beside your name everywhere."
-              className="lg:col-span-6 min-h-[250px] sm:min-h-[270px]"
+              className="min-h-[250px] sm:min-h-[270px]"
               isPremium={isPremium}
               href="/?tab=leaderboard"
               delayIndex={3}
@@ -1118,11 +1177,10 @@ function WebPremiumView() {
               <ScholarCrownDemo />
             </BentoCard>
 
-            {/* ROW 3: Weekly Report (cols 1-6) */}
             <BentoCard
               title="Weekly report card"
               caption="This week vs last, subject focus balance at a glance."
-              className="lg:col-span-6 min-h-[240px] sm:min-h-[260px]"
+              className="min-h-[240px] sm:min-h-[260px]"
               isPremium={isPremium}
               href="/dashboard"
               delayIndex={4}
@@ -1130,17 +1188,78 @@ function WebPremiumView() {
               <WeeklyReportDemo />
             </BentoCard>
 
-            {/* ROW 3: Time Travel (cols 7-12) */}
             <BentoCard
               title="Historical time travel"
               caption="Browse every past day and month with full session archives."
-              className="lg:col-span-6 min-h-[240px] sm:min-h-[260px]"
+              className="min-h-[240px] sm:min-h-[260px]"
               isPremium={isPremium}
               href="/dashboard"
               delayIndex={5}
             >
               <TimeTravelDemo />
             </BentoCard>
+          </div>
+
+          {/* Desktop (1024px+): Borderless Alternating Story Layout */}
+          <div className="hidden lg:block border-t border-white/[0.08] divide-y divide-white/[0.08]">
+            {[
+              {
+                title: `7 Luxury Themes — ${currentTheme.name}`,
+                caption: currentTheme.desc,
+                visual: <ThemesDemo activeThemeId={activeThemeId} onSelectTheme={setActiveThemeId} />,
+              },
+              {
+                title: 'Animated focus scenes',
+                caption: 'Atmospheric living environments for deep flow & serenity.',
+                visual: <FocusScenesDemo />,
+              },
+              {
+                title: 'Pro avatars & study room flairs',
+                caption: 'Exclusive Cyber Visor avatar and glowing animated focus rings in study rooms.',
+                visual: <ScholarAvatarsDemo />,
+              },
+              {
+                title: 'Verified scholar badge',
+                caption: 'Distinctive gold verified crest beside your name everywhere.',
+                visual: <ScholarCrownDemo />,
+              },
+              {
+                title: 'Weekly report card',
+                caption: 'This week vs last, subject focus balance at a glance.',
+                visual: <WeeklyReportDemo />,
+              },
+              {
+                title: 'Historical time travel',
+                caption: 'Browse every past day and month with full session archives.',
+                visual: <TimeTravelDemo />,
+              },
+            ].map((story, idx) => {
+              const visualFirst = idx % 2 === 0;
+              return (
+                <motion.article
+                  key={idx}
+                  initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(16px)' }}
+                  whileInView={{ opacity: 1, transform: 'translateY(0px)' }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: 'easeOut' }}
+                  className="grid grid-cols-12 gap-14 items-center py-20"
+                >
+                  <div className={visualFirst ? 'col-span-7 order-1' : 'col-span-7 order-2'}>
+                    <div className="w-full min-h-[280px] flex items-center justify-center">
+                      <div className="w-full max-w-[540px]">{story.visual}</div>
+                    </div>
+                  </div>
+                  <div className={visualFirst ? 'col-span-5 order-2 text-left' : 'col-span-5 order-1 text-left'}>
+                    <h3 className="font-hud text-[44px] leading-[1.06] font-black text-white tracking-tight">
+                      {story.title}
+                    </h3>
+                    <p className="mt-4 text-[17px] leading-relaxed text-white/70">
+                      {story.caption}
+                    </p>
+                  </div>
+                </motion.article>
+              );
+            })}
           </div>
         </section>
 
@@ -1191,21 +1310,22 @@ function WebPremiumView() {
               </div>
             </div>
           ) : (
-            /* Free Users: Monthly & Yearly Cards */
+            /* Free Users: Mobile/Tablet 2 cards vs Desktop Android-style Segmented Toggle */
             <div className="max-w-2xl mx-auto">
-              <div className="text-center mb-8">
+              <div className="text-center mb-8 lg:mb-10">
                 <h2
                   id="pricing-heading"
-                  className="font-hud text-2xl font-bold text-white"
+                  className="font-hud text-2xl lg:text-[48px] lg:leading-[1.08] font-bold text-white"
                 >
                   Membership
                 </h2>
-                <p className="mt-1 text-xs text-white/50">
+                <p className="mt-1 lg:mt-3 text-xs lg:text-[17px] text-white/50 lg:text-white/70">
                   Straightforward plans. All features included.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-left">
+              {/* Mobile & Tablet (<1024px) unchanged */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-5 text-left">
                 {/* Monthly Plan */}
                 <div
                   className="rounded-3xl bg-white/[0.03] p-6 flex flex-col justify-between"
@@ -1288,20 +1408,129 @@ function WebPremiumView() {
                   </button>
                 </div>
               </div>
+
+              {/* Desktop (1024px+): Android-style Segmented Monthly | Yearly Toggle */}
+              <div className="hidden lg:flex flex-col items-center gap-6 max-w-lg mx-auto">
+                <div className="relative w-full h-14 rounded-2xl bg-white/[0.04] border border-white/10 p-1.5 flex items-center select-none">
+                  <div
+                    className="absolute top-1.5 bottom-1.5 w-[calc(50%-6px)] rounded-xl transition-transform duration-250 ease-out"
+                    style={{
+                      background: PREMIUM_GOLD_GRADIENT,
+                      transform:
+                        selectedPlan === 'yearly'
+                          ? 'translateX(calc(100% + 6px))'
+                          : 'translateX(0px)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlan('monthly')}
+                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center cursor-pointer ${
+                      selectedPlan === 'monthly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlan('yearly')}
+                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                      selectedPlan === 'yearly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    <span>Yearly</span>
+                    {savingPercentage > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          selectedPlan === 'yearly'
+                            ? 'bg-black/20 text-[#1A1405]'
+                            : 'bg-[#E6C15A]/20 text-[#E6C15A]'
+                        }`}
+                      >
+                        Save {savingPercentage}%
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-col items-center text-center gap-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-6xl font-extrabold text-white tracking-tight">
+                      {selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}
+                    </span>
+                    <span className="text-base font-mono text-white/60">
+                      {selectedPlan === 'yearly' ? '/ yr' : '/ mo'}
+                    </span>
+                  </div>
+                  <p className="text-sm text-white/60">
+                    {selectedPlan === 'yearly'
+                      ? 'Billed annually. Best value.'
+                      : 'Billed monthly. Cancel anytime.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startCheckout(selectedPlan)}
+                  disabled={isProcessing || !PAYMENTS_ENABLED}
+                  className="w-full min-h-[54px] rounded-full text-sm font-hud font-bold uppercase tracking-wider text-[#1A1405] transition-all cursor-pointer hover:opacity-95 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-xl"
+                  style={{ background: PREMIUM_GOLD_GRADIENT }}
+                >
+                  {isProcessing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : selectedPlan === 'yearly' ? (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>Subscribe Yearly</span>
+                    </>
+                  ) : (
+                    <span>Subscribe Monthly</span>
+                  )}
+                </button>
+
+                <p className="text-xs text-white/40">
+                  Billed via Razorpay • Cancel renewal anytime in Settings
+                </p>
+              </div>
+
+              <RestorePurchaseButton className="mt-6" />
             </div>
           )}
         </section>
       </main>
 
-      {/* ═══════════════════════════════════════════════════════════════════
-          MOBILE STICKY BOTTOM BAR (Free Users Only, Hidden When Pricing Visible)
-          ═══════════════════════════════════════════════════════════════════ */}
+      {/* Mobile Sticky Bottom Bar (<1024px) */}
       {!isPremium && !premiumLoading && !isPricingVisible && (
         <div className="fixed bottom-0 left-0 right-0 z-50 pt-3 px-4 pb-[max(env(safe-area-inset-bottom,0px)+12px,28px)] bg-[var(--bg)]/95 backdrop-blur-xl border-t border-white/10 lg:hidden shadow-[0_-8px_24px_rgba(0,0,0,0.5)]">
           <button
             type="button"
             onClick={handleScrollToPricing}
             className="w-full py-3.5 rounded-xl font-hud font-bold text-xs uppercase tracking-wider text-[#1A1405] shadow-lg cursor-pointer flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+            style={{ background: PREMIUM_GOLD_GRADIENT }}
+          >
+            <span>Get Premium</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Desktop Floating Glass Bottom CTA Bar (1024px+, visible after hero scrolls out of view) */}
+      {!isPremium && !premiumLoading && !isHeroVisible && !isPricingVisible && (
+        <div className="hidden lg:flex fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,720px)] rounded-full bg-[#0A0A0B]/85 backdrop-blur-xl border border-white/15 pl-6 pr-2.5 py-2.5 items-center justify-between shadow-[0_20px_50px_rgba(0,0,0,0.8)]">
+          <div className="flex items-center gap-2.5">
+            <ProCrown size={18} variant="gold" />
+            <span className="font-hud text-sm font-bold text-white">
+              study.io <span className="text-[#E6C15A]">PRO</span>
+            </span>
+            <span className="text-xs text-white/50">•</span>
+            <span className="text-xs text-white/70 font-mono">
+              {selectedPlan === 'yearly' ? `${yearlyFormatted} / yr` : `${monthlyFormatted} / mo`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleScrollToPricing}
+            className="px-6 py-2.5 rounded-full font-hud font-extrabold text-xs uppercase tracking-wider text-[#1A1405] shadow-md cursor-pointer flex items-center gap-2 hover:opacity-95 active:scale-[0.98] transition-all"
             style={{ background: PREMIUM_GOLD_GRADIENT }}
           >
             <span>Get Premium</span>

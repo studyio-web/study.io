@@ -1,22 +1,18 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
 import { getRazorpayClient, getPlanIds } from '@/lib/server/razorpay';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
+import { getAuthenticatedBillingUser } from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Authenticate user
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    // 1. Authenticate user (Bearer token or SSR cookie)
+    const user = await getAuthenticatedBillingUser(req);
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -57,6 +53,8 @@ export async function POST(req: NextRequest) {
       customer_notify: 1,
       notes: {
         user_id: user.id,
+        userId: user.id,
+        ...(user.email ? { user_email: user.email } : {}),
         plan,
       },
     });
@@ -69,19 +67,21 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Track subscription creation state in public.subscriptions
-    const supabaseAdmin = getSupabaseAdmin();
-    await supabaseAdmin.from('subscriptions').upsert(
-      {
-        user_id: user.id,
-        provider: 'razorpay',
-        provider_subscription_id: subscription.id,
-        plan,
-        status: subscription.status || 'created',
-        cancel_at_cycle_end: false,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    );
+    await withSupabaseAdminFallback(async (client) => {
+      const res = await client.from('subscriptions').upsert(
+        {
+          user_id: user.id,
+          provider: 'razorpay',
+          provider_subscription_id: subscription.id,
+          plan,
+          status: subscription.status || 'created',
+          cancel_at_cycle_end: false,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+      return { data: res.data, error: res.error };
+    });
 
     return NextResponse.json({
       subscriptionId: subscription.id,

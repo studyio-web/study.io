@@ -134,6 +134,43 @@ export function calculatePremiumUntil({
 }
 
 /**
+ * Best-effort sync of Pro flags onto public.profiles (ignores missing columns via 42703).
+ */
+async function syncProfileProState(
+  runAdmin: typeof withSupabaseAdminFallback,
+  {
+    userId,
+    isPro,
+    plan,
+    premiumUntilIso,
+  }: {
+    userId: string;
+    isPro: boolean;
+    plan?: 'monthly' | 'yearly' | null;
+    premiumUntilIso?: string | null;
+  }
+) {
+  try {
+    const profilePatch: Record<string, any> = {
+      is_pro: isPro,
+      is_premium: isPro,
+      premium_until: isPro ? premiumUntilIso || null : null,
+      ...(plan ? { plan } : {}),
+    };
+    const { error } = await runAdmin(async (client) => {
+      const res = await client.from('profiles').update(profilePatch).eq('id', userId);
+      return { data: res.data, error: res.error };
+    });
+    if (error && error.code === '42703') {
+      // Optional columns not present on profiles in this deployment; subscriptions table is authoritative
+      return;
+    }
+  } catch {
+    // Non-fatal: subscriptions table is authoritative for PremiumContext
+  }
+}
+
+/**
  * Core synchronization routine: fetches the subscription from Razorpay and updates
  * public.subscriptions in Supabase with calculated grace period and status.
  */
@@ -141,13 +178,14 @@ export async function syncSubscriptionRecord({
   userId,
   subscriptionId,
   cancelAtCycleEndOverride,
+  adminRunner = withSupabaseAdminFallback,
 }: {
   userId: string;
   subscriptionId: string;
   cancelAtCycleEndOverride?: boolean;
+  adminRunner?: typeof withSupabaseAdminFallback;
 }) {
   const razorpay = getRazorpayClient();
-  const supabaseAdmin = getSupabaseAdmin();
 
   // 1. Fetch live subscription object from Razorpay
   const rzpSub = (await razorpay.subscriptions.fetch(subscriptionId)) as unknown as RazorpaySubscriptionEntity;
@@ -156,11 +194,14 @@ export async function syncSubscriptionRecord({
   }
 
   // 2. Fetch existing subscription record to preserve plan if needed
-  const { data: existingSub } = await supabaseAdmin
-    .from('subscriptions')
-    .select('plan, cancel_at_cycle_end')
-    .eq('user_id', userId)
-    .maybeSingle();
+  const { data: existingSub } = await adminRunner(async (client) => {
+    const res = await client
+      .from('subscriptions')
+      .select('plan, cancel_at_cycle_end')
+      .eq('user_id', userId)
+      .maybeSingle();
+    return { data: res.data, error: res.error };
+  });
 
   const plan = resolvePlan(rzpSub, existingSub?.plan);
   const status = rzpSub.status || 'unknown';
@@ -191,22 +232,31 @@ export async function syncSubscriptionRecord({
     updated_at: new Date().toISOString(),
   };
 
-  const { error: upsertError } = await supabaseAdmin
-    .from('subscriptions')
-    .upsert(payload, { onConflict: 'user_id' });
+  const { error: upsertError } = await adminRunner(async (client) => {
+    const res = await client.from('subscriptions').upsert(payload, { onConflict: 'user_id' });
+    return { data: res.data, error: res.error };
+  });
 
   if (upsertError) {
     throw new Error(`Failed to update subscription in database: ${upsertError.message}`);
   }
+
+  const isPremium = premiumUntil.getTime() > Date.now();
+  await syncProfileProState(adminRunner, {
+    userId,
+    isPro: isPremium,
+    plan,
+    premiumUntilIso: payload.premium_until,
+  });
 
   return {
     userId,
     subscriptionId,
     plan,
     status,
-    premiumUntil: premiumUntil.toISOString(),
+    premiumUntil: payload.premium_until,
     cancelAtCycleEnd,
-    isPremium: premiumUntil.getTime() > Date.now(),
+    isPremium,
   };
 }
 
@@ -219,13 +269,14 @@ export async function upsertOrderPaymentSubscription({
   paymentId,
   plan,
   paidAtSeconds,
+  adminRunner = withSupabaseAdminFallback,
 }: {
   userId: string;
   paymentId: string;
   plan: 'monthly' | 'yearly';
   paidAtSeconds?: number | null;
+  adminRunner?: typeof withSupabaseAdminFallback;
 }) {
-  const supabaseAdmin = getSupabaseAdmin();
   const baseMs =
     paidAtSeconds && paidAtSeconds > 0 ? paidAtSeconds * 1000 : Date.now();
   const days = plan === 'yearly' ? 365 : 30;
@@ -242,7 +293,7 @@ export async function upsertOrderPaymentSubscription({
     updated_at: new Date().toISOString(),
   };
 
-  const { error: upsertError } = await withSupabaseAdminFallback(async (client) => {
+  const { error: upsertError } = await adminRunner(async (client) => {
     const res = await client
       .from('subscriptions')
       .upsert(payload, { onConflict: 'user_id' });
@@ -251,7 +302,7 @@ export async function upsertOrderPaymentSubscription({
 
   if (upsertError) {
     console.warn('[billing] subscriptions upsert failed, trying select+update/insert:', upsertError.message);
-    const { data: existing } = await withSupabaseAdminFallback(async (client) => {
+    const { data: existing } = await adminRunner(async (client) => {
       const res = await client
         .from('subscriptions')
         .select('user_id')
@@ -261,7 +312,7 @@ export async function upsertOrderPaymentSubscription({
     });
 
     if (existing) {
-      const { error: updateError } = await withSupabaseAdminFallback(async (client) => {
+      const { error: updateError } = await adminRunner(async (client) => {
         const res = await client
           .from('subscriptions')
           .update(payload)
@@ -272,7 +323,7 @@ export async function upsertOrderPaymentSubscription({
         throw new Error(`Failed to update subscription: ${updateError.message}`);
       }
     } else {
-      const { error: insertError } = await withSupabaseAdminFallback(async (client) => {
+      const { error: insertError } = await adminRunner(async (client) => {
         const res = await client.from('subscriptions').insert(payload);
         return { data: res.data, error: res.error };
       });
@@ -282,14 +333,22 @@ export async function upsertOrderPaymentSubscription({
     }
   }
 
+  const isPremium = premiumUntil.getTime() > Date.now();
+  await syncProfileProState(adminRunner, {
+    userId,
+    isPro: isPremium,
+    plan,
+    premiumUntilIso: payload.premium_until,
+  });
+
   return {
     userId,
     subscriptionId: paymentId,
     plan,
     status: 'active',
-    premiumUntil: premiumUntil.toISOString(),
+    premiumUntil: payload.premium_until,
     cancelAtCycleEnd: false,
-    isPremium: premiumUntil.getTime() > Date.now(),
+    isPremium,
   };
 }
 
@@ -415,4 +474,402 @@ export async function getAuthenticatedBillingUser(req?: NextRequest | Request) {
   } catch {}
 
   return null;
+}
+
+export interface WebhookProcessResult {
+  status: number;
+  received: boolean;
+  idempotent?: boolean;
+  unmatched?: boolean;
+  skippedStale?: boolean;
+  result: string;
+  userId?: string | null;
+  error?: string;
+}
+
+async function logPaymentEvent(
+  adminRunner: typeof withSupabaseAdminFallback,
+  entry: {
+    event_id: string;
+    event_type: string;
+    user_id: string | null;
+    payment_id: string | null;
+    subscription_id: string | null;
+    result: string;
+    error?: string | null;
+    payload?: any;
+  }
+) {
+  try {
+    const { error } = await adminRunner(async (client) => {
+      const res = await client.from('payment_events').insert({
+        event_id: entry.event_id,
+        event_type: entry.event_type,
+        user_id: entry.user_id || null,
+        payment_id: entry.payment_id || null,
+        subscription_id: entry.subscription_id || null,
+        result: entry.result,
+        error: entry.error || null,
+        payload: entry.payload ?? null,
+      });
+      return { data: res.data, error: res.error };
+    });
+    if (error && error.code !== '42P01') {
+      console.warn('[billing] payment_events log failed:', error.message);
+    }
+  } catch {}
+}
+
+async function hasProcessedEvent(
+  adminRunner: typeof withSupabaseAdminFallback,
+  eventId: string
+): Promise<boolean> {
+  const { data: processed, error } = await adminRunner(async (client) => {
+    const res = await client
+      .from('processed_payment_events')
+      .select('event_id')
+      .eq('event_id', eventId)
+      .maybeSingle();
+    return { data: res.data, error: res.error };
+  });
+  if (!error && processed) return true;
+
+  if (error?.code === '42P01') {
+    const { data: legacy } = await adminRunner(async (client) => {
+      const res = await client.from('billing_events').select('id').eq('id', eventId).maybeSingle();
+      return { data: res.data, error: res.error };
+    });
+    return Boolean(legacy);
+  }
+  return false;
+}
+
+async function markEventProcessed(
+  adminRunner: typeof withSupabaseAdminFallback,
+  eventId: string,
+  eventType: string,
+  eventPayload: any
+): Promise<void> {
+  const { error } = await adminRunner(async (client) => {
+    const res = await client.from('processed_payment_events').insert({
+      event_id: eventId,
+      event_type: eventType,
+      processed_at: new Date().toISOString(),
+    });
+    return { data: res.data, error: res.error };
+  });
+
+  if (error && error.code === '42P01') {
+    const { error: legacyErr } = await adminRunner(async (client) => {
+      const res = await client.from('billing_events').insert({
+        id: eventId,
+        type: eventType,
+        payload: eventPayload,
+        received_at: new Date().toISOString(),
+      });
+      return { data: res.data, error: res.error };
+    });
+    if (legacyErr && legacyErr.code !== '23505') {
+      throw new Error(`Failed to mark event processed: ${legacyErr.message}`);
+    }
+    return;
+  }
+
+  if (error && error.code !== '23505') {
+    throw new Error(`Failed to record processed_payment_events: ${error.message}`);
+  }
+}
+
+async function resolveWebhookUserId(
+  adminRunner: typeof withSupabaseAdminFallback,
+  {
+    notes,
+    subId,
+    email,
+  }: {
+    notes: Record<string, any>;
+    subId?: string;
+    email?: string;
+  }
+): Promise<string | null> {
+  const rawNoteUid = String(notes.user_id || notes.userId || '').trim();
+  if (rawNoteUid && rawNoteUid !== 'anonymous' && rawNoteUid !== 'guest') {
+    return rawNoteUid;
+  }
+
+  if (subId) {
+    const { data: matchingSub } = await adminRunner(async (client) => {
+      const res = await client
+        .from('subscriptions')
+        .select('user_id')
+        .eq('provider_subscription_id', subId)
+        .maybeSingle();
+      return { data: res.data, error: res.error };
+    });
+    if (matchingSub?.user_id) return matchingSub.user_id;
+  }
+
+  const cleanEmail = (email || notes.user_email || '').trim().toLowerCase();
+  if (cleanEmail) {
+    const { data: prof } = await adminRunner(async (client) => {
+      const res = await client
+        .from('profiles')
+        .select('id')
+        .ilike('email', cleanEmail)
+        .maybeSingle();
+      return { data: res.data, error: res.error };
+    });
+    if (prof?.id) return prof.id;
+  }
+
+  return null;
+}
+
+/**
+ * Processes a verified Razorpay webhook event idempotently.
+ * Returns 200 ONLY after database writes succeed; returns 500 on DB failure so Razorpay retries.
+ */
+export async function processRazorpayWebhookEvent({
+  eventId,
+  eventType,
+  event,
+  adminRunner = withSupabaseAdminFallback,
+}: {
+  eventId: string;
+  eventType: string;
+  event: any;
+  adminRunner?: typeof withSupabaseAdminFallback;
+}): Promise<WebhookProcessResult> {
+  const subEntity = event.payload?.subscription?.entity;
+  const paymentEntity = event.payload?.payment?.entity;
+  const orderEntity = event.payload?.order?.entity;
+  const refundEntity = event.payload?.refund?.entity;
+
+  const subId: string =
+    subEntity?.id || paymentEntity?.subscription_id || '';
+  const paymentId: string =
+    paymentEntity?.id || refundEntity?.payment_id || orderEntity?.id || '';
+
+  const notes: Record<string, any> =
+    (subEntity?.notes && Object.keys(subEntity.notes).length > 0
+      ? subEntity.notes
+      : paymentEntity?.notes && Object.keys(paymentEntity.notes).length > 0
+      ? paymentEntity.notes
+      : orderEntity?.notes) || {};
+
+  const email: string =
+    paymentEntity?.email || subEntity?.customer_email || notes.user_email || '';
+
+  try {
+    // 1. Idempotency check
+    if (await hasProcessedEvent(adminRunner, eventId)) {
+      return { status: 200, received: true, idempotent: true, result: 'idempotent' };
+    }
+
+    // 2. Match user (user_id first, subscription lookup, then email fallback)
+    const userId = await resolveWebhookUserId(adminRunner, { notes, subId, email });
+
+    const isRefundEvent =
+      eventType === 'payment.refunded' ||
+      eventType === 'refund.created' ||
+      eventType === 'refund.processed';
+    const isSubLifecycleEvent = eventType.startsWith('subscription.');
+    const isPaymentOrderEvent =
+      eventType === 'payment.captured' || eventType === 'order.paid';
+
+    if (!isRefundEvent && !isSubLifecycleEvent && !isPaymentOrderEvent) {
+      await markEventProcessed(adminRunner, eventId, eventType, event);
+      await logPaymentEvent(adminRunner, {
+        event_id: eventId,
+        event_type: eventType,
+        user_id: userId,
+        payment_id: paymentId || null,
+        subscription_id: subId || null,
+        result: 'ignored_event_type',
+        payload: event,
+      });
+      return { status: 200, received: true, result: 'ignored_event_type', userId };
+    }
+
+    if (!userId) {
+      console.error(
+        `[billing/webhook] UNMATCHED_USER for event=${eventType} eventId=${eventId} paymentId=${paymentId} subId=${subId} email=${email}`
+      );
+      await logPaymentEvent(adminRunner, {
+        event_id: eventId,
+        event_type: eventType,
+        user_id: null,
+        payment_id: paymentId || null,
+        subscription_id: subId || null,
+        result: 'unmatched_user',
+        error: 'Could not match webhook event to any user_id or email',
+        payload: event,
+      });
+      return {
+        status: 200,
+        received: true,
+        unmatched: true,
+        result: 'unmatched_user',
+        userId: null,
+      };
+    }
+
+    // 3. Out-of-order guard: ignore older events when DB already holds a strictly newer state
+    const eventCreatedSec = Number(event.created_at || 0);
+    if (eventCreatedSec > 0) {
+      const { data: existingSub } = await adminRunner(async (client) => {
+        const res = await client
+          .from('subscriptions')
+          .select('updated_at')
+          .eq('user_id', userId)
+          .maybeSingle();
+        return { data: res.data, error: res.error };
+      });
+      const existingUpdatedMs = existingSub?.updated_at ? new Date(existingSub.updated_at).getTime() : 0;
+      if (existingUpdatedMs > eventCreatedSec * 1000) {
+        await markEventProcessed(adminRunner, eventId, eventType, event);
+        await logPaymentEvent(adminRunner, {
+          event_id: eventId,
+          event_type: eventType,
+          user_id: userId,
+          payment_id: paymentId || null,
+          subscription_id: subId || null,
+          result: 'skipped_stale',
+          payload: event,
+        });
+        return { status: 200, received: true, skippedStale: true, result: 'skipped_stale', userId };
+      }
+    }
+
+    // 4. Apply state transition
+    const updatedAtIso = eventCreatedSec > 0
+      ? new Date(eventCreatedSec * 1000).toISOString()
+      : new Date().toISOString();
+
+    if (isRefundEvent) {
+      const nowIso = new Date().toISOString();
+      const { error: refundErr } = await adminRunner(async (client) => {
+        const res = await client.from('subscriptions').upsert(
+          {
+            user_id: userId,
+            provider: 'razorpay',
+            provider_subscription_id: subId || paymentId || 'refunded',
+            plan: notes.plan === 'yearly' ? 'yearly' : 'monthly',
+            status: 'refunded',
+            premium_until: nowIso,
+            cancel_at_cycle_end: true,
+            updated_at: updatedAtIso,
+          },
+          { onConflict: 'user_id' }
+        );
+        return { data: res.data, error: res.error };
+      });
+      if (refundErr) {
+        throw new Error(`Refund DB update failed: ${refundErr.message}`);
+      }
+      await syncProfileProState(adminRunner, { userId, isPro: false, premiumUntilIso: nowIso });
+    } else if (isSubLifecycleEvent && subId) {
+      if (subEntity) {
+        const plan = resolvePlan(subEntity);
+        const status =
+          eventType === 'subscription.expired'
+            ? 'expired'
+            : eventType === 'subscription.halted'
+            ? 'halted'
+            : eventType === 'subscription.cancelled'
+            ? 'cancelled'
+            : subEntity.status || 'active';
+
+        const isRevokedImmediate = status === 'expired' || status === 'halted';
+        const premiumUntil = isRevokedImmediate
+          ? new Date()
+          : calculatePremiumUntil({
+              currentEndSeconds: subEntity.current_end,
+              plan,
+              status,
+            });
+        const isCancelled =
+          eventType === 'subscription.cancelled' ||
+          status === 'cancelled' ||
+          isRevokedImmediate ||
+          Boolean(subEntity.cancel_at_cycle_end);
+
+        const { error: subErr } = await adminRunner(async (client) => {
+          const res = await client.from('subscriptions').upsert(
+            {
+              user_id: userId,
+              provider: 'razorpay',
+              provider_subscription_id: subId,
+              plan,
+              status,
+              premium_until: premiumUntil.toISOString(),
+              cancel_at_cycle_end: isCancelled,
+              updated_at: updatedAtIso,
+            },
+            { onConflict: 'user_id' }
+          );
+          return { data: res.data, error: res.error };
+        });
+        if (subErr) {
+          throw new Error(`Subscription DB upsert failed: ${subErr.message}`);
+        }
+        await syncProfileProState(adminRunner, {
+          userId,
+          isPro: !isRevokedImmediate && premiumUntil.getTime() > Date.now(),
+          plan,
+          premiumUntilIso: premiumUntil.toISOString(),
+        });
+      } else {
+        await syncSubscriptionRecord({
+          userId,
+          subscriptionId: subId,
+          adminRunner,
+        });
+      }
+    } else if (isPaymentOrderEvent) {
+      const amount = Number(paymentEntity?.amount || orderEntity?.amount || 0);
+      const plan: 'monthly' | 'yearly' =
+        notes.plan === 'yearly' || amount >= 90000 ? 'yearly' : 'monthly';
+      await upsertOrderPaymentSubscription({
+        userId,
+        paymentId: paymentId || `pay_${Date.now()}`,
+        plan,
+        paidAtSeconds: paymentEntity?.created_at || orderEntity?.created_at,
+        adminRunner,
+      });
+    }
+
+    // 5. Mark processed ONLY AFTER DB write succeeds, and log success
+    await markEventProcessed(adminRunner, eventId, eventType, event);
+    await logPaymentEvent(adminRunner, {
+      event_id: eventId,
+      event_type: eventType,
+      user_id: userId,
+      payment_id: paymentId || null,
+      subscription_id: subId || null,
+      result: 'processed',
+      payload: event,
+    });
+
+    return { status: 200, received: true, result: 'processed', userId };
+  } catch (err: any) {
+    const errMsg = err?.message || String(err);
+    console.error(`[billing/webhook] Processing failed for ${eventType} (${eventId}):`, errMsg);
+    await logPaymentEvent(adminRunner, {
+      event_id: eventId,
+      event_type: eventType,
+      user_id: null,
+      payment_id: paymentId || null,
+      subscription_id: subId || null,
+      result: 'error',
+      error: errMsg,
+      payload: event,
+    });
+    return {
+      status: 500,
+      received: false,
+      result: 'error',
+      error: errMsg,
+    };
+  }
 }

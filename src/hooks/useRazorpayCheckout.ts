@@ -185,13 +185,26 @@ export function useRazorpayCheckout() {
           return;
         }
 
-        // 2. Call /api/create-order
+        // 2. Call /api/create-order (include Bearer token so Android WebView attaches verified user_id)
+        const createHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const { getSupabase } = await import('../lib/supabase');
+          const supabase = getSupabase();
+          if (supabase) {
+            const { data } = await supabase.auth.getSession();
+            if (data?.session?.access_token) {
+              createHeaders['Authorization'] = `Bearer ${data.session.access_token}`;
+            }
+          }
+        } catch {}
+
         const createRes = await fetch('/api/create-order', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: createHeaders,
           body: JSON.stringify({
             plan,
             userId: user.id,
+            email: user.email || '',
             amount: plan === 'yearly' ? 99900 : 9900,
             currency: 'INR',
           }),

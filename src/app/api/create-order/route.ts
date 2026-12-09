@@ -1,7 +1,7 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { getRazorpayClient } from '@/lib/server/razorpay';
-import { createClient } from '@/lib/supabaseServer';
+import { getAuthenticatedBillingUser } from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,16 +29,17 @@ export async function POST(req: NextRequest) {
 
     const currency: string = (body.currency || 'INR').toUpperCase();
 
-    // Optional user identification from cookie session or body
-    let userId = body.userId || '';
+    // Identify user from Bearer token / SSR cookie first, fallback to body.userId
+    let userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    let userEmail = typeof body.email === 'string' ? body.email.trim() : '';
     try {
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user?.id) userId = user.id;
+      const authedUser = await getAuthenticatedBillingUser(req);
+      if (authedUser?.id) {
+        userId = authedUser.id;
+        userEmail = authedUser.email || userEmail;
+      }
     } catch {
-      // Allow guest/fallback
+      // Allow fallback if provided
     }
 
     const receipt = (
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
     const notes = {
       plan: body.plan || (amount >= 90000 ? 'yearly' : 'monthly'),
       userId: userId || 'anonymous',
+      user_id: userId || 'anonymous',
+      ...(userEmail ? { user_email: userEmail } : {}),
       app: 'study.io',
       ...(typeof body.notes === 'object' && body.notes !== null ? body.notes : {}),
     };

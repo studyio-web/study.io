@@ -18,6 +18,7 @@ import { useAuth } from '../../context/AuthContext';
 import { RankCrestBadge } from '../common/RankCrestBadge';
 import { UserAvatar } from '../common/UserAvatar';
 import { ProCrown } from '../common/ProCrown';
+import { RestorePurchaseButton } from '../billing/RestorePurchaseButton';
 import { FlairCrown } from '../common/FlairBadge';
 import { ProAvatarRing } from '../ui/ProAvatarRing';
 import { getRankTier } from '../../lib/ranks';
@@ -929,6 +930,7 @@ export function AndroidPremiumView({
           <ShieldCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <span>Cancel anytime · Secure checkout via Razorpay</span>
         </div>
+        {!isPremium && <RestorePurchaseButton className="mt-4" />}
       </main>
 
       {/* ═════════════════════════════════════════════════════════════════════
