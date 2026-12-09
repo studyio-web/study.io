@@ -82,26 +82,9 @@ const OnboardingFlow = dynamic(
   { ssr: false }
 );
 
-const SeasonalGreetingBanner = dynamic(
-  () => import('../seasonal/SeasonalGreetingBanner').then((mod) => mod.SeasonalGreetingBanner),
-  { ssr: false }
-);
-
-import { useSeason, isSeasonalGreetingDismissed, dismissSeasonalGreeting } from '../../lib/seasonConfig';
-
 export function StudyDashboard() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { needsOnboarding } = useStudyMode();
-  const { active: seasonActive, seasonYear } = useSeason();
-  const [isGreetingDismissed, setIsGreetingDismissed] = useState(true);
-
-  useEffect(() => {
-    if (!seasonActive) {
-      setIsGreetingDismissed(true);
-      return;
-    }
-    setIsGreetingDismissed(isSeasonalGreetingDismissed(user?.id, seasonYear));
-  }, [seasonActive, user?.id, seasonYear]);
   useRankTheme(); // Hydrate CSS custom properties globally for current session
 
   // Seamlessly keep the URL aligned with /dashboard without triggering a router navigation delay on startup
@@ -399,16 +382,6 @@ export function StudyDashboard() {
           />
         )}
 
-        {/* One-time Seasonal Greeting Banner */}
-        {seasonActive && !seasonRecap && !isGreetingDismissed && (
-          <SeasonalGreetingBanner
-            onDismiss={() => {
-              dismissSeasonalGreeting(user?.id, seasonYear);
-              setIsGreetingDismissed(true);
-            }}
-          />
-        )}
-
         {/* Main Content Area with Mobile Swipe Navigation */}
         <main
           className={`w-full flex flex-col items-center relative z-10 flex-1 min-h-0 overflow-hidden pt-0 pb-0 ${
@@ -423,7 +396,7 @@ export function StudyDashboard() {
             {{
               timer: (
                 <ErrorBoundary fallbackTitle="Focus Timer">
-                  <StudyTimer isActiveTab={activeTab === 'timer'} />
+                  <StudyTimer />
                 </ErrorBoundary>
               ),
               tasks: (

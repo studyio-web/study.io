@@ -1,10 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { usePremium } from './PremiumContext';
 import { THEMES, ThemeOption, DEFAULT_THEME_ID, DEFAULT_THEME } from '../lib/themes';
 import { setActiveAppTheme } from '../lib/themeColorManager';
-import { useSeason } from '../lib/seasonConfig';
 export { THEMES, DEFAULT_THEME_ID, DEFAULT_THEME };
 export type { ThemeOption };
 export { useThemeColorOverride } from '../hooks/useThemeColorOverride';
@@ -29,12 +28,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [themeId, setThemeId] = useState<string>(DEFAULT_THEME_ID);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const { isPremium, loading: entitlementsLoading } = usePremium();
-  const { active: seasonActive } = useSeason();
-
-  const availableThemes = useMemo(
-    () => (seasonActive ? THEMES : THEMES.filter((t) => !t.isSeasonal)),
-    [seasonActive]
-  );
 
   // Read saved theme on mount
   useEffect(() => {
@@ -42,7 +35,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       const saved = localStorage.getItem('studyio-theme');
       const targetTheme = THEMES.find(t => t.id === saved);
-      if (saved && targetTheme && (!targetTheme.isSeasonal || seasonActive)) {
+      if (saved && targetTheme) {
         setThemeId(saved);
         document.documentElement.dataset.theme = saved;
         if (targetTheme.scheme === 'light') {
@@ -63,7 +56,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       document.documentElement.dataset.theme = DEFAULT_THEME_ID;
       setActiveAppTheme(DEFAULT_THEME.themeColor, DEFAULT_THEME.scheme);
     }
-  }, [seasonActive]);
+  }, []);
 
   // Soft gating: If the saved theme is premium and the user is not premium,
   // apply the fallback theme "rank" in memory only AFTER entitlements have finished loading,
@@ -134,7 +127,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [themeId]);
 
   const setTheme = useCallback((id: string) => {
-    const targetTheme = availableThemes.find(t => t.id === id);
+    const targetTheme = THEMES.find(t => t.id === id);
     if (!targetTheme) return;
 
     // A free user clicking a premium theme is prevented from applying it
@@ -167,10 +160,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
 
     setThemeId(targetId);
-  }, [isPremium, availableThemes]);
+  }, [isPremium]);
 
   return (
-    <ThemeContext.Provider value={{ theme: themeId, setTheme, themes: availableThemes, isMounted }}>
+    <ThemeContext.Provider value={{ theme: themeId, setTheme, themes: THEMES, isMounted }}>
       {children}
     </ThemeContext.Provider>
   );

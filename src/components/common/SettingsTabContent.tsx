@@ -24,13 +24,11 @@ import { RankCrestBadge } from './RankCrestBadge';
 import { ThemePicker } from '../settings/ThemePicker';
 import { SettingsPlanSection } from '../settings/SettingsPlanSection';
 import { SettingsStudyModeSection } from '../settings/SettingsStudyModeSection';
-import { useSeason } from '../../lib/seasonConfig';
 
 export function SettingsTabContent() {
   const { user, deleteAccount } = useAuth();
   const { isPremium, refresh } = usePremium();
   const { theme, userRank, totalRP } = useRankTheme();
-  const { inSeason, enabled: seasonalEnabled, setEnabled: setSeasonalEnabled } = useSeason();
 
   // Refresh entitlements whenever settings tab is mounted
   useEffect(() => {
@@ -212,48 +210,6 @@ export function SettingsTabContent() {
           />
         </button>
       </div>
-
-      {/* Seasonal Decorations Switch (shown only during active holiday window) */}
-      {inSeason && (
-        <div className="p-5 rounded-2xl hud-surface border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border border-[var(--border)] bg-[var(--accent-soft)]"
-              style={{ color: 'var(--accent)' }}
-            >
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-hud font-bold text-[var(--text)] tracking-wider uppercase">
-                SEASONAL DECORATIONS
-              </div>
-              <div className="text-[11px] text-[var(--text-dim)] mt-0.5">
-                Snowfall, holiday garland, avatar hat, seasonal theme &amp; scene
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={seasonalEnabled}
-            onClick={() => {
-              setSeasonalEnabled(!seasonalEnabled);
-              if (hapticsActive) hapticMedium();
-            }}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none self-start sm:self-auto ${
-              seasonalEnabled ? 'bg-emerald-500' : 'bg-zinc-700'
-            }`}
-            title={seasonalEnabled ? 'Disable seasonal decorations' : 'Enable seasonal decorations'}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                seasonalEnabled ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-      )}
 
       {/* Section: Privacy & Security Charter */}
       <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between gap-3">

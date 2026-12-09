@@ -10,7 +10,6 @@ import { ScenePicker, ScenePreviewPill } from '../focus/ScenePicker';
 import { AtmospherePicker } from '../focus/AtmospherePicker';
 import { useAtmosphere } from '../focus/useAtmosphere';
 import { AVAILABLE_SCENES, getSceneById } from '../focus/scenes/registry';
-import { useSeason } from '../../lib/seasonConfig';
 import { useStudyMode } from '../../context/StudyModeContext';
 import { hapticTick, hapticMedium } from '@/lib/haptics';
 import { Capacitor } from '@capacitor/core';
@@ -135,11 +134,6 @@ export function FocusModeModal() {
   const [isIdle, setIsIdle] = useState(false);
   const isIdleRef = useRef(false);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const { active: seasonActive } = useSeason();
-  const visibleScenes = React.useMemo(
-    () => (seasonActive ? AVAILABLE_SCENES : AVAILABLE_SCENES.filter((s) => !s.seasonal)),
-    [seasonActive]
-  );
   const [isAtmosphereOpen, setIsAtmosphereOpen] = useState(false);
   const [isAnimated, setIsAnimated] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -299,7 +293,7 @@ export function FocusModeModal() {
         return;
       }
 
-      const keys = visibleScenes.map((s) => s.id);
+      const keys = AVAILABLE_SCENES.map((s) => s.id);
       const curIndex = keys.indexOf(activeSceneId);
 
       if (e.key === 'ArrowRight') {
@@ -329,7 +323,6 @@ export function FocusModeModal() {
     handlePause,
     handleResume,
     handleStart,
-    visibleScenes,
   ]);
 
   if (!isFocusModeOpen) return null;
@@ -354,9 +347,7 @@ export function FocusModeModal() {
   const isBreak = timerMode === 'pomodoro' && pomodoroPhase !== 'work';
 
   // Scene ambient text glow matching design concept
-  const rawScene = getSceneById(activeSceneId);
-  const effectiveSceneId = rawScene.seasonal && !seasonActive ? 'default' : activeSceneId;
-  const activeScene = getSceneById(effectiveSceneId);
+  const activeScene = getSceneById(activeSceneId);
   const sceneGlow = isBreak
     ? 'rgba(59, 130, 246, 0.4)'
     : activeScene?.glow || 'rgba(255,170,120,.45)';
@@ -376,7 +367,7 @@ export function FocusModeModal() {
     >
       {/* 1. Animated / Living Focus Scene Layer (z-0, pointer-events none; paused while picker is open) */}
       <FocusSceneLayer
-        sceneId={effectiveSceneId}
+        sceneId={activeSceneId}
         dim={dim}
         isAnimated={isAnimated}
         isPaused={isPickerOpen || isAtmosphereOpen}
@@ -417,7 +408,7 @@ export function FocusModeModal() {
         }}
       >
         {/* Soft GPU-accelerated ambient glow layer behind clock (only for living scenes) */}
-        {effectiveSceneId !== 'default' && (
+        {activeSceneId !== 'default' && (
           <div
             className="absolute inset-0 -z-10 pointer-events-none scale-125 transition-colors duration-500 ease-out"
             style={{
@@ -596,7 +587,7 @@ export function FocusModeModal() {
       <ScenePicker
         isOpen={isPickerOpen}
         onClose={() => setIsPickerOpen(false)}
-        activeSceneId={effectiveSceneId}
+        activeSceneId={activeSceneId}
         onSelectScene={(id) => selectScene(id)}
         dim={dim}
         onDimChange={setDim}

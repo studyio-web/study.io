@@ -1,18 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import dynamic from 'next/dynamic';
-import { useSeason } from '../../lib/seasonConfig';
-
-const SeasonalSnow = dynamic(
-  () => import('../seasonal/SeasonalSnow').then((m) => m.SeasonalSnow),
-  { ssr: false }
-);
-
-const SeasonalGarland = dynamic(
-  () => import('../seasonal/SeasonalGarland').then((m) => m.SeasonalGarland),
-  { ssr: false }
-);
 import { useStudy, showPushNotification, isPlaceholderSubjectName } from '../../context/StudyContext';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -123,9 +111,8 @@ const EMPTY_STATE_QUOTES = [
   "Small steps. Press Start whenever you're ready.",
 ];
 
-export function StudyTimer({ isActiveTab = true }: { isActiveTab?: boolean }) {
+export function StudyTimer() {
   const dailyQuote = getDailyQuote();
-  const { active: seasonActive } = useSeason();
   const { user, isLoading, updateProfile } = useAuth();
   const { firstSessionHintVisible, dismissFirstSessionHint } = useIntro();
   const { isFocus, loading: studyModeLoading } = useStudyMode();
@@ -161,7 +148,6 @@ export function StudyTimer({ isActiveTab = true }: { isActiveTab?: boolean }) {
     saveAndStartBreak,
     skipPomodoroBreak,
     startPomodoroBreak,
-    isFocusModeOpen,
     setIsFocusModeOpen,
     startTimer,
     pauseTimer,
@@ -2370,38 +2356,8 @@ export function StudyTimer({ isActiveTab = true }: { isActiveTab?: boolean }) {
     };
   }, [isLoading, user?.streakDays, overviewTodaySeconds, todaySessions.length, lockedEmptyQuote]);
 
-  const isOverlayOrModalOpen = Boolean(
-    isFocusModeOpen ||
-    isAmbientMenuOpen ||
-    isManageSubjectsOpen ||
-    isStrictConfigOpen ||
-    isPermissionModalOpen ||
-    isAllowedAppsModalOpen ||
-    isStrictWarningModalOpen ||
-    isEditingCountdown ||
-    isAlarmSetupOpen ||
-    isAlarmRinging ||
-    isStillStudyingPromptOpen ||
-    isResetConfirmOpen
-  );
-  const hideSeasonalForLockOrAlarm = Boolean(
-    isAlarmRinging ||
-    isStrictConfigOpen ||
-    isPermissionModalOpen ||
-    isAllowedAppsModalOpen ||
-    isStrictWarningModalOpen ||
-    (isStudying && isStrictMode)
-  );
-  const isSeasonalPaused = !isActiveTab || isOverlayOrModalOpen;
-
   return (
     <div className="max-w-[520px] w-full h-full max-h-full mx-auto flex flex-col items-center justify-between px-3 sm:px-6 pt-1 sm:pt-2 pb-1 select-none relative overflow-hidden">
-      {seasonActive && !hideSeasonalForLockOrAlarm && (
-        <SeasonalSnow paused={isSeasonalPaused} />
-      )}
-      {seasonActive && !hideSeasonalForLockOrAlarm && (
-        <SeasonalGarland paused={isSeasonalPaused} />
-      )}
       {/* Subject Manager Modal */}
       {isManageSubjectsOpen && (
         <ErrorBoundary

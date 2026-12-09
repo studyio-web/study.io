@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useCallback, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { AVAILABLE_SCENES, FocusScene } from './scenes/registry';
 import { Check } from 'lucide-react';
 import { ProCrown } from '../common/ProCrown';
 import { registerBackButtonHandler } from '@/lib/native-feel';
-import { useSeason } from '@/lib/seasonConfig';
 
 interface ScenePickerProps {
   isOpen: boolean;
@@ -32,11 +31,6 @@ export function ScenePicker({
   onToggleAnimation,
 }: ScenePickerProps) {
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const { active: seasonActive } = useSeason();
-  const visibleScenes = useMemo(
-    () => (seasonActive ? AVAILABLE_SCENES : AVAILABLE_SCENES.filter((s) => !s.seasonal)),
-    [seasonActive]
-  );
   const dimSliderRef = useRef<HTMLInputElement | null>(null);
   const dimPercentRef = useRef<HTMLSpanElement | null>(null);
   const dimRafRef = useRef<number | null>(null);
@@ -111,7 +105,7 @@ export function ScenePicker({
       const currentIndex = rowRefs.current.findIndex((el) => el === activeElement);
       if (currentIndex === -1) return;
 
-      const total = visibleScenes.length;
+      const total = AVAILABLE_SCENES.length;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
@@ -124,7 +118,7 @@ export function ScenePicker({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, handleClose, visibleScenes.length]);
+  }, [isOpen, handleClose]);
 
   const handleDimInput = useCallback((e: React.FormEvent<HTMLInputElement>) => {
     const val = parseInt(e.currentTarget.value, 10);
@@ -163,7 +157,7 @@ export function ScenePicker({
         className="fixed z-50 rounded-2xl bg-[#0E0E10] border border-white/[0.1] shadow-2xl p-2 text-white max-h-[min(70dvh,420px)] overflow-y-auto overscroll-contain animate-in fade-in slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
       >
         <div className="flex flex-col gap-0.5">
-          {visibleScenes.map((scene: FocusScene, index: number) => {
+          {AVAILABLE_SCENES.map((scene: FocusScene, index: number) => {
             const isSelected = activeSceneId === scene.id;
             const isLocked = scene.premium && !isPremium;
 
@@ -187,25 +181,18 @@ export function ScenePicker({
                     className="w-8 h-5 rounded-md overflow-hidden shrink-0 border border-white/10 bg-black"
                     style={{ background: scene.thumbnail }}
                   >
-                    {!scene.seasonal && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={`/images/scenes/${scene.id}.webp`}
-                        alt=""
-                        width={32}
-                        height={20}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover block"
-                      />
-                    )}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/images/scenes/${scene.id}.webp`}
+                      alt=""
+                      width={32}
+                      height={20}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover block"
+                    />
                   </div>
                   <span className="text-[13px] font-sans truncate">{scene.name}</span>
-                  {scene.seasonal && (
-                    <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-[#123524] text-[#C9A86A] border border-[#C9A86A]/30 shrink-0">
-                      Seasonal
-                    </span>
-                  )}
                   {scene.premium && (
                     <ProCrown size={12} variant="gold" className="shrink-0" />
                   )}

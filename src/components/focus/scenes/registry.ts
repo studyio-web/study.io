@@ -6,7 +6,6 @@ export interface FocusScene {
   glow: string; // Clock text-shadow ambient glow color
   thumbnail: string; // Rich multi-layer CSS gradient fallback
   disabled?: boolean;
-  seasonal?: boolean;
 }
 
 export const FOCUS_SCENES: readonly FocusScene[] = [
@@ -62,16 +61,6 @@ export const FOCUS_SCENES: readonly FocusScene[] = [
     glow: 'rgba(255, 150, 50, 0.48)',
     thumbnail:
       'radial-gradient(circle at 50% 85%, #ff9800 0%, #e65100 25%, transparent 60%), linear-gradient(180deg, #040814 0%, #0c1527 50%, #1b263b 85%, #282035 100%)',
-  },
-  {
-    id: 'christmas_night',
-    name: 'Christmas night',
-    description: 'Snowy cabin with a warm lit window.',
-    premium: false,
-    seasonal: true,
-    glow: 'rgba(245, 185, 81, 0.35)',
-    thumbnail:
-      'radial-gradient(circle at 60% 68%, rgba(245,185,81,0.55) 0%, transparent 32%), linear-gradient(180deg, #060913 0%, #0d1a26 55%, #122320 82%, #1d2a2d 100%)',
   },
   // Compatibility entries for previously saved choices
   {
