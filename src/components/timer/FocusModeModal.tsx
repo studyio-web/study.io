@@ -402,16 +402,6 @@ export function FocusModeModal() {
           isolation: 'isolate',
         }}
       >
-        {/* Deep contrast backdrop scrim to guarantee 100% crystal clarity over living scenes */}
-        {activeSceneId !== 'default' && (
-          <div
-            className="absolute inset-0 -z-20 pointer-events-none scale-150 rounded-full"
-            style={{
-              background: 'radial-gradient(ellipse 70% 60% at 50% 50%, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.4) 45%, transparent 75%)',
-            }}
-          />
-        )}
-
         {/* Soft GPU-accelerated ambient glow layer behind clock (only for living scenes) */}
         {activeSceneId !== 'default' && (
           <div
