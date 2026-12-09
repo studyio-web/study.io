@@ -181,7 +181,13 @@ export async function applyScholarProfileUpdate(
     }
 
     // Retry cleanly if any optional schema column (e.g. onboarding_done / username_updated_at / daily_goal_minutes) is absent
-    if (upsertError && upsertError.code === '42703') {
+    const isMissingColumnError = Boolean(
+      upsertError &&
+        (upsertError.code === '42703' ||
+          upsertError.code === 'PGRST204' ||
+          /Could not find the '.*' column/i.test(upsertError.message || ''))
+    );
+    if (isMissingColumnError) {
       const {
         onboarding_done: _o,
         username_updated_at: _u,

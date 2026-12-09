@@ -10,6 +10,7 @@ import {
   Globe,
   Compass,
   ChevronLeft,
+  ChevronRight,
   ChevronDown,
   Plus,
   Minus,
@@ -47,6 +48,24 @@ interface StudyRoomsTabProps {
 
 const MY_ROOMS_CACHE_PREFIX = 'studyio_my_rooms_cache_';
 const EXPLORER_ROOMS_CACHE_KEY = 'studyio_explorer_rooms_cache';
+
+const ROOM_TILE_PALETTE = [
+  { text: '#E6C15A', bg: 'rgba(230, 193, 90, 0.14)', border: 'rgba(230, 193, 90, 0.28)', glow: 'rgba(230, 193, 90, 0.18)' }, // Gold
+  { text: '#34D399', bg: 'rgba(52, 211, 153, 0.14)', border: 'rgba(52, 211, 153, 0.28)', glow: 'rgba(52, 211, 153, 0.16)' }, // Emerald
+  { text: '#38BDF8', bg: 'rgba(56, 189, 248, 0.14)', border: 'rgba(56, 189, 248, 0.28)', glow: 'rgba(56, 189, 248, 0.16)' }, // Cyan
+  { text: '#818CF8', bg: 'rgba(129, 140, 248, 0.14)', border: 'rgba(129, 140, 248, 0.28)', glow: 'rgba(129, 140, 248, 0.16)' }, // Indigo
+  { text: '#A78BFA', bg: 'rgba(167, 139, 250, 0.14)', border: 'rgba(167, 139, 250, 0.28)', glow: 'rgba(167, 139, 250, 0.16)' }, // Violet
+  { text: '#FB7185', bg: 'rgba(251, 113, 133, 0.14)', border: 'rgba(251, 113, 133, 0.28)', glow: 'rgba(251, 113, 133, 0.16)' }, // Rose
+  { text: '#FBBF24', bg: 'rgba(251, 191, 36, 0.14)', border: 'rgba(251, 191, 36, 0.28)', glow: 'rgba(251, 191, 36, 0.16)' }, // Amber
+];
+
+function getRoomTileStyle(name: string) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return ROOM_TILE_PALETTE[Math.abs(hash) % ROOM_TILE_PALETTE.length];
+}
 
 function loadCachedExplorerRooms(): any[] {
   if (typeof window === 'undefined') return [];
@@ -1182,370 +1201,328 @@ CREATE POLICY "Hosts can update their own study rooms"
   }
 
   return (
-    <div className="w-full h-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 pb-28 md:pb-28 scrollbar-thin text-[var(--text)]">
-      <div className="w-full max-w-[1100px] mx-auto flex flex-col gap-6 relative">
+    <div className="w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-5 lg:pt-[120px] pb-28 md:pb-28 text-white relative">
+      {/* Soft gold radial glow behind page header */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[min(780px,100%)] h-[260px] opacity-60"
+        style={{
+          background: 'radial-gradient(ellipse 65% 60% at 50% 10%, rgba(230, 193, 90, 0.14), transparent 72%)',
+        }}
+      />
+
+      <div className="w-full max-w-[960px] mx-auto flex flex-col gap-7 relative z-10">
         {isExploreView ? (
           /* ══════════════════════════════════════════════════════════ */
-          /* EXPLORE ROOMS WINDOW                                       */
+          /* EXPLORE ROOMS SCREEN                                       */
           /* ══════════════════════════════════════════════════════════ */
           <>
-            {/* Header for Explore Rooms Window */}
-            <div className="w-full flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
-              <div className="flex items-center gap-3 sm:gap-4">
+            {/* Back row above title */}
+            <div className="flex flex-col gap-4">
+              <div>
                 <button
                   type="button"
                   onClick={() => setIsExploreView(false)}
-                  className="p-2 sm:px-3 sm:py-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 flex items-center gap-1.5 font-hud-mono text-xs uppercase"
-                  title="Back to My Rooms"
+                  aria-label="Back to rooms"
+                  className="inline-flex items-center gap-1.5 h-11 px-3 -ml-3 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-white/[0.05] active:scale-[0.98] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">MY ROOMS</span>
+                  <span>Rooms</span>
                 </button>
-                <div>
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text)] font-sans">
-                    Explore Rooms
-                  </h1>
-                  <p className="text-sm text-[var(--text-dim)] mt-1 font-mono">
-                    Discover available focus halls to join, or launch a new room
-                  </p>
-                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Refresh icon button */}
-                <button
-                  type="button"
-                  onClick={() => refreshAll(true)}
-                  disabled={isLoadingExplorer}
-                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
-                  title="Refresh room telemetry"
-                  aria-label="Refresh room telemetry"
-                >
-                  <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[var(--accent)]' : ''}`} />
-                </button>
+              {/* Title + Desktop Actions */}
+              <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-white">
+                      Explore Rooms
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => refreshAll(true)}
+                      disabled={isLoadingExplorer}
+                      className="md:hidden w-11 h-11 shrink-0 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                      title="Refresh rooms"
+                      aria-label="Refresh rooms"
+                    >
+                      <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                    </button>
+                  </div>
+                  <p className="text-[15px] md:text-[17px] text-white/65 mt-2 leading-relaxed">
+                    Discover available focus halls to join, or launch a new room.
+                  </p>
+                </div>
 
-                {/* CREATE ROOM OPTION */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPrivateCreate(false);
-                    setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
-                    setIsCreateModalOpen(true);
-                  }}
-                  className="px-3.5 py-2 rounded-lg transition-colors duration-150 flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm font-hud-mono text-xs font-bold uppercase tracking-wider"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  title="Create Room"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>CREATE ROOM</span>
-                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => refreshAll(true)}
+                    disabled={isLoadingExplorer}
+                    className="hidden md:flex w-11 h-11 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    title="Refresh rooms"
+                    aria-label="Refresh rooms"
+                  >
+                    <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPrivateCreate(false);
+                      setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
+                      setIsCreateModalOpen(true);
+                    }}
+                    className="w-full md:w-auto h-12 md:h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_20px_rgba(230,193,90,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                    title="Create room"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>Create room</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Loading Spinner (only when no cached/loaded rooms exist yet) */}
-            {isLoadingExplorer && explorerRooms.length === 0 && (
-              <div className="flex items-center justify-center py-4 text-neutral-400 gap-2 text-xs font-hud-mono uppercase tracking-wider">
-                <RotateCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                <span>SYNCING TELEMETRY...</span>
+            {/* Loading Shimmer Rows */}
+            {isLoadingExplorer && explorerRooms.length === 0 ? (
+              <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <div key={idx} className="py-4 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      <div className="w-12 h-12 rounded-[14px] bg-white/[0.06] shrink-0" />
+                      <div className="space-y-2 flex-1 max-w-[240px]">
+                        <div className="h-4 w-3/4 rounded bg-white/[0.07]" />
+                        <div className="h-3.5 w-1/2 rounded bg-white/[0.05]" />
+                      </div>
+                    </div>
+                    <div className="w-16 h-10 rounded-[12px] bg-white/[0.06] shrink-0" />
+                  </div>
+                ))}
               </div>
-            )}
-
-            {/* Search & Filter Bar */}
-            {(unjoinedExplorerRooms.length > 0 || !isLoadingExplorer) && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm focus-within:border-[var(--accent)]/50 focus-within:ring-1 focus-within:ring-[var(--accent)]/20 transition-colors duration-150 relative z-10">
-                  <div className="flex-1 flex items-center gap-3 px-1">
-                    <Search className="w-5 h-5 text-[var(--text-dim)] flex-shrink-0" />
+            ) : (
+              <div className="space-y-6">
+                {/* Search Pill + Filter Chips */}
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+                  <div className="flex-1 lg:max-w-[420px] h-12 px-4 rounded-full bg-white/[0.04] border border-white/[0.1] focus-within:border-[#E6C15A]/60 focus-within:bg-white/[0.06] transition-colors duration-150 flex items-center gap-3">
+                    <Search className="w-4 h-4 text-white/50 shrink-0" aria-hidden="true" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search available rooms by name or 6-digit access code..."
-                      className="w-full bg-transparent text-sm sm:text-base text-[var(--text)] placeholder:text-[var(--text-dim)] focus:outline-none font-sans py-1"
+                      placeholder="Search by name or 6-digit code"
+                      aria-label="Search by name or 6-digit code"
+                      className="w-full bg-transparent text-[15px] text-white placeholder:text-white/45 focus:outline-none"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="text-[var(--text-dim)] hover:text-[var(--text)] p-1 cursor-pointer"
+                        aria-label="Clear search"
+                        className="w-9 h-9 -mr-2 rounded-full text-white/55 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pl-2 sm:pl-0 sm:border-l sm:border-[var(--border)] pt-2 sm:pt-0 border-t border-[var(--border)] sm:border-t-0">
-                    {(['all', 'public', 'private'] as const).map((ft) => (
-                      <button
-                        key={ft}
-                        type="button"
-                        onClick={() => setFilterType(ft)}
-                        className={`px-2.5 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-colors duration-150 cursor-pointer ${filterType === ft
-                            ? 'shadow-sm'
-                            : 'bg-fg/[0.04] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
-                          }`}
-                        style={filterType === ft ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' } : undefined}
-                      >
-                        {ft === 'all'
-                          ? `All (${unjoinedExplorerRooms.length})`
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
+                    {(['all', 'public', 'private'] as const).map((ft) => {
+                      const count =
+                        ft === 'all'
+                          ? unjoinedExplorerRooms.length
                           : ft === 'public'
-                            ? `Public (${unjoinedExplorerRooms.filter((r) => !r.is_private).length})`
-                            : `Protected (${unjoinedExplorerRooms.filter((r) => r.is_private).length})`}
-                      </button>
-                    ))}
+                            ? unjoinedExplorerRooms.filter((r) => !r.is_private).length
+                            : unjoinedExplorerRooms.filter((r) => r.is_private).length;
+                      const label = ft === 'all' ? 'All' : ft === 'public' ? 'Public' : 'Protected';
+                      const isSelected = filterType === ft;
+                      return (
+                        <button
+                          key={ft}
+                          type="button"
+                          onClick={() => setFilterType(ft)}
+                          className={`h-9 px-4 rounded-full text-[13px] font-medium shrink-0 inline-flex items-center gap-2 transition-[background-color,color,border-color,transform] duration-250 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
+                            isSelected
+                              ? 'bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] font-semibold'
+                              : 'bg-white/[0.04] border border-white/[0.1] text-white/70 hover:text-white hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <span>{label}</span>
+                          <span className={`font-mono text-[12px] ${isSelected ? 'text-[#0A0A0B]/80' : 'text-white/50'}`}>
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* Filtered Rooms List */}
+                {/* No Matching Rooms State */}
                 {filteredExplorerRooms.length === 0 ? (
-                  <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
-                      <svg
-                        className="w-14 h-14 mx-auto text-neutral-600 opacity-60"
-                        viewBox="0 0 64 64"
-                        fill="none"
-                      >
-                        <path
-                          d="M32 8L52 19.5V42.5L32 54L12 42.5V19.5L32 8Z"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinejoin="round"
-                        />
-                        <path
-                          d="M32 8V31M52 19.5L32 31M12 19.5L32 31M32 31V54"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <div className="font-hud-mono text-xs font-bold text-neutral-400 tracking-widest uppercase">
-                        NO MATCHING ROOMS FOUND
-                      </div>
-                      <p className="text-xs text-neutral-500 max-w-sm font-mono">
-                        {searchQuery
-                          ? `No telemetry records match query "${searchQuery}".`
-                          : 'No active focus rooms logged for this sector.'}
-                      </p>
-                      <div className="pt-2">
+                  <div className="py-16 md:py-20 flex flex-col items-center justify-center text-center">
+                    <svg
+                      className="w-16 h-16 text-[#E6C15A]/75 mb-4"
+                      viewBox="0 0 64 64"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <circle cx="28" cy="28" r="16" stroke="currentColor" strokeWidth="1.75" />
+                      <path d="M40 40L52 52" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                      <circle cx="28" cy="28" r="4" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.6" />
+                    </svg>
+                    <h2 className="font-hud text-[22px] md:text-[26px] font-bold text-white">
+                      No rooms match
+                    </h2>
+                    <p className="text-[15px] text-white/65 max-w-sm mt-2 leading-relaxed">
+                      {searchQuery
+                        ? `No active rooms match "${searchQuery}". Try another name or 6-digit code.`
+                        : 'No active focus rooms are open in this filter right now.'}
+                    </p>
+                    <div className="mt-6 flex items-center gap-3">
+                      {searchQuery && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setIsPrivateCreate(false);
-                            setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
-                            setIsCreateModalOpen(true);
-                          }}
-                          className="px-3.5 py-1.5 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-opacity duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
-                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                          onClick={() => setSearchQuery('')}
+                          className="h-11 px-5 rounded-[14px] bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.1] text-[14px] font-medium text-white cursor-pointer transition-colors"
                         >
-                          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                          CREATE ROOM
+                          Clear search
                         </button>
-                      </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPrivateCreate(false);
+                          setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
+                          setIsCreateModalOpen(true);
+                        }}
+                        className="h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[14px] font-semibold flex items-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150"
+                      >
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                        <span>Create room</span>
+                      </button>
                     </div>
+                  </div>
                 ) : (
-                  <div className="w-full bg-[var(--surface)] border border-[var(--border)] shadow-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
-                    {/* Column Headers (Desktop Only) */}
-                    <div className="hidden sm:flex px-4 sm:px-6 py-3 bg-[var(--surface-2)] text-[11px] sm:text-xs text-[var(--text-dim)] font-hud-mono uppercase tracking-wider items-center justify-between border-b border-[var(--border)] select-none">
-                      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <span className="w-7 text-center">#</span>
-                        <span>Room // Host</span>
-                      </div>
-                      <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
-                        <span className="w-16 sm:w-24 text-center sm:text-left">Members</span>
-                        <span className="w-16 sm:w-20 text-right">Action</span>
-                      </div>
-                    </div>
-
-                    {/* Rows */}
+                  <div className="border-t border-white/[0.08] min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:gap-x-8">
                     {filteredExplorerRooms.map((room, idx) => {
                       const isMember = myGroups.some((g) => g.id === room.id) || room.host_id === user?.id;
                       const isHost = room.host_id === user?.id;
                       const shortCode = room.short_code || room.id.slice(0, 6).toUpperCase();
                       const memberCount = room.room_members?.[0]?.count || 1;
+                      const maxCapacity = room.max_capacity || 4;
+                      const isFull = memberCount >= maxCapacity;
                       const initial = (room.name || 'R').trim().charAt(0).toUpperCase();
+                      const tile = getRoomTileStyle(room.name || 'Room');
+                      const staggerDelay = idx < 10 ? `${idx * 30}ms` : '0ms';
 
                       return (
                         <div
                           key={room.id}
-                          onClick={isMember ? () => setActiveRoomId(room.id) : undefined}
                           onPointerDown={() => prefetchRoomsMembers([room])}
-                          className={`relative w-full overflow-hidden transition-colors duration-150 border-l-2 ${isHost
-                              ? 'border-l-[var(--accent)] bg-fg/[0.04] hover:bg-fg/[0.06] cursor-pointer'
-                              : isMember
-                                ? 'border-l-emerald-400 bg-fg/[0.02] hover:bg-fg/[0.05] cursor-pointer'
-                                : 'border-l-transparent hover:bg-fg/[0.01]'
-                            }`}
+                          style={{ animationDelay: staggerDelay }}
+                          className="group animate-room-row-in border-b border-white/[0.08] min-h-[76px] py-3.5 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] transition-colors duration-150 flex items-center justify-between gap-3.5"
                         >
-                          {/* Mobile Card (< sm) */}
-                          <div className="flex sm:hidden items-center justify-between p-3.5 gap-3">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] border border-[var(--border)] flex-shrink-0 flex items-center justify-center font-mono font-bold text-sm text-[var(--accent)] bg-[var(--accent-soft)] shadow-sm">
-                                {initial}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="font-sans font-bold text-sm text-[var(--text)] tracking-tight truncate block">
-                                    {room.name}
-                                  </span>
-                                  {mutedRoomIds.includes(room.id) && (
-                                    <span title="Room messages muted" className="text-rose-400 shrink-0">
-                                      <BellOff className="w-3 h-3" />
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1 font-mono text-xs text-[var(--text-dim)] mt-0.5">
-                                  <Users className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                                  <span className="font-semibold text-[var(--text)]">{memberCount}</span>
-                                  <span>/</span>
-                                  <span>{room.max_capacity || 4}</span>
-                                </div>
-                              </div>
+                          {/* Avatar + Name + Meta */}
+                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                            <div
+                              className="w-12 h-12 rounded-[14px] shrink-0 flex items-center justify-center font-hud font-bold text-lg select-none"
+                              style={{
+                                color: tile.text,
+                                backgroundColor: tile.bg,
+                                border: `1px solid ${tile.border}`,
+                                boxShadow: `inset 0 0 18px ${tile.glow}`,
+                              }}
+                              aria-hidden="true"
+                            >
+                              {initial}
                             </div>
 
-                            {/* Action on right */}
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {isMember ? (
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[17px] font-semibold text-white truncate leading-snug">
+                                  {room.name}
+                                </span>
+                                {mutedRoomIds.includes(room.id) && (
+                                  <span title="Room messages muted" className="text-rose-400 shrink-0">
+                                    <BellOff className="w-3.5 h-3.5" />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[13px] text-white/65">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-white/75">
+                                  <Users className="w-3.5 h-3.5 text-white/50 shrink-0" aria-hidden="true" />
+                                  <span>{memberCount} / {maxCapacity}</span>
+                                </span>
+
+                                {room.is_private && (
+                                  <span className="inline-flex items-center gap-1 text-[12px] uppercase tracking-[0.06em] font-medium text-[#E6C15A] bg-[#E6C15A]/10 border border-[#E6C15A]/20 px-2 py-0.5 rounded-full">
+                                    <Lock className="w-3 h-3" aria-hidden="true" />
+                                    <span>Protected</span>
+                                  </span>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleCopyCode(shortCode, room.id, e)}
+                                  className="hidden sm:inline-flex items-center gap-1 text-[12px] font-mono text-white/50 hover:text-white transition-colors cursor-pointer"
+                                  title="Copy room code"
+                                >
+                                  <span>#{shortCode}</span>
+                                  {copiedCodeId === room.id ? (
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3 h-3 opacity-60" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Trailing Action */}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isMember ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveRoomId(room.id)}
+                                  aria-label={`Open ${room.name}, ${memberCount} of ${maxCapacity} members${room.is_private ? ', protected' : ''}`}
+                                  className="h-10 px-3.5 rounded-[12px] bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-[14px] font-medium text-white cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                                >
+                                  Open
+                                </button>
                                 <button
                                   type="button"
                                   onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                  className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
-                                      ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
-                                      : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
-                                    }`}
+                                  className="w-11 h-11 rounded-xl text-white/55 hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
                                   aria-label={`Room actions for ${room.name}`}
                                   title="Room options"
                                 >
                                   <MoreVertical className="w-4 h-4" />
                                 </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleJoinClick(room);
-                                  }}
-                                  className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-opacity duration-150 cursor-pointer flex items-center gap-1 shadow-sm"
-                                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                                >
-                                  {room.is_private && <Lock className="w-3 h-3" />}
-                                  <span>JOIN</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Desktop Row (>= sm) */}
-                          <div className="hidden sm:flex items-center justify-between px-4 sm:px-6 min-h-[60px] py-2.5 w-full">
-                            {/* Left: Index + Avatar + Title & Meta */}
-                            <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                              <span className="w-7 text-center font-mono text-xs text-[var(--text-dim)] font-semibold shrink-0">
-                                {idx + 1}
-                              </span>
-
-                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[var(--surface-2)] border border-[var(--border)] flex-shrink-0 flex items-center justify-center font-mono font-bold text-xs text-[var(--accent)] bg-[var(--accent-soft)] shadow-md">
-                                {initial}
-                              </div>
-
-                              <div className="min-w-0 flex flex-col justify-center">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-sans font-bold text-sm sm:text-base text-[var(--text)] tracking-tight truncate">
-                                    {room.name}
-                                  </span>
-                                  {mutedRoomIds.includes(room.id) && (
-                                    <span title="Room messages muted" className="text-rose-400 shrink-0">
-                                      <BellOff className="w-3.5 h-3.5" />
-                                    </span>
-                                  )}
-                                  {room.is_private ? (
-                                    <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-hud-mono font-bold px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)] shrink-0">
-                                      <Lock className="w-2.5 h-2.5" />
-                                      <span className="hidden sm:inline">PROTECTED</span>
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-hud-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-                                      <Globe className="w-2.5 h-2.5" />
-                                      <span className="hidden sm:inline">PUBLIC</span>
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-2 mt-0.5 text-xs text-[var(--text-dim)] font-mono">
-                                  {isHost ? (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)] uppercase tracking-wider flex items-center gap-1">
-                                      YOU (HOST)
-                                    </span>
-                                  ) : isMember ? (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase tracking-wider">
-                                      JOINED
-                                    </span>
-                                  ) : (
-                                    <span className="text-[var(--text-dim)] truncate">
-                                      @{room.host_id ? String(room.host_id).slice(0, 6) : 'host'}
-                                    </span>
-                                  )}
-                                  <span className="text-neutral-600">·</span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleCopyCode(shortCode, room.id, e)}
-                                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] bg-fg/[0.04] hover:bg-fg/[0.08] px-1.5 py-0.5 rounded border border-[var(--border)] transition-colors cursor-pointer"
-                                    title="Copy room code"
-                                  >
-                                    <span>#{shortCode}</span>
-                                    {copiedCodeId === room.id ? (
-                                      <Check className="w-3 h-3 text-emerald-400" />
-                                    ) : (
-                                      <Copy className="w-3 h-3 opacity-60" />
-                                    )}
-                                  </button>
-                                </div>
-                                {room.description && (
-                                  <p className="text-[11px] text-[var(--text-dim)] line-clamp-1 mt-1 max-w-[200px] sm:max-w-xs md:max-w-md font-sans">
-                                    {room.description}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Right Columns: Members, Status, Time, Action */}
-                            <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
-                              {/* Members */}
-                              <div className="w-16 sm:w-24 flex items-center justify-center sm:justify-start gap-1.5 font-mono text-xs sm:text-sm text-[var(--text)]">
-                                <Users className="w-3.5 h-3.5 text-neutral-500 hidden sm:inline shrink-0" />
-                                <span>{memberCount}</span>
-                                <span className="text-neutral-600">/</span>
-                                <span className="text-neutral-500">{room.max_capacity || 4}</span>
-                              </div>
-
-                              {/* Action */}
-                              <div className="w-24 sm:w-32 flex items-center justify-end gap-1.5">
-                                {isMember ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                    className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
-                                        ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
-                                        : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
-                                      }`}
-                                    aria-label={`Room actions for ${room.name}`}
-                                    title="Room options"
-                                  >
-                                    <MoreVertical className="w-4 h-4" />
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleJoinClick(room);
-                                    }}
-                                    className="px-3.5 py-1.5 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider hover:brightness-110 active:scale-95 transition-opacity duration-150 cursor-pointer flex items-center gap-1 shadow-sm"
-                                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                                  >
-                                    {room.is_private && <Lock className="w-3 h-3" />}
-                                    <span>JOIN</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
+                              </>
+                            ) : isFull ? (
+                              <button
+                                type="button"
+                                disabled
+                                aria-disabled="true"
+                                aria-label={`${room.name} is full, ${memberCount} of ${maxCapacity} members${room.is_private ? ', protected' : ''}`}
+                                className="h-10 min-w-[72px] px-4 rounded-[12px] bg-white/[0.04] border border-white/[0.08] text-[14px] font-medium text-white/40 cursor-not-allowed"
+                              >
+                                Full
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleJoinClick(room);
+                                }}
+                                aria-label={`Join ${room.name}, ${memberCount} of ${maxCapacity} members${room.is_private ? ', protected' : ''}`}
+                                className="h-10 min-w-[72px] px-4 rounded-[12px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[14px] font-semibold cursor-pointer group-hover:brightness-110 hover:brightness-110 active:scale-[0.97] transition-[filter,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                              >
+                                Join
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -1557,247 +1534,226 @@ CREATE POLICY "Hosts can update their own study rooms"
           </>
         ) : (
           /* ══════════════════════════════════════════════════════════ */
-          /* JOINED ROOMS WINDOW (DEFAULT VIEW)                         */
+          /* ROOMS SCREEN (JOINED & HOSTED)                             */
           /* ══════════════════════════════════════════════════════════ */
           <>
             {/* Header for Joined Rooms */}
-            <div className="w-full flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
-              <div>
-                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text)] font-sans">
-                  Rooms
-                </h1>
-                <p className="text-sm text-[var(--text-dim)] mt-1 font-mono">
+            <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-3">
+                  <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[54px] font-bold leading-[1.08] tracking-tight text-white">
+                    Rooms
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => refreshAll(true)}
+                    disabled={isLoadingMyRooms}
+                    className="md:hidden w-11 h-11 shrink-0 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    title="Refresh rooms"
+                    aria-label="Refresh rooms"
+                  >
+                    <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                  </button>
+                </div>
+                <p className="text-[15px] md:text-[17px] text-white/65 mt-2 leading-relaxed">
                   Your joined and hosted focus rooms
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Refresh icon button */}
-                <button
-                  type="button"
-                  onClick={() => refreshAll(true)}
-                  disabled={isLoadingMyRooms}
-                  className="p-2 rounded-lg bg-fg/[0.04] hover:bg-fg/[0.08] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50"
-                  title="Refresh room telemetry"
-                  aria-label="Refresh room telemetry"
-                >
-                  <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[var(--accent)]' : ''}`} />
-                </button>
+              {myGroups.length > 0 && (
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => refreshAll(true)}
+                    disabled={isLoadingMyRooms}
+                    className="hidden md:flex w-11 h-11 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    title="Refresh rooms"
+                    aria-label="Refresh rooms"
+                  >
+                    <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                  </button>
 
-                {/* Explore Rooms Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    fetchExplorerRooms(explorerRooms.length === 0);
-                    setIsExploreView(true);
-                  }}
-                  className="px-3.5 py-2 rounded-lg font-hud-mono text-xs font-bold uppercase tracking-wider transition-opacity duration-150 flex items-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-95 shadow-sm"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  title="Explore Rooms"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>EXPLORE ROOMS</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fetchExplorerRooms(explorerRooms.length === 0);
+                      setIsExploreView(true);
+                    }}
+                    className="w-full md:w-auto h-12 md:h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_20px_rgba(230,193,90,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                    title="Explore rooms"
+                  >
+                    <Compass className="w-4 h-4 stroke-[2.25]" />
+                    <span>Explore rooms</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Loading Spinner (only when no cached/loaded rooms exist yet) */}
-            {isLoadingMyRooms && myGroups.length === 0 && (
-              <div className="flex items-center justify-center py-4 text-neutral-400 gap-2 text-xs font-hud-mono uppercase tracking-wider">
-                <RotateCw className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                <span>SYNCING TELEMETRY...</span>
+            {/* Loading Shimmer Rows */}
+            {isLoadingMyRooms && myGroups.length === 0 ? (
+              <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="py-4 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      <div className="w-12 h-12 rounded-[14px] bg-white/[0.06] shrink-0" />
+                      <div className="space-y-2 flex-1 max-w-[220px]">
+                        <div className="h-4 w-3/4 rounded bg-white/[0.07]" />
+                        <div className="h-3.5 w-1/2 rounded bg-white/[0.05]" />
+                      </div>
+                    </div>
+                    <div className="w-6 h-6 rounded bg-white/[0.06] shrink-0" />
+                  </div>
+                ))}
               </div>
-            )}
-
-            {/* Table of Joined Rooms (myGroups) */}
-            {(myGroups.length > 0 || !isLoadingMyRooms) && (
-              <div className="space-y-4">
+            ) : (
+              <div>
                 {myGroups.length === 0 ? (
-                  /* Telemetry Empty State */
-                  <div className="py-16 sm:py-24 flex flex-col items-center justify-center text-center space-y-3 bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-8 shadow-card">
-                      <svg
-                        className="w-14 h-14 mx-auto text-neutral-600 opacity-60"
-                        viewBox="0 0 64 64"
-                        fill="none"
-                      >
-                        <path
-                          d="M32 8L52 19.5V42.5L32 54L12 42.5V19.5L32 8Z"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinejoin="round"
-                        />
-                        <path
-                          d="M32 8V31M52 19.5L32 31M12 19.5L32 31M32 31V54"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <div className="font-hud-mono text-xs font-bold text-neutral-400 tracking-widest uppercase">
-                        NO JOINED ROOMS YET
-                      </div>
-                      <p className="text-xs text-neutral-500 max-w-sm font-mono">
-                        You haven't joined or hosted any focus rooms yet. Click Explore Rooms to discover active rooms or create one.
-                      </p>
-                      <div className="pt-2 flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            fetchExplorerRooms(explorerRooms.length === 0);
-                            setIsExploreView(true);
-                          }}
-                          className="px-4 py-2 rounded-lg hover:brightness-110 font-hud-mono text-xs font-bold tracking-wider uppercase transition-opacity duration-150 active:scale-95 cursor-pointer flex items-center gap-1.5 shadow-sm"
-                          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', boxShadow: '0 4px 15px var(--glow)' }}
-                        >
-                          <Compass className="w-3.5 h-3.5" />
-                          EXPLORE ROOMS
-                        </button>
-                      </div>
-                    </div>
-                ) : (
-                  /* Table Layout */
-                  <div className="w-full bg-[var(--surface)] border border-[var(--border)] shadow-card rounded-2xl overflow-hidden divide-y divide-[var(--border)]">
-                    {/* Column Headers (Desktop Only) */}
-                    <div className="hidden sm:flex px-4 sm:px-6 py-3 bg-[var(--surface-2)] text-[11px] sm:text-xs text-[var(--text-dim)] font-hud-mono uppercase tracking-wider items-center justify-between border-b border-[var(--border)] select-none">
-                      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <span className="w-7 text-center">#</span>
-                        <span>Room</span>
-                      </div>
-                      <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
-                        <span className="w-16 sm:w-24 text-center sm:text-left">Members</span>
-                        <span className="w-16 sm:w-20 text-right">Action</span>
-                      </div>
-                    </div>
+                  /* Empty State (borderless, single Explore rooms CTA) */
+                  <div className="py-14 md:py-20 flex flex-col items-center justify-center text-center relative">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-10 left-1/2 -translate-x-1/2 w-56 h-56 rounded-full opacity-70"
+                      style={{
+                        background: 'radial-gradient(circle, rgba(230, 193, 90, 0.16) 0%, transparent 70%)',
+                      }}
+                    />
+                    <svg
+                      className="w-24 h-24 text-[#E6C15A] relative z-10 mb-5"
+                      viewBox="0 0 96 96"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      {/* Study lamp / table */}
+                      <path d="M48 22V38" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.6" />
+                      <path d="M40 22H56L53 15H43L40 22Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                      <ellipse cx="48" cy="54" rx="22" ry="9" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.85" />
+                      {/* Two scholar avatar circles around the table */}
+                      <circle cx="24" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
+                      <circle cx="24" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
+                      <circle cx="72" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
+                      <circle cx="72" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
+                      {/* Warm lamp glow arc */}
+                      <path d="M36 44C40 40 56 40 60 44" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeOpacity="0.4" />
+                    </svg>
 
-                    {/* Rows for myGroups */}
+                    <h2 className="font-hud text-[24px] md:text-[28px] font-bold text-white relative z-10">
+                      No rooms yet
+                    </h2>
+                    <p className="text-[15px] md:text-[16px] text-white/65 max-w-sm mt-2 leading-relaxed relative z-10">
+                      You haven&apos;t joined or hosted any focus rooms yet. Explore active rooms or create your own.
+                    </p>
+                    <div className="mt-7 w-full sm:w-auto relative z-10">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          fetchExplorerRooms(explorerRooms.length === 0);
+                          setIsExploreView(true);
+                        }}
+                        className="w-full sm:w-auto h-12 md:h-11 px-6 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_24px_rgba(230,193,90,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                      >
+                        <Compass className="w-4 h-4 stroke-[2.25]" />
+                        <span>Explore rooms</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  /* Borderless Hairline List */
+                  <div className="border-t border-white/[0.08] min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:gap-x-8">
                     {myGroups.map((room, idx) => {
                       const isHost = room.host_id === user?.id;
                       const shortCode = room.short_code || room.id.slice(0, 6).toUpperCase();
                       const memberCount = room.room_members?.[0]?.count || 1;
+                      const maxCapacity = room.max_capacity || 4;
                       const initial = (room.name || 'R').trim().charAt(0).toUpperCase();
+                      const tile = getRoomTileStyle(room.name || 'Room');
+                      const staggerDelay = idx < 10 ? `${idx * 30}ms` : '0ms';
+                      const statusText = isHost ? 'Host' : room.is_private ? 'Protected' : 'Public';
 
                       return (
                         <div
                           key={room.id}
-                          onClick={() => setActiveRoomId(room.id)}
                           onPointerDown={() => prefetchRoomsMembers([room])}
-                          className={`relative w-full overflow-hidden transition-colors duration-150 cursor-pointer border-l-2 ${isHost
-                              ? 'border-l-[var(--accent)] bg-fg/[0.04] hover:bg-fg/[0.06]'
-                              : 'border-l-transparent hover:bg-fg/[0.02]'
-                            }`}
+                          style={{ animationDelay: staggerDelay }}
+                          className="group animate-room-row-in border-b border-white/[0.08] flex items-center justify-between gap-2 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors duration-150"
                         >
-                          {/* Mobile Card (< sm) */}
-                          <div className="flex sm:hidden items-center justify-between p-3.5 gap-3">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-10 h-10 rounded-full bg-[var(--surface-2)] border border-[var(--border)] flex-shrink-0 flex items-center justify-center font-mono font-bold text-sm text-[var(--accent)] bg-[var(--accent-soft)] shadow-sm">
-                                {initial}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="font-sans font-bold text-sm text-[var(--text)] tracking-tight truncate block">
-                                    {room.name}
-                                  </span>
-                                  {mutedRoomIds.includes(room.id) && (
-                                    <span title="Room messages muted" className="text-rose-400 shrink-0">
-                                      <BellOff className="w-3 h-3" />
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1 font-mono text-xs text-[var(--text-dim)] mt-0.5">
-                                  <Users className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                                  <span className="font-semibold text-[var(--text)]">{memberCount}</span>
-                                  <span>/</span>
-                                  <span>{room.max_capacity || 4}</span>
-                                </div>
-                              </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveRoomId(room.id)}
+                            aria-label={`Open ${room.name}, ${memberCount} of ${maxCapacity} members, ${statusText.toLowerCase()}`}
+                            className="flex-1 min-w-0 min-h-[76px] md:min-h-[84px] py-3.5 flex items-center gap-3.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] rounded-xl"
+                          >
+                            <div
+                              className="w-12 h-12 rounded-[14px] shrink-0 flex items-center justify-center font-hud font-bold text-lg select-none"
+                              style={{
+                                color: tile.text,
+                                backgroundColor: tile.bg,
+                                border: `1px solid ${tile.border}`,
+                                boxShadow: `inset 0 0 18px ${tile.glow}`,
+                              }}
+                              aria-hidden="true"
+                            >
+                              {initial}
                             </div>
 
-                            {/* Action on right */}
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
-                                    ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
-                                    : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
-                                  }`}
-                                aria-label={`Room actions for ${room.name}`}
-                                title="Room options"
-                              >
-                                <MoreVertical className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Desktop Row (>= sm) */}
-                          <div className="hidden sm:flex items-center justify-between px-4 sm:px-6 min-h-[60px] py-2.5 w-full">
-                            {/* Left: Index + Avatar + Title & Meta */}
-                            <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                              <span className="w-7 text-center font-mono text-xs text-[var(--text-dim)] font-semibold shrink-0">
-                                {idx + 1}
-                              </span>
-
-                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[var(--surface-2)] border border-[var(--border)] flex-shrink-0 flex items-center justify-center font-mono font-bold text-xs text-[var(--accent)] bg-[var(--accent-soft)] shadow-md">
-                                {initial}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[17px] md:text-[18px] font-semibold text-white truncate leading-snug">
+                                  {room.name}
+                                </span>
+                                {mutedRoomIds.includes(room.id) && (
+                                  <span title="Room messages muted" className="text-rose-400 shrink-0">
+                                    <BellOff className="w-3.5 h-3.5" />
+                                  </span>
+                                )}
                               </div>
 
-                              <div className="min-w-0 flex flex-col justify-center">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-sans font-bold text-sm sm:text-base text-[var(--text)] tracking-tight truncate">
-                                    {room.name}
-                                  </span>
-                                  {mutedRoomIds.includes(room.id) && (
-                                    <span title="Room messages muted" className="text-rose-400 shrink-0">
-                                      <BellOff className="w-3.5 h-3.5" />
-                                    </span>
-                                  )}
-                                  {room.is_private ? (
-                                    <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-hud-mono font-bold px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)] shrink-0">
-                                      <Lock className="w-2.5 h-2.5" />
-                                      <span className="hidden sm:inline">PROTECTED</span>
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-hud-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-                                      <Globe className="w-2.5 h-2.5" />
-                                      <span className="hidden sm:inline">PUBLIC</span>
-                                    </span>
-                                  )}
-                                </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[13px] text-white/65">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-white/75">
+                                  <Users className="w-3.5 h-3.5 text-white/50 shrink-0" aria-hidden="true" />
+                                  <span>{memberCount} / {maxCapacity}</span>
+                                </span>
+
+                                <span className="inline-flex items-center gap-1.5 text-[13px] text-white/70">
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                      isHost
+                                        ? 'bg-[#E6C15A]'
+                                        : room.is_private
+                                          ? 'bg-amber-400'
+                                          : 'bg-emerald-400'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{statusText}</span>
+                                </span>
 
                                 {room.description && (
-                                  <p className="text-[11px] text-[var(--text-dim)] line-clamp-1 mt-1 max-w-[200px] sm:max-w-xs md:max-w-md font-sans">
+                                  <span className="hidden sm:inline text-[13px] text-white/45 truncate max-w-[220px]">
                                     {room.description}
-                                  </p>
+                                  </span>
                                 )}
                               </div>
                             </div>
+                          </button>
 
-                            {/* Right Columns: Members, Status, Time, Action */}
-                            <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
-                              {/* Members */}
-                              <div className="w-16 sm:w-24 flex items-center justify-center sm:justify-start gap-1.5 font-mono text-xs sm:text-sm text-[var(--text)]">
-                                <Users className="w-3.5 h-3.5 text-neutral-500 hidden sm:inline shrink-0" />
-                                <span>{memberCount}</span>
-                                <span className="text-neutral-600">/</span>
-                                <span className="text-neutral-500">{room.max_capacity || 4}</span>
-                              </div>
-
-                              {/* Action */}
-                              <div className="w-16 sm:w-20 flex items-center justify-end">
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
-                                  className={`p-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center ${activeMenu?.roomId === room.id
-                                      ? 'bg-fg/[0.15] text-[var(--text)] ring-1 ring-fg/20'
-                                      : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.08]'
-                                    }`}
-                                  aria-label={`Room actions for ${room.name}`}
-                                  title="Room options"
-                                >
-                                  <MoreVertical className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => handleOpenRoomMenu(e, room, isHost, shortCode)}
+                              className={`w-11 h-11 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
+                                activeMenu?.roomId === room.id
+                                  ? 'bg-white/[0.14] text-white'
+                                  : 'text-white/50 hover:text-white hover:bg-white/[0.08]'
+                              }`}
+                              aria-label={`Room actions for ${room.name}`}
+                              title="Room options"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            <ChevronRight
+                              className="w-4 h-4 text-white/35 group-hover:text-white/70 group-hover:translate-x-0.5 transition-[color,transform] duration-150 pointer-events-none mr-1"
+                              aria-hidden="true"
+                            />
                           </div>
                         </div>
                       );

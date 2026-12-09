@@ -1528,7 +1528,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .update(payload)
             .eq('id', prev.id)
             .then(({ error }) => {
-              if (error && error.code === '42703' && 'onboarding_done' in payload) {
+              const isMissingColumn = Boolean(
+                error &&
+                  (error.code === '42703' ||
+                    error.code === 'PGRST204' ||
+                    /Could not find the '.*' column/i.test(error.message || ''))
+              );
+              if (isMissingColumn && 'onboarding_done' in payload) {
                 const { onboarding_done: _o, ...rest } = payload;
                 if (Object.keys(rest).length > 0) {
                   supabase.from('profiles').update(rest).eq('id', prev.id).then(() => { });

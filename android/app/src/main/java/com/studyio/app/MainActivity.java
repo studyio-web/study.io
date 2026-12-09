@@ -219,6 +219,8 @@ public class MainActivity extends BridgeActivity {
                 Log.w(TAG, "CookieManager config skipped", e);
             }
             WebSettings webSettings = getBridge().getWebView().getSettings();
+            getBridge().getWebView().setVerticalScrollBarEnabled(false);
+            getBridge().getWebView().setHorizontalScrollBarEnabled(false);
             boolean isOnline = isNetworkAvailable();
             webSettings.setCacheMode(isOnline ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
             webSettings.setDomStorageEnabled(true);

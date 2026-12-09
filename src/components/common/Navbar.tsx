@@ -37,7 +37,9 @@ import { HelpFeedbackModal } from './HelpFeedbackModal';
 import toast from 'react-hot-toast';
 
 import { Logo } from '../Logo';
-import { calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak } from '../../lib/mockData';
+import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak } from '../../lib/mockData';
+import { buildCurrentWeekStrip } from '../../lib/streakInfo';
+import { StreakInfoPopover } from './StreakInfoPopover';
 import { useRank } from '../../context/RankContext';
 import { getTierBadge, getLevelTitle } from '../../lib/gamification';
 import { useRankTheme } from '../../hooks/useRankTheme';
@@ -61,19 +63,37 @@ interface NavbarProps {
   hideBottomBar?: boolean;
 }
 
-const StreakBadge = React.memo(function StreakBadge({ streak }: { streak: number }) {
-  return (
-    <div
-      className="flex items-center h-8 sm:h-9 px-2 sm:px-3 bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] shadow-card cursor-default select-none rounded-xl gap-1 sm:gap-1.5 shrink-0"
-      title={`${streak} Day Streak`}
-    >
-      <Flame className="w-4 h-4 text-orange-500 shrink-0" fill="currentColor" strokeWidth={2} />
-      <span className="text-xs font-bold font-mono text-[var(--text)] min-w-[1ch] text-center inline-block">
-        {streak}
-      </span>
-    </div>
-  );
-});
+const StreakBadge = React.memo(
+  React.forwardRef<
+    HTMLButtonElement,
+    { streak: number; isOpen: boolean; onToggle: () => void }
+  >(function StreakBadge({ streak, isOpen, onToggle }, ref) {
+    return (
+      <button
+        ref={ref}
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        aria-label={`Streak: ${streak} days. Tap to see how streaks work`}
+        className={`flex items-center h-8 sm:h-9 px-2 sm:px-3 bg-[var(--surface)] border text-[var(--text)] shadow-card cursor-pointer select-none rounded-xl gap-1 sm:gap-1.5 shrink-0 transition-[transform,border-color,background-color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
+          isOpen
+            ? 'border-[#E6C15A]/50 bg-white/[0.06]'
+            : 'border-[var(--border)] hover:border-white/20'
+        }`}
+        title={`${streak} Day Streak`}
+      >
+        <Flame
+          className={`w-4 h-4 shrink-0 ${streak >= 1 ? 'text-orange-500' : 'text-zinc-500 opacity-50'}`}
+          fill="currentColor"
+          strokeWidth={2}
+        />
+        <span className="text-xs font-bold font-mono text-[var(--text)] min-w-[1ch] text-center inline-block">
+          {streak}
+        </span>
+      </button>
+    );
+  })
+);
 
 export function Navbar({
   activeTab,
@@ -265,31 +285,50 @@ export function Navbar({
     setActiveTab(tab);
   };
 
-  const { streak: displayStreak, lastStudyDate: displayStreakLastDate, hasLiveSessions } = useMemo(() => {
+  const [isStreakOpen, setIsStreakOpen] = useState(false);
+  const streakBtnRef = useRef<HTMLButtonElement>(null);
+
+  const {
+    streak: displayStreak,
+    lastStudyDate: displayStreakLastDate,
+    hasLiveSessions,
+    isTodayCounted,
+    weekStrip,
+  } = useMemo(() => {
+    const todayStr = getTodayDateString(0);
     // 1. If sessions are available and belong to current user, calculate the live streak
     if (Array.isArray(sessions) && sessions.length > 0) {
       const validSessions = sessions.filter(s => !s.userId || !user?.id || s.userId === user.id);
       if (validSessions.length > 0) {
+        const effectiveDates = getEffectiveStreakStudyDates(validSessions);
         return {
           streak: calculateStreak(validSessions),
           lastStudyDate: getLastStreakStudyDate(validSessions),
           hasLiveSessions: true,
+          isTodayCounted: effectiveDates.has(todayStr),
+          weekStrip: buildCurrentWeekStrip(validSessions),
         };
       }
     }
     // 2. Fall back to user profile streak if available
     if (user?.streakDays !== undefined && user.streakDays !== null) {
+      const s = Math.max(0, user.streakDays);
       return {
-        streak: Math.max(0, user.streakDays),
+        streak: s,
         lastStudyDate: undefined,
         hasLiveSessions: false,
+        isTodayCounted: false,
+        weekStrip: s === 0 ? buildCurrentWeekStrip([]) : null,
       };
     }
     // 3. Fall back to validated non-expired cached streak strictly for this user
+    const cached = getCachedStreak(user?.id);
     return {
-      streak: getCachedStreak(user?.id),
+      streak: cached,
       lastStudyDate: undefined,
       hasLiveSessions: false,
+      isTodayCounted: false,
+      weekStrip: cached === 0 ? buildCurrentWeekStrip([]) : null,
     };
   }, [sessions, user?.streakDays, user?.id]);
 
@@ -549,7 +588,21 @@ export function Navbar({
             ) : (
               <div className="flex items-center gap-2">
                 {/* Streak Pill */}
-                <StreakBadge streak={displayStreak} />
+                <StreakBadge
+                  ref={streakBtnRef}
+                  streak={displayStreak}
+                  isOpen={isStreakOpen}
+                  onToggle={() => setIsStreakOpen((prev) => !prev)}
+                />
+                <StreakInfoPopover
+                  isOpen={isStreakOpen}
+                  onClose={() => setIsStreakOpen(false)}
+                  onStartSession={() => setActiveTab('timer')}
+                  anchorRef={streakBtnRef}
+                  streak={displayStreak}
+                  isTodayCounted={isTodayCounted}
+                  weekStrip={weekStrip}
+                />
 
                 {/* Rank Status Pill */}
                 {isLoading && (!user || user.id.startsWith('user-scholar') || user.id === 'guest') ? (
