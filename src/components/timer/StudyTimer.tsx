@@ -915,7 +915,16 @@ export function StudyTimer() {
             await TimerNotification.openRunningChannelSettings().catch(() => { });
           }
           if (perms.batteryOptimized) {
-            await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+            let alreadyPrompted = false;
+            try {
+              alreadyPrompted = localStorage.getItem('studyio_battery_opt_prompted_v1') === '1';
+              if (!alreadyPrompted) {
+                localStorage.setItem('studyio_battery_opt_prompted_v1', '1');
+              }
+            } catch {}
+            if (!alreadyPrompted) {
+              await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+            }
           }
           if ((timerMode === 'countdown' || timerMode === 'pomodoro') && !perms.exactAlarm) {
             await TimerNotification.requestExactAlarmPermission().catch(() => { });
@@ -965,7 +974,16 @@ export function StudyTimer() {
             await TimerNotification.requestNotificationsPermission().catch(() => { });
           }
           if (perms.batteryOptimized) {
-            await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+            let alreadyPrompted = false;
+            try {
+              alreadyPrompted = localStorage.getItem('studyio_battery_opt_prompted_v1') === '1';
+              if (!alreadyPrompted) {
+                localStorage.setItem('studyio_battery_opt_prompted_v1', '1');
+              }
+            } catch {}
+            if (!alreadyPrompted) {
+              await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
+            }
           }
           if (!perms.exactAlarm) {
             await TimerNotification.requestExactAlarmPermission().catch(() => { });
