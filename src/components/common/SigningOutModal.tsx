@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { LogOut, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { Logo } from '../Logo';
 
 export function SigningOutModal() {
   const { isSigningOut } = useAuth();
@@ -15,20 +15,50 @@ export function SigningOutModal() {
       aria-live="assertive"
       aria-modal="true"
       aria-label="Signing out"
-      className="fixed inset-0 z-[999990] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none"
+      className="fixed inset-0 z-[999990] flex flex-col items-center justify-center p-6 bg-[#050507] text-white select-none overflow-hidden"
     >
-      <div className="w-full max-w-xs rounded-2xl bg-[var(--surface,#0E1015)] border border-[var(--border,rgba(255,255,255,0.12))] p-6 shadow-2xl flex flex-col items-center text-center gap-3.5">
-        <div className="relative w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-          <LogOut className="w-5 h-5" />
-          <Loader2 className="w-11 h-11 text-amber-400/50 animate-spin absolute inset-0 m-auto" />
+      {/* Subtle dot-grid texture matching app canvas */}
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none bg-dot-grid opacity-25" />
+
+      <div className="relative z-10 flex flex-col items-center text-center gap-6">
+        {/* Minimalist Timer Ring + Centered Brand Logo */}
+        <div className="relative w-24 h-24 flex items-center justify-center">
+          <svg
+            viewBox="0 0 100 100"
+            className="w-full h-full -rotate-90 animate-spin motion-reduce:animate-none"
+            style={{ animationDuration: '1.6s' }}
+          >
+            <circle
+              cx="50"
+              cy="50"
+              r="42"
+              fill="none"
+              stroke="rgba(255,255,255,0.07)"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r="42"
+              fill="none"
+              stroke="rgba(255,255,255,0.85)"
+              strokeWidth="2.5"
+              strokeDasharray="263.89"
+              strokeDashoffset="198"
+              strokeLinecap="round"
+            />
+          </svg>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Logo className="w-8 h-8 opacity-95" />
+          </div>
         </div>
 
-        <div className="space-y-1">
-          <h2 className="font-hud font-bold text-base tracking-wide text-[var(--text,#ffffff)]">
-            Signing out...
+        <div className="space-y-1.5">
+          <h2 className="font-hud text-xl font-bold tracking-tight text-white">
+            Signing out
           </h2>
-          <p className="text-xs text-[var(--text-dim,#a1a1aa)] leading-relaxed">
-            Clearing your session and cached device data cleanly.
+          <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-white/45">
+            Clearing session
           </p>
         </div>
       </div>
