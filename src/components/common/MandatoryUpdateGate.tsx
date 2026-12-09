@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.11');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.12');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.11 fixes UPI app selection & payment intent launching, improves Razorpay modal spacing, removes cross-device timer sync conflicts, and preserves all offline data cleanly.'
+    'Study.io v2.9.12 introduces the redesigned onboarding with Focus/Subject mode selection, automatic Google sign-in return, sub-second profile saving, and stricter account verification.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
