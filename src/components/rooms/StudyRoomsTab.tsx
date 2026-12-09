@@ -1351,7 +1351,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                       </div>
                       <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
                         <span className="w-16 sm:w-24 text-center sm:text-left">Members</span>
-                        <span className="w-16 sm:w-20 text-center">Status</span>
                         <span className="w-16 sm:w-20 text-right">Action</span>
                       </div>
                     </div>
@@ -1516,21 +1515,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 <span className="text-neutral-500">{room.max_capacity || 4}</span>
                               </div>
 
-                              {/* Status */}
-                              <div className="w-16 sm:w-20 flex items-center justify-center gap-1.5 font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider">
-                                {memberCount > 0 ? (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                    <span className="text-emerald-400">LIVE</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-600" />
-                                    <span className="text-neutral-500">IDLE</span>
-                                  </>
-                                )}
-                              </div>
-
                               {/* Action */}
                               <div className="w-24 sm:w-32 flex items-center justify-end gap-1.5">
                                 {isMember ? (
@@ -1681,7 +1665,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                       </div>
                       <div className="flex items-center gap-4 sm:gap-6 md:gap-8 shrink-0">
                         <span className="w-16 sm:w-24 text-center sm:text-left">Members</span>
-                        <span className="w-16 sm:w-20 text-center">Status</span>
                         <span className="w-16 sm:w-20 text-right">Action</span>
                       </div>
                     </div>
@@ -1797,21 +1780,6 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 <span>{memberCount}</span>
                                 <span className="text-neutral-600">/</span>
                                 <span className="text-neutral-500">{room.max_capacity || 4}</span>
-                              </div>
-
-                              {/* Status */}
-                              <div className="w-16 sm:w-20 flex items-center justify-center gap-1.5 font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider">
-                                {memberCount > 0 ? (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                    <span className="text-emerald-400">LIVE</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-neutral-600" />
-                                    <span className="text-neutral-500">IDLE</span>
-                                  </>
-                                )}
                               </div>
 
                               {/* Action */}
