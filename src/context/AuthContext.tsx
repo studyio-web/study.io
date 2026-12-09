@@ -107,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isSigningOutRef = useRef<boolean>(false);
   const lastProfileFetchTimeRef = useRef<number>(0);
   const syncProfileInFlightRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
+  const oauthInProgressRef = useRef<boolean>(false);
 
   // Helper to persist to localStorage & unified user cache (ONLY for real authenticated accounts)
   const saveUser = useCallback((newUser: UserProfile) => {
@@ -129,8 +130,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isTransientNetworkAuthError = (err: any): boolean => {
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     if (isOffline) return true;
+    const name = String(err?.name || '').toLowerCase();
     const msg = String(err?.message || '').toLowerCase();
     return (
+      name === 'aborterror' ||
+      msg.includes('abort') ||
+      msg.includes('lock') ||
       msg.includes('fetch') ||
       msg.includes('network') ||
       msg.includes('timeout') ||
@@ -138,6 +143,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       msg.includes('503') ||
       msg.includes('504')
     );
+  };
+
+  const isExpiredJwtError = (err: any): boolean => {
+    const msg = String(err?.message || '').toLowerCase();
+    return msg.includes('jwt expired') || msg.includes('token is expired');
   };
 
   const isSessionInvalidError = (err: any): boolean => {
@@ -184,8 +194,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const verifySessionWithServer = useCallback(
+    async (
+      supabase: NonNullable<ReturnType<typeof getSupabase>>,
+      authUserId: string,
+      accessToken?: string,
+      isFreshSignIn?: boolean
+    ): Promise<'confirmed' | 'invalid' | 'unconfirmed'> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return isFreshSignIn ? 'confirmed' : 'unconfirmed';
+      }
+      try {
+        // Pass explicit accessToken when available to bypass GoTrue navigator.locks contention
+        const { data: verifiedData, error: verifyErr } = accessToken
+          ? await supabase.auth.getUser(accessToken)
+          : await supabase.auth.getUser();
+
+        if (verifyErr) {
+          // If an existing access_token is simply expired, try refreshing before concluding it's invalid
+          if (!isFreshSignIn && (isExpiredJwtError(verifyErr) || Number((verifyErr as any)?.status) === 401)) {
+            const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+            if (!refreshErr && refreshed?.session?.user?.id === authUserId) {
+              return 'confirmed';
+            }
+            if (refreshErr && isSessionInvalidError(refreshErr)) {
+              return 'invalid';
+            }
+            if (!refreshErr && !refreshed?.session?.user) {
+              return 'invalid';
+            }
+            return 'unconfirmed';
+          }
+          if (isSessionInvalidError(verifyErr)) {
+            return 'invalid';
+          }
+          return isFreshSignIn ? 'confirmed' : 'unconfirmed';
+        }
+
+        if (!verifiedData?.user || verifiedData.user.id !== authUserId) {
+          return 'invalid';
+        }
+        return 'confirmed';
+      } catch (err) {
+        if (isTransientNetworkAuthError(err)) {
+          return isFreshSignIn ? 'confirmed' : 'unconfirmed';
+        }
+        return isFreshSignIn ? 'confirmed' : 'unconfirmed';
+      }
+    },
+    []
+  );
+
   // Fetch or create profile row in Supabase (coalesced + parallelized for fast startup)
-  const syncSupabaseProfile = useCallback(async (supabase: ReturnType<typeof getSupabase>, authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }) => {
+  const syncSupabaseProfile = useCallback(async (
+    supabase: ReturnType<typeof getSupabase>,
+    authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> },
+    options?: { accessToken?: string; isFreshSignIn?: boolean }
+  ) => {
     if (!supabase || !authUser?.id) return;
 
     if (syncProfileInFlightRef.current && syncProfileInFlightRef.current.userId === authUser.id) {
@@ -196,27 +261,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const runSync = (async () => {
       // Confirm with Supabase Auth server when online so deleted/unconfirmed accounts are signed out immediately
-      let isServerConfirmed = false;
-      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        try {
-          const { data: verifiedData, error: verifyErr } = await supabase.auth.getUser();
-          if (verifyErr && isSessionInvalidError(verifyErr)) {
-            console.warn('[AuthContext] Session not confirmed by server; signing out:', verifyErr.message);
-            await forceLocalSignOut(supabase, authUser.id);
-            return;
-          }
-          if (!verifyErr && (!verifiedData?.user || verifiedData.user.id !== authUser.id)) {
-            console.warn('[AuthContext] User record missing on auth server; signing out.');
-            await forceLocalSignOut(supabase, authUser.id);
-            return;
-          }
-          if (!verifyErr && verifiedData?.user?.id === authUser.id) {
-            isServerConfirmed = true;
-          }
-        } catch {
-          // Transient network error: do not sign out while offline/flaky
-        }
+      const verifyStatus = await verifySessionWithServer(
+        supabase,
+        authUser.id,
+        options?.accessToken,
+        options?.isFreshSignIn
+      );
+      if (verifyStatus === 'invalid') {
+        console.warn('[AuthContext] Session not confirmed by server; signing out.');
+        await forceLocalSignOut(supabase, authUser.id);
+        return;
       }
+      const isServerConfirmed = verifyStatus === 'confirmed';
 
       // Immediately extract user_metadata for stable, zero-flicker UI
       const rawMetaName = (authUser.user_metadata?.full_name as string) || (authUser.user_metadata?.name as string) || (authUser.user_metadata?.display_name as string) || (authUser.email ? authUser.email.split('@')[0] : '');
@@ -610,7 +666,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         syncProfileInFlightRef.current = null;
       }
     }
-  }, []);
+  }, [verifySessionWithServer, forceLocalSignOut]);
 
   // Deep-link listener for Capacitor return trip (both warm resume and cold launch URL):
   // intercept com.studyio.app://auth?code=...
@@ -643,12 +699,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         // 2. Exchange code for session on the client
         if (code) {
+          oauthInProgressRef.current = true;
           setIsLoading(true);
           const supabase = getSupabase();
           if (supabase) {
             const { data, error } = await supabase.auth.exchangeCodeForSession(code);
             if (error) {
               console.error('[Capacitor] Client exchangeCodeForSession error:', error.message);
+              oauthInProgressRef.current = false;
               setIsLoading(false);
               return;
             }
@@ -659,12 +717,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
-              await syncSupabaseProfile(supabase, data.session.user);
+              await syncSupabaseProfile(supabase, data.session.user, {
+                accessToken: data.session.access_token,
+                isFreshSignIn: true,
+              });
+              oauthInProgressRef.current = false;
               setIsLoading(false);
               window.location.replace('/dashboard');
               return;
             }
           }
+          oauthInProgressRef.current = false;
           setIsLoading(false);
           return;
         }
@@ -673,6 +736,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const accessMatch = rawUrl.match(/[?&#]access_token=([^&#]+)/);
         const refreshMatch = rawUrl.match(/[?&#]refresh_token=([^&#]+)/);
         if (accessMatch && refreshMatch) {
+          oauthInProgressRef.current = true;
           const accessToken = decodeURIComponent(accessMatch[1]);
           const refreshToken = decodeURIComponent(refreshMatch[1]);
           const supabase = getSupabase();
@@ -688,11 +752,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
-              await syncSupabaseProfile(supabase, data.session.user);
+              await syncSupabaseProfile(supabase, data.session.user, {
+                accessToken: data.session.access_token,
+                isFreshSignIn: true,
+              });
+              oauthInProgressRef.current = false;
               setIsLoading(false);
               window.location.replace('/dashboard');
               return;
             }
+            oauthInProgressRef.current = false;
             setIsLoading(false);
           }
           return;
@@ -1059,7 +1128,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
         // Release loading state immediately; syncSupabaseProfile runs in parallel in background
         setIsLoading(false);
-        void syncSupabaseProfile(supabase, session.user);
+        void syncSupabaseProfile(supabase, session.user, {
+          accessToken: session.access_token,
+        });
       } else {
         const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         const hasOAuthParams =
@@ -1081,7 +1152,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setIsAuthenticated(true);
               try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
               setIsLoading(false);
-              void syncSupabaseProfile(supabase, refreshed.session.user);
+              void syncSupabaseProfile(supabase, refreshed.session.user, {
+                accessToken: refreshed.session.access_token,
+              });
               return;
             }
             const errMsg = String(refreshErr?.message || '').toLowerCase();
@@ -1173,7 +1246,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         } catch { }
         setIsLoading(false);
-        void syncSupabaseProfile(supabase, session.user);
+        void syncSupabaseProfile(supabase, session.user, {
+          accessToken: session.access_token,
+          isFreshSignIn: event === 'SIGNED_IN',
+        });
         if (typeof window !== 'undefined' && event !== 'INITIAL_SESSION') {
           window.dispatchEvent(new CustomEvent('studypulse:auth-changed', { detail: { session } }));
         }
@@ -1207,7 +1283,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
           setIsAuthenticated(true);
-          syncSupabaseProfile(supabase, session.user);
+          syncSupabaseProfile(supabase, session.user, {
+            accessToken: session.access_token,
+          });
         }
       }).catch(() => { });
     };
@@ -1215,14 +1293,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleVisibilityVerify = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (isSigningOutRef.current || oauthInProgressRef.current) return;
+      if (
+        typeof window !== 'undefined' &&
+        (window.location.pathname.startsWith('/auth/callback') ||
+          window.location.search.includes('code=') ||
+          window.location.hash.includes('access_token='))
+      ) {
+        return;
+      }
       const now = Date.now();
       if (now - lastServerVerifyAt < 15000) return;
       lastServerVerifyAt = now;
-      supabase.auth.getUser().then(async ({ data, error }) => {
-        if (!isSubscribed) return;
-        if ((error && isSessionInvalidError(error)) || (!error && !data?.user && hasValidCachedSession())) {
+      supabase.auth.getSession().then(async ({ data: { session } }) => {
+        if (!isSubscribed || oauthInProgressRef.current) return;
+        if (!session?.user) {
+          if (hasValidCachedSession()) {
+            const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+            if (!isSubscribed || oauthInProgressRef.current) return;
+            if (refreshErr && isSessionInvalidError(refreshErr)) {
+              await forceLocalSignOut(supabase);
+              if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+                window.location.href = '/';
+              }
+            } else if (!refreshErr && !refreshed?.session?.user && hasValidCachedSession()) {
+              await forceLocalSignOut(supabase);
+              if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+                window.location.href = '/';
+              }
+            }
+          }
+          return;
+        }
+        const status = await verifySessionWithServer(supabase, session.user.id, session.access_token, false);
+        if (!isSubscribed || oauthInProgressRef.current) return;
+        if (status === 'invalid') {
           console.warn('[AuthContext] Account/session invalidated on server; signing out.');
-          await forceLocalSignOut(supabase);
+          await forceLocalSignOut(supabase, session.user.id);
           if (typeof window !== 'undefined' && window.location.pathname !== '/') {
             window.location.href = '/';
           }
@@ -1244,7 +1351,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         document.removeEventListener('visibilitychange', handleVisibilityVerify);
       }
     };
-  }, [syncSupabaseProfile, forceLocalSignOut]);
+  }, [syncSupabaseProfile, forceLocalSignOut, verifySessionWithServer]);
 
   useEffect(() => {
     if (isAuthenticated && user?.id && !user.id.startsWith('guest')) {
@@ -1329,7 +1436,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // ignore
           }
 
-          await syncSupabaseProfile(supabase, data.user);
+          await syncSupabaseProfile(supabase, data.user, {
+            accessToken: data.session?.access_token,
+            isFreshSignIn: true,
+          });
           setIsAuthenticated(true);
           try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
           setIsLoading(false);
@@ -1413,7 +1523,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             clearRankCache(user.id);
             clearCachedStreak(user.id);
           }
-          await syncSupabaseProfile(supabase, data.user);
+          await syncSupabaseProfile(supabase, data.user, {
+            accessToken: data.session?.access_token,
+            isFreshSignIn: true,
+          });
           setIsAuthenticated(true);
           try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
           setIsLoading(false);
