@@ -39,7 +39,7 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
         if (onSuccess) {
           onSuccess();
         }
-        router.push('/dashboard');
+        router.replace('/dashboard');
       }
     });
 

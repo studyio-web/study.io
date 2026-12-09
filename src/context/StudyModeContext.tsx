@@ -44,9 +44,13 @@ export function StudyModeProvider({ children }: { children: ReactNode }) {
   // Loading state: true while authentication or profile data is still resolving
   const loading = authLoading;
 
-  // needsOnboarding is true ONLY when profile has finished loading, it's a real user, and study_mode is null
+  // needsOnboarding is true ONLY for new accounts (onboarding_done !== true) whose study_mode is not yet chosen
   const needsOnboarding = Boolean(
-    !loading && isRealUser && profileMode === null && optimisticMode === null
+    !loading &&
+      isRealUser &&
+      user?.onboarding_done !== true &&
+      profileMode === null &&
+      optimisticMode === null
   );
 
   // Effective mode: optimistic mode takes precedence if set, then profileMode, falling back to 'subject'

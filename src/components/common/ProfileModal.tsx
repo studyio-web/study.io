@@ -80,22 +80,21 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
 
   const generateUniqueHandle = async (baseHandle: string) => {
     const supabase = getSupabase();
-    if (!supabase) return `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
-    
-    let candidate = '';
-    let isTaken = true;
-    let attempts = 0;
-    while (isTaken && attempts < 10) {
-      candidate = `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
-      if (!isAppropriateHandle(candidate)) {
-        attempts++;
-        continue;
-      }
-      const { data } = await supabase.from('profiles').select('id').eq('username', candidate).maybeSingle();
-      if (!data) isTaken = false;
-      attempts++;
+    const candidates = Array.from({ length: 3 }, () => `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`)
+      .filter((c) => isAppropriateHandle(c));
+    const fallback = candidates[0] || `${baseHandle}_${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) return fallback;
+
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .select('username')
+        .in('username', candidates);
+      const taken = new Set((data || []).map((r: any) => String(r.username || '').toLowerCase()));
+      return candidates.find((c) => !taken.has(c.toLowerCase())) || fallback;
+    } catch {
+      return fallback;
     }
-    return candidate;
   };
 
   const rollNewIdentity = async () => {
@@ -313,16 +312,17 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
         throw new Error(saveRes.error || "Failed to save profile.");
       }
 
-      // Refresh profile & rank contexts immediately without reloading the mobile WebView
-      await updateProfile({
+      // Refresh profile & rank contexts immediately without redundant remote write
+      updateProfile({
         name: trimmedName,
         displayName: trimmedName,
         username: cleanedHandle,
         dailyGoalHours: Number(dailyGoalHours || 4),
         avatarUrl: finalAvatarUrl || undefined,
         is_onboarded: true,
+        onboarding_done: true,
         ...(usernameChanged ? { username_updated_at: new Date().toISOString() } : {}),
-      });
+      }, { skipRemoteWrite: true });
       void refetchProfile(true).catch(() => {});
       void refetchRank().catch(() => {});
       toast.success('Profile updated!');

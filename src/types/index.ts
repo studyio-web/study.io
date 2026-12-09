@@ -73,6 +73,7 @@ export type UserProfile = {
   studyMode?: StudyMode | null;
   intro_completed_at?: string | null;
   introCompletedAt?: string | null;
+  onboarding_done?: boolean;
   currentSubjectId?: string;
   currentSubjectName?: string;
   currentSubjectColor?: string;

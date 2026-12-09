@@ -1,9 +1,13 @@
 /**
- * Helper to generate a client-side fallback HTML page that bounces
+ * Helper to generate an automatic bounce HTML page that returns
  * an external mobile browser back into the native Capacitor Android app
- * via the custom deep link scheme (com.studyio.app://auth?code=...).
+ * via Android Intent / custom scheme, revealing the manual button only after 2s as a fallback.
  */
 export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
+  const intentUrl = deepLinkUrl.startsWith('com.studyio.app://')
+    ? `intent://${deepLinkUrl.slice('com.studyio.app://'.length)}#Intent;scheme=com.studyio.app;package=com.studyio.app;end`
+    : deepLinkUrl;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -13,7 +17,7 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
   <meta http-equiv="refresh" content="0;url=${deepLinkUrl}">
   <style>
     body {
-      background: #08090c;
+      background: #050507;
       color: #f1f5f9;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       display: flex;
@@ -28,12 +32,12 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
       user-select: none;
     }
     .spinner {
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #34D399;
+      border-top-color: #ffffff;
       border-radius: 50%;
-      animation: spin 0.8s linear infinite;
+      animation: spin 0.75s linear infinite;
       margin-bottom: 24px;
     }
     @keyframes spin {
@@ -46,7 +50,7 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
       color: #ffffff;
     }
     p {
-      color: #94a3b8;
+      color: rgba(255, 255, 255, 0.7);
       font-size: 14px;
       margin: 0 0 24px 0;
       max-width: 320px;
@@ -56,7 +60,8 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 14px 28px;
+      min-height: 48px;
+      padding: 12px 28px;
       background: #ffffff;
       color: #000000;
       font-weight: 600;
@@ -65,7 +70,13 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
       text-decoration: none;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
       cursor: pointer;
-      transition: transform 0.15s ease;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.15s ease;
+    }
+    .btn.visible {
+      opacity: 1;
+      pointer-events: auto;
     }
     .btn:active {
       transform: scale(0.98);
@@ -75,22 +86,32 @@ export function getMobileOAuthBounceHtml(deepLinkUrl: string): string {
 <body>
   <div class="spinner"></div>
   <h1>Returning to study.io</h1>
-  <p>Launching the app to complete your sign-in...</p>
-  <a class="btn" href="${deepLinkUrl}" id="launchBtn">Open study.io</a>
+  <p>Opening study.io automatically...</p>
+  <a class="btn" href="${intentUrl}" id="launchBtn">Open study.io</a>
 
   <script>
     (function() {
-      var target = ${JSON.stringify(deepLinkUrl)};
+      var schemeTarget = ${JSON.stringify(deepLinkUrl)};
+      var intentTarget = ${JSON.stringify(intentUrl)};
+      var isAndroid = /Android/i.test(navigator.userAgent || '');
+      var primary = isAndroid ? intentTarget : schemeTarget;
+
       try {
-        window.location.replace(target);
+        window.location.replace(primary);
       } catch (e) {
-        window.location.href = target;
+        window.location.href = primary;
       }
+
       setTimeout(function() {
         try {
-          window.location.href = target;
+          window.location.href = schemeTarget;
         } catch (e) {}
-      }, 300);
+      }, 350);
+
+      setTimeout(function() {
+        var btn = document.getElementById('launchBtn');
+        if (btn) btn.classList.add('visible');
+      }, 2000);
     })();
   </script>
 </body>

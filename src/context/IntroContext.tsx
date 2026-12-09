@@ -6,18 +6,34 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   ReactNode,
 } from 'react';
 import { useAuth } from './AuthContext';
-import { useStudyMode } from './StudyModeContext';
 import { getSupabase } from '../lib/supabase';
+import { StudyMode } from '../types';
+import {
+  OnboardingStepId,
+  resolveActiveOnboardingStep,
+} from '../lib/onboardingSteps';
 
 export interface IntroContextType {
+  activeStep: OnboardingStepId | null;
   needsIntro: boolean;
+  needsStudyMode: boolean;
+  needsFirstSubject: boolean;
+  needsMakeItYours: boolean;
+  isOnboardingActive: boolean;
   isReplayOpen: boolean;
   openReplay: () => void;
   closeReplay: () => void;
   completeIntro: (isSkipped?: boolean) => Promise<void>;
+  completeStudyModeStep: (chosen: StudyMode) => void;
+  completeFirstSubjectStep: () => void;
+  goBackOnboardingStep: (fromStep: OnboardingStepId) => void;
+  completeOnboardingProfile: () => void;
+  firstSessionHintVisible: boolean;
+  dismissFirstSessionHint: () => void;
   hintsEnabled: boolean;
   isHintVisible: (hintKey: string) => boolean;
   dismissHint: (hintKey: string) => void;
@@ -26,24 +42,28 @@ export interface IntroContextType {
 const IntroContext = createContext<IntroContextType | undefined>(undefined);
 
 export function IntroProvider({ children }: { children: ReactNode }) {
-  const { user, isLoading, updateProfile } = useAuth();
-  const { mode, loading: studyModeLoading, needsOnboarding: needsStudyModeOnboarding } = useStudyMode();
+  const { user, isAuthenticated, isLoading, updateProfile } = useAuth();
 
   const [isReplayOpen, setIsReplayOpen] = useState(false);
-  const [localCompleted, setLocalCompleted] = useState<boolean | null>(null);
+  const [introDismissedThisSession, setIntroDismissedThisSession] = useState(false);
+  const [studyModeChosenThisSession, setStudyModeChosenThisSession] = useState<StudyMode | null>(null);
+  const [firstSubjectHandled, setFirstSubjectHandled] = useState(false);
+  const [onboardingFinishedThisSession, setOnboardingFinishedThisSession] = useState(false);
+  const [firstSessionHintVisible, setFirstSessionHintVisible] = useState(false);
   const [dismissedHints, setDismissedHints] = useState<Record<string, boolean>>({});
 
-  // Synchronize localStorage flag on mount or user change
+  // Reset transient onboarding state when switching users
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (!user?.id || user.id.startsWith('guest')) {
-      setLocalCompleted(true);
+    setIntroDismissedThisSession(false);
+    setStudyModeChosenThisSession(null);
+    setFirstSubjectHandled(false);
+    setOnboardingFinishedThisSession(false);
+    setFirstSessionHintVisible(false);
+
+    if (typeof window === 'undefined' || !user?.id || user.id.startsWith('guest')) {
       return;
     }
-    const stored = localStorage.getItem(`studyio_intro_completed_${user.id}`);
-    setLocalCompleted(stored === 'true');
 
-    // Read dismissed hints
     try {
       const rawHints = localStorage.getItem(`studyio_dismissed_hints_${user.id}`);
       if (rawHints) {
@@ -54,56 +74,62 @@ export function IntroProvider({ children }: { children: ReactNode }) {
     }
   }, [user?.id]);
 
-  // Determine whether the intro should be displayed
-  // Rule: Show ONLY when profile loaded, study mode chosen, and intro_completed_at is null.
-  // Never flash while loading.
-  const isProfileLoaded = !isLoading && !!user && !!user.id && !user.id.startsWith('guest');
-  const hasStudyModeChosen = !studyModeLoading && !needsStudyModeOnboarding && !!user?.study_mode;
-  const isIntroRecordedInDb = Boolean(user?.intro_completed_at || user?.introCompletedAt);
-
-  const needsIntro = Boolean(
-    isProfileLoaded &&
-      hasStudyModeChosen &&
-      !isIntroRecordedInDb &&
-      localCompleted === false
+  const isRealUser = Boolean(
+    !isLoading &&
+      isAuthenticated &&
+      user?.id &&
+      !user.id.startsWith('user-scholar') &&
+      !user.id.startsWith('guest')
   );
 
-  // Complete intro (called on skip or finish)
+  const isOnboardingDone = Boolean(user?.onboarding_done) || onboardingFinishedThisSession;
+  const introCompleted = Boolean(user?.intro_completed_at || user?.introCompletedAt) || introDismissedThisSession;
+  const persistedStudyMode = (user?.study_mode as StudyMode | null) ?? (user?.studyMode as StudyMode | null) ?? null;
+  const effectiveStudyMode = studyModeChosenThisSession ?? persistedStudyMode;
+
+  const activeStep = useMemo(
+    () =>
+      resolveActiveOnboardingStep({
+        isRealUser,
+        onboardingDone: isOnboardingDone,
+        introCompleted,
+        studyModeChosen: effectiveStudyMode,
+        firstSubjectHandled,
+      }),
+    [isRealUser, isOnboardingDone, introCompleted, effectiveStudyMode, firstSubjectHandled]
+  );
+
+  const needsIntro = activeStep === 'intro';
+  const needsStudyMode = activeStep === 'study_mode';
+  const needsFirstSubject = activeStep === 'first_subject';
+  const needsMakeItYours = activeStep === 'make_it_yours';
+  const isOnboardingActive = activeStep !== null;
+
   const completeIntro = useCallback(
-    async (isSkipped = false) => {
+    async (_isSkipped = false) => {
       const userId = user?.id;
       if (!userId || userId.startsWith('guest')) {
         setIsReplayOpen(false);
         return;
       }
 
-      // 1. Immediately update localStorage flag so it never loops
-      try {
-        localStorage.setItem(`studyio_intro_completed_${userId}`, 'true');
-        // Hints are enabled only when finishing, not when skipping
-        if (!isSkipped) {
-          localStorage.setItem(`studyio_hints_enabled_${userId}`, 'true');
-        }
-      } catch {
-        // LocalStorage fallback
-      }
-      setLocalCompleted(true);
+      setIntroDismissedThisSession(true);
       setIsReplayOpen(false);
 
-      // 2. Optimistic user state update
       const nowIso = new Date().toISOString();
-      updateProfile({
-        intro_completed_at: nowIso,
-        introCompletedAt: nowIso,
-      } as any);
+      updateProfile(
+        {
+          intro_completed_at: nowIso,
+          introCompletedAt: nowIso,
+        },
+        { skipRemoteWrite: true }
+      );
 
-      // 3. Persist to Supabase via RPC complete_my_intro()
       try {
         const supabase = getSupabase();
         if (supabase) {
           const { error: rpcErr } = await supabase.rpc('complete_my_intro');
           if (rpcErr) {
-            // Fallback: direct update in case RPC is not yet created
             await supabase
               .from('profiles')
               .update({ intro_completed_at: nowIso })
@@ -111,12 +137,76 @@ export function IntroProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch (err) {
-        // Silently caught: localStorage flag prevents looping even if DB migration is pending
-        console.warn('[IntroContext] Notice: Supabase intro completion saved locally:', err);
+        console.warn('[IntroContext] Failed saving intro_completed_at:', err);
       }
     },
     [user?.id, updateProfile]
   );
+
+  const completeStudyModeStep = useCallback((chosen: StudyMode) => {
+    setStudyModeChosenThisSession(chosen);
+    if (chosen === 'focus') {
+      setFirstSubjectHandled(true);
+    } else {
+      setFirstSubjectHandled(false);
+    }
+  }, []);
+
+  const completeFirstSubjectStep = useCallback(() => {
+    setFirstSubjectHandled(true);
+  }, []);
+
+  const goBackOnboardingStep = useCallback(
+    (fromStep: OnboardingStepId) => {
+      if (fromStep === 'make_it_yours') {
+        if (effectiveStudyMode === 'subject') {
+          setFirstSubjectHandled(false);
+        } else {
+          setStudyModeChosenThisSession(null);
+          updateProfile({ study_mode: null, studyMode: null }, { skipRemoteWrite: true });
+        }
+        return;
+      }
+      if (fromStep === 'first_subject') {
+        setStudyModeChosenThisSession(null);
+        updateProfile({ study_mode: null, studyMode: null }, { skipRemoteWrite: true });
+        return;
+      }
+      if (fromStep === 'study_mode') {
+        setIntroDismissedThisSession(false);
+        updateProfile(
+          { intro_completed_at: null, introCompletedAt: null },
+          { skipRemoteWrite: true }
+        );
+      }
+    },
+    [effectiveStudyMode, updateProfile]
+  );
+
+  const completeOnboardingProfile = useCallback(() => {
+    setOnboardingFinishedThisSession(true);
+    if (typeof window !== 'undefined' && user?.id) {
+      try {
+        const alreadySeen = localStorage.getItem(`studyio_first_session_hint_seen_${user.id}`) === 'true';
+        if (!alreadySeen) {
+          setFirstSessionHintVisible(true);
+        }
+      } catch {
+        setFirstSessionHintVisible(true);
+      }
+    } else {
+      setFirstSessionHintVisible(true);
+    }
+  }, [user?.id]);
+
+  const dismissFirstSessionHint = useCallback(() => {
+    setFirstSessionHintVisible(false);
+    if (typeof window !== 'undefined' && user?.id) {
+      try {
+        localStorage.setItem(`studyio_first_session_hint_seen_${user.id}`, 'true');
+      } catch {}
+    }
+  }, [user?.id]);
 
   const openReplay = useCallback(() => {
     setIsReplayOpen(true);
@@ -126,61 +216,62 @@ export function IntroProvider({ children }: { children: ReactNode }) {
     setIsReplayOpen(false);
   }, []);
 
-  const hintsEnabled = typeof window !== 'undefined' && !!user?.id
-    ? localStorage.getItem(`studyio_hints_enabled_${user.id}`) === 'true'
-    : false;
-
   const isHintVisible = useCallback(
     (hintKey: string) => {
-      if (!hintsEnabled) return false;
-      if (dismissedHints[hintKey]) return false;
-      return true;
+      if (!isRealUser || isOnboardingActive) return false;
+      return !dismissedHints[hintKey];
     },
-    [hintsEnabled, dismissedHints]
+    [isRealUser, isOnboardingActive, dismissedHints]
   );
 
   const dismissHint = useCallback(
     (hintKey: string) => {
-      if (!user?.id) return;
+      const userId = user?.id;
+      if (!userId) return;
       setDismissedHints((prev) => {
-        const updated = { ...prev, [hintKey]: true };
+        const next = { ...prev, [hintKey]: true };
         try {
-          localStorage.setItem(`studyio_dismissed_hints_${user.id}`, JSON.stringify(updated));
+          localStorage.setItem(`studyio_dismissed_hints_${userId}`, JSON.stringify(next));
         } catch {}
-        return updated;
+        return next;
       });
     },
     [user?.id]
   );
 
-  const value: IntroContextType = {
-    needsIntro,
-    isReplayOpen,
-    openReplay,
-    closeReplay,
-    completeIntro,
-    hintsEnabled,
-    isHintVisible,
-    dismissHint,
-  };
-
-  return <IntroContext.Provider value={value}>{children}</IntroContext.Provider>;
+  return (
+    <IntroContext.Provider
+      value={{
+        activeStep,
+        needsIntro,
+        needsStudyMode,
+        needsFirstSubject,
+        needsMakeItYours,
+        isOnboardingActive,
+        isReplayOpen,
+        openReplay,
+        closeReplay,
+        completeIntro,
+        completeStudyModeStep,
+        completeFirstSubjectStep,
+        goBackOnboardingStep,
+        completeOnboardingProfile,
+        firstSessionHintVisible,
+        dismissFirstSessionHint,
+        hintsEnabled: false,
+        isHintVisible,
+        dismissHint,
+      }}
+    >
+      {children}
+    </IntroContext.Provider>
+  );
 }
 
-export function useIntro(): IntroContextType {
+export function useIntro() {
   const context = useContext(IntroContext);
-  if (!context) {
-    return {
-      needsIntro: false,
-      isReplayOpen: false,
-      openReplay: () => {},
-      closeReplay: () => {},
-      completeIntro: async () => {},
-      hintsEnabled: false,
-      isHintVisible: () => false,
-      dismissHint: () => {},
-    };
+  if (context === undefined) {
+    throw new Error('useIntro must be used within an IntroProvider');
   }
   return context;
 }
-

@@ -32,6 +32,7 @@ import {
 } from '../../lib/premium';
 import { resolveAppAvatar, isAppAvatar } from '@/lib/avatars';
 import { resolveScholarName, resolveScholarHandle } from '@/lib/scholarIdentity';
+import { isRealUserAccount } from '@/lib/userCache';
 import { HelpFeedbackModal } from './HelpFeedbackModal';
 import toast from 'react-hot-toast';
 
@@ -535,8 +536,8 @@ export function Navbar({
               </Link>
             )}
 
-            {/* Sign In Button (if not authenticated) */}
-            {!isAuthenticated ? (
+            {/* Sign In Button (if not authenticated or account is not a verified real user) */}
+            {!isAuthenticated || !isRealUserAccount(user?.id) ? (
               <Link
                 href="/login"
                 className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-[var(--accent-contrast)] font-bold text-xs transition-all hover:scale-105 active:scale-95 flex-shrink-0 font-hud tracking-wider"

@@ -1,6 +1,6 @@
 import 'server-only';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseAdmin } from './supabaseAdmin';
+import { getSupabaseAdmin, markAdminKeyInvalid, getFirstAdminKey } from './supabaseAdmin';
 import { resolveAppAvatar } from '@/lib/avatars';
 import { isAppropriateHandle, isValidHandleFormat, sanitizeHandleInput } from '@/lib/validation';
 
@@ -9,12 +9,20 @@ export interface ProfileUpdatePayload {
   username: string;
   avatar_url: string;
   daily_goal_minutes?: number;
+  onboarding_done?: boolean;
+  intro_completed_at?: string;
+  study_mode?: string;
 }
 
 export interface ProfileUpdateResult {
   success: boolean;
   error?: string;
   profile?: Record<string, any> | null;
+  timings?: {
+    checksMs: number;
+    upsertMs: number;
+    totalMs: number;
+  };
 }
 
 /**
@@ -26,15 +34,19 @@ export async function applyScholarProfileUpdate(
   user: { id: string; email?: string | null },
   formData: ProfileUpdatePayload
 ): Promise<ProfileUpdateResult> {
+  const startTotal = performance.now();
   try {
     if (!user?.id) {
       return { success: false, error: 'Session expired or not found. Please log in again.' };
     }
 
     let dbClient: SupabaseClient = client;
+    let activeAdminKey: string | null = null;
     try {
-      const admin = getSupabaseAdmin();
-      if (admin) dbClient = admin;
+      activeAdminKey = getFirstAdminKey();
+      if (activeAdminKey) {
+        dbClient = getSupabaseAdmin();
+      }
     } catch {
       // Fallback to authenticated user client if service role env var is absent
     }
@@ -60,6 +72,7 @@ export async function applyScholarProfileUpdate(
       };
     }
 
+    const checksStart = performance.now();
     let [{ data: currentProfile, error: currentProfileError }, { data: existing }] = await Promise.all([
       dbClient
         .from('profiles')
@@ -78,6 +91,7 @@ export async function applyScholarProfileUpdate(
       dbClient !== client &&
       currentProfileError?.message?.toLowerCase().includes('api key')
     ) {
+      if (activeAdminKey) markAdminKeyInvalid(activeAdminKey);
       dbClient = client;
       const fallbackRes = await Promise.all([
         dbClient
@@ -95,6 +109,7 @@ export async function applyScholarProfileUpdate(
       currentProfile = fallbackRes[0].data;
       existing = fallbackRes[1].data;
     }
+    const checksMs = Math.round(performance.now() - checksStart);
 
     const prevHandle = (currentProfile?.username || '').trim().toLowerCase();
     const isPrevPlaceholder = !prevHandle || prevHandle === 'scholar';
@@ -123,7 +138,16 @@ export async function applyScholarProfileUpdate(
       username: cleanHandle,
       avatar_url: resolvedAvatar,
       is_onboarded: true,
+      onboarding_done: formData.onboarding_done ?? true,
     };
+
+    if (typeof formData.intro_completed_at === 'string' && formData.intro_completed_at) {
+      updatePayload.intro_completed_at = formData.intro_completed_at;
+    }
+
+    if (typeof formData.study_mode === 'string' && formData.study_mode) {
+      updatePayload.study_mode = formData.study_mode;
+    }
 
     if (typeof formData.daily_goal_minutes === 'number' && !isNaN(formData.daily_goal_minutes)) {
       updatePayload.daily_goal_minutes = Math.max(15, Math.round(formData.daily_goal_minutes));
@@ -133,6 +157,7 @@ export async function applyScholarProfileUpdate(
       updatePayload.username_updated_at = new Date().toISOString();
     }
 
+    const upsertStart = performance.now();
     let { data: upserted, error: upsertError } = await dbClient
       .from('profiles')
       .upsert(updatePayload, { onConflict: 'id' })
@@ -144,6 +169,7 @@ export async function applyScholarProfileUpdate(
       dbClient !== client &&
       upsertError?.message?.toLowerCase().includes('api key')
     ) {
+      if (activeAdminKey) markAdminKeyInvalid(activeAdminKey);
       dbClient = client;
       const retryUserClient = await dbClient
         .from('profiles')
@@ -154,9 +180,10 @@ export async function applyScholarProfileUpdate(
       upsertError = retryUserClient.error;
     }
 
-    // Retry cleanly if any optional schema column (e.g. username_updated_at / daily_goal_minutes) is absent
+    // Retry cleanly if any optional schema column (e.g. onboarding_done / username_updated_at / daily_goal_minutes) is absent
     if (upsertError && upsertError.code === '42703') {
       const {
+        onboarding_done: _o,
         username_updated_at: _u,
         daily_goal_minutes: _d,
         ...compatPayload
@@ -174,9 +201,15 @@ export async function applyScholarProfileUpdate(
       return { success: false, error: upsertError.message };
     }
 
+    const upsertMs = Math.round(performance.now() - upsertStart);
     return {
       success: true,
       profile: upserted || updatePayload,
+      timings: {
+        checksMs,
+        upsertMs,
+        totalMs: Math.round(performance.now() - startTotal),
+      },
     };
   } catch (err: any) {
     return {

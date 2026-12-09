@@ -1,26 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence, useReducedMotion, Variants } from 'framer-motion';
-import Link from 'next/link';
-import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
-  Flame,
-  Clock,
-  Trophy,
-  Users,
-  Compass,
-  ArrowRight,
-  Check,
-  Volume2,
-} from 'lucide-react';
-import { INTRO_CONTENT } from '@/lib/introContent';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { ArrowRight } from 'lucide-react';
 import { useIntro } from '@/context/IntroContext';
-import { useStudyMode } from '@/context/StudyModeContext';
-import { RankCrestBadge } from '../common/RankCrestBadge';
+import { Logo } from '@/components/Logo';
+import { RANK_TIERS } from '@/lib/rankedSystem';
+import { registerBackButtonHandler } from '@/lib/native-feel';
 
 export interface WelcomeIntroProps {
   isOpen?: boolean;
@@ -29,68 +15,63 @@ export interface WelcomeIntroProps {
   onClose?: () => void;
 }
 
+const SHOWCASE_TITLES = [
+  'Bronze I',
+  'Silver I',
+  'Gold I',
+  'Platinum I',
+  'Diamond I',
+  'Champion',
+  'Master',
+  'Grandmaster',
+];
+
 export function WelcomeIntro({
   isOpen = true,
   isReplay = false,
-  forcedMode,
   onClose,
 }: WelcomeIntroProps) {
   const { completeIntro, closeReplay } = useIntro();
-  const { mode: actualMode } = useStudyMode();
-  const activeMode = forcedMode || actualMode || 'subject';
-  const isFocus = activeMode === 'focus';
-
   const shouldReduceMotion = useReducedMotion();
   const [currentSlide, setCurrentSlide] = useState(0);
-  const totalSlides = INTRO_CONTENT.slides.length;
+  const totalSlides = 3;
 
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
-
-  // Touch tracking for swipe
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
-  // Capture previous active element to restore focus on unmount
-  useEffect(() => {
-    previousActiveElementRef.current = document.activeElement as HTMLElement | null;
-    return () => {
-      if (previousActiveElementRef.current && typeof previousActiveElementRef.current.focus === 'function') {
-        previousActiveElementRef.current.focus();
-      }
-    };
+  const showcaseRanks = useMemo(() => {
+    return SHOWCASE_TITLES.map((title) =>
+      RANK_TIERS.find((t) => t.fullTitle.toLowerCase() === title.toLowerCase())
+    ).filter((t): t is NonNullable<typeof t> => Boolean(t));
   }, []);
 
-  // Handle Close / Skip
   const handleSkip = useCallback(() => {
     if (isReplay) {
       if (onClose) onClose();
       else closeReplay();
     } else {
-      completeIntro(true);
+      void completeIntro(true);
       if (onClose) onClose();
     }
   }, [isReplay, onClose, closeReplay, completeIntro]);
 
-  // Handle Finish
   const handleFinish = useCallback(() => {
     if (isReplay) {
       if (onClose) onClose();
       else closeReplay();
     } else {
-      completeIntro(false);
+      void completeIntro(false);
       if (onClose) onClose();
     }
   }, [isReplay, onClose, closeReplay, completeIntro]);
 
-  // Navigation handlers
   const handleNext = useCallback(() => {
     if (currentSlide < totalSlides - 1) {
       setCurrentSlide((prev) => prev + 1);
     } else {
       handleFinish();
     }
-  }, [currentSlide, totalSlides, handleFinish]);
+  }, [currentSlide, handleFinish]);
 
   const handleBack = useCallback(() => {
     if (currentSlide > 0) {
@@ -98,406 +79,208 @@ export function WelcomeIntro({
     }
   }, [currentSlide]);
 
-  // Keyboard navigation: Left/Right arrows, Escape
+  // Keyboard navigation + Android/browser back handling within slides
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        handleSkip();
-      } else if (e.key === 'ArrowRight') {
+    if (!isOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
         e.preventDefault();
         handleNext();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handleBack();
+      } else if (e.key === 'Escape' && isReplay) {
+        e.preventDefault();
+        handleSkip();
       }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNext, handleBack, handleSkip]);
+    };
 
-  // Focus trap
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isReplay, handleNext, handleBack, handleSkip]);
+
+  // Hardware Android back button: step back through slides, never back into sign-in
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const focusableElements = dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    if (focusableElements.length > 0) {
-      focusableElements[0].focus();
-    }
-
-    function trapFocus(e: KeyboardEvent) {
-      if (e.key !== 'Tab') return;
-      const elements = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      if (!elements || elements.length === 0) return;
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+    if (!isOpen) return;
+    return registerBackButtonHandler(() => {
+      if (currentSlide > 0) {
+        setCurrentSlide((prev) => Math.max(0, prev - 1));
+      } else if (isReplay) {
+        handleSkip();
       }
-    }
-
-    dialog.addEventListener('keydown', trapFocus);
-    return () => dialog.removeEventListener('keydown', trapFocus);
-  }, [currentSlide]);
-
-  // Touch Swipe handlers
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
-    const deltaX = e.changedTouches[0].clientX - touchStartXRef.current;
-    const deltaY = e.changedTouches[0].clientY - touchStartYRef.current;
-
-    // Trigger only if horizontal swipe dominates vertical scroll and exceeds 45px
-    if (Math.abs(deltaX) > 45 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
-      if (deltaX < 0) {
-        handleNext();
-      } else {
-        handleBack();
-      }
-    }
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-  };
-
-  const slide = INTRO_CONTENT.slides[currentSlide];
-  const headline = slide.headline;
-  const line = isFocus ? slide.lineFocus : slide.lineSubject;
-
-  // Animation variants (350ms tween, 16px slide)
-  const slideVariants: Variants = {
-    initial: shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 },
-    animate: { opacity: 1, x: 0, transition: { duration: 0.35, ease: 'easeOut' as const } },
-    exit: shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -16, transition: { duration: 0.25, ease: 'easeIn' as const } },
-  };
+      return true;
+    });
+  }, [isOpen, currentSlide, isReplay, handleSkip]);
 
   if (!isOpen) return null;
+
+  const transition = shouldReduceMotion
+    ? { duration: 0 }
+    : { duration: 0.25, ease: [0.22, 1, 0.36, 1] as const };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="intro-headline"
-      aria-describedby="intro-line"
-      ref={dialogRef}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-      className="fixed inset-0 z-[120] flex flex-col justify-between overflow-hidden select-none bg-[#0B0D0E] text-white"
+      aria-label="Welcome to study.io"
+      data-no-swipe="true"
+      onTouchStart={(e) => {
+        touchStartXRef.current = e.touches[0].clientX;
+        touchStartYRef.current = e.touches[0].clientY;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+        const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+        const dy = e.changedTouches[0].clientY - touchStartYRef.current;
+        touchStartXRef.current = null;
+        touchStartYRef.current = null;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0) handleNext();
+          else handleBack();
+        }
+      }}
+      className="fixed inset-0 z-[120] bg-[#050507] text-white flex flex-col overflow-y-auto select-none"
       style={{
-        colorScheme: 'dark',
-        // Dotted grid texture background matching recap presentation
-        backgroundImage: `radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px)`,
-        backgroundSize: '24px 24px',
+        paddingTop: 'max(env(safe-area-inset-top, 16px), 16px)',
+        paddingBottom: 'max(env(safe-area-inset-bottom, 20px), 20px)',
+        paddingLeft: 'max(env(safe-area-inset-left, 20px), 20px)',
+        paddingRight: 'max(env(safe-area-inset-right, 20px), 20px)',
       }}
     >
-      {/* Soft Ambient Accent Glow */}
-      <div
-        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[350px] rounded-full blur-[120px] opacity-25"
-        style={{
-          background: 'radial-gradient(circle, #E6C15A 0%, rgba(230, 193, 90, 0) 70%)',
-        }}
-      />
-
-      {/* Top Header: Progress Dots & Skip Button */}
-      <header className="relative z-10 w-full max-w-[820px] mx-auto px-6 pt-6 pb-2 flex items-center justify-between">
-        {/* Progress Dots */}
-        <div className="flex items-center gap-2">
-          {INTRO_CONTENT.slides.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setCurrentSlide(idx)}
-              aria-label={`Go to slide ${idx + 1}: ${s.headline}`}
-              className={`h-1.5 transition-all duration-300 rounded-full cursor-pointer ${
-                idx === currentSlide
-                  ? 'w-7 bg-[#E6C15A]'
-                  : idx < currentSlide
-                  ? 'w-2 bg-white/40'
-                  : 'w-2 bg-white/15'
-              }`}
-            />
-          ))}
+      {/* Top Bar: Logo + 44px Skip Touch Target */}
+      <header className="w-full max-w-lg mx-auto flex items-center justify-between min-h-[44px] shrink-0">
+        <div className="flex items-center gap-2.5">
+          <Logo className="w-7 h-7 shrink-0" />
+          <span className="text-base font-bold tracking-tight text-white">study.io</span>
         </div>
 
-        {/* Skip Button */}
         <button
           type="button"
           onClick={handleSkip}
-          className="text-xs font-mono font-medium text-white/50 hover:text-white transition-colors px-3 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#E6C15A]/60"
+          className="min-w-[44px] min-h-[44px] px-3 inline-flex items-center justify-center text-sm font-semibold text-white/75 hover:text-white active:opacity-70 transition-opacity cursor-pointer"
         >
-          {INTRO_CONTENT.buttons.skip}
+          Skip
         </button>
       </header>
 
-      {/* Screen Reader Announcement for Slide Changes */}
-      <div className="sr-only" aria-live="polite">
-        Slide {currentSlide + 1} of {totalSlides}: {headline}. {line}
-      </div>
-
-      {/* Main Slide Content Area */}
-      <main className="relative z-10 w-full max-w-[820px] mx-auto px-6 flex-1 flex flex-col justify-center items-center text-center">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={slide.id}
-            variants={slideVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="w-full flex flex-col items-center max-w-[620px]"
-          >
-            {/* Slide Visual Demo Box */}
-            <div className="w-full h-56 sm:h-64 mb-6 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-center relative overflow-hidden shadow-2xl p-6">
-              {/* Visual 1: Welcome */}
-              {slide.id === 'welcome' && (
-                <div className="flex flex-col items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-[#E6C15A]/15 border border-[#E6C15A]/30 flex items-center justify-center text-[#E6C15A] shadow-lg shadow-[#E6C15A]/10">
-                    <Compass className="w-8 h-8" />
-                  </div>
-                  <div className="text-2xl font-bold font-hud tracking-widest text-[#E6C15A] uppercase">
-                    study.io
-                  </div>
-                </div>
-              )}
-
-              {/* Visual 2: The Timer */}
-              {slide.id === 'timer' && (
-                <div className="flex flex-col items-center gap-3 w-full max-w-xs">
-                  {/* Mode tabs */}
-                  <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] font-mono">
-                    <span className="px-2.5 py-1 rounded-lg bg-[#E6C15A]/20 text-[#E6C15A] font-semibold border border-[#E6C15A]/30">
-                      Pomodoro 25/5
-                    </span>
-                    <span className="px-2 py-1 text-white/50">Stopwatch</span>
-                    <span className="px-2 py-1 text-white/50">Countdown</span>
-                  </div>
-                  {/* Digits dial */}
-                  <div className="text-4xl font-mono font-bold tracking-wider text-white">
-                    25:00
-                  </div>
-                  {/* Subject chip (Subject mode only) */}
-                  {!isFocus && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-medium">
-                      <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                      <span>Linear Algebra</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Visual 3: Ranks & RP */}
-              {slide.id === 'ranks' && (
-                <div className="flex items-center justify-center gap-2 sm:gap-4 w-full overflow-hidden py-1 select-none pointer-events-none no-scrollbar">
-                  <div className="opacity-40 scale-75 shrink-0">
-                    <RankCrestBadge tier="Gold" division="IV" size={42} interactive={false} />
-                  </div>
-                  <div className="opacity-65 scale-90 shrink-0">
-                    <RankCrestBadge tier="Diamond" division="I" size={56} interactive={false} />
-                  </div>
-                  <div className="scale-110 drop-shadow-[0_0_24px_rgba(168,85,247,0.5)] shrink-0 z-10">
-                    <RankCrestBadge tier="Grandmaster" division="" size={96} interactive={false} />
-                  </div>
-                  <div className="opacity-65 scale-90 shrink-0">
-                    <RankCrestBadge tier="Master" division="" size={56} interactive={false} />
-                  </div>
-                  <div className="opacity-40 scale-75 shrink-0">
-                    <RankCrestBadge tier="Champion" division="" size={42} interactive={false} />
-                  </div>
-                </div>
-              )}
-
-              {/* Visual 4: Seasons & Leaderboard */}
-              {slide.id === 'seasons' && (
-                <div className="w-full max-w-sm flex flex-col gap-2 p-3 rounded-xl bg-white/[0.02] border border-white/10 text-xs">
-                  {/* Position 1 Badge (Gold position, no crown) */}
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-amber-500/10 border border-amber-500/20">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-amber-400 text-black font-bold text-[10px] flex items-center justify-center font-mono">
-                        1
-                      </span>
-                      <span className="font-semibold text-white">Scholar Alpha</span>
-                    </div>
-                    <span className="font-mono text-amber-400 font-bold">142h focus</span>
-                  </div>
-                  {/* Position 2 Badge (Silver) */}
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.03] border border-white/5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-neutral-300 text-black font-bold text-[10px] flex items-center justify-center font-mono">
-                        2
-                      </span>
-                      <span className="text-white/80">Scholar Beta</span>
-                    </div>
-                    <span className="font-mono text-white/60">118h focus</span>
-                  </div>
-                  {/* Position 3 Badge (Bronze) */}
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.02]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-amber-700 text-white font-bold text-[10px] flex items-center justify-center font-mono">
-                        3
-                      </span>
-                      <span className="text-white/60">Scholar Gamma</span>
-                    </div>
-                    <span className="font-mono text-white/40">94h focus</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Visual 5: Days in a row and levels */}
-              {slide.id === 'streaks' && (
-                <div className="flex flex-col items-center gap-4 w-full max-w-xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-md">
-                      <Flame className="w-6 h-6 fill-amber-400" />
-                    </div>
-                    <div className="text-left">
-                      <div className="text-2xl font-bold font-mono text-white">7 Days</div>
-                      <div className="text-[11px] font-mono text-amber-400/90 uppercase tracking-wider">
-                        Consistency chain
-                      </div>
-                    </div>
-                  </div>
-                  <div className="w-full space-y-1.5">
-                    <div className="flex justify-between text-xs font-mono text-white/70">
-                      <span>Lv. 9 Novice Scholar</span>
-                      <span>850 / 1000 XP</span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                      <div className="h-full w-[85%] bg-gradient-to-r from-amber-400 to-amber-500 rounded-full" />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Visual 6: Study rooms */}
-              {slide.id === 'rooms' && (
-                <div className="w-full max-w-xs p-4 rounded-xl bg-white/[0.04] border border-white/10 flex flex-col gap-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-emerald-400" />
-                      <span className="text-xs font-bold text-white">Deep Work Room</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-mono text-white/70">
-                      #4829XQ
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex -space-x-2">
-                      <div className="w-7 h-7 rounded-full bg-emerald-500/30 border border-emerald-500/50 flex items-center justify-center text-[10px] font-bold">
-                        W
-                      </div>
-                      <div className="w-7 h-7 rounded-full bg-cyan-500/30 border border-cyan-500/50 flex items-center justify-center text-[10px] font-bold">
-                        K
-                      </div>
-                      <div className="w-7 h-7 rounded-full bg-amber-500/30 border border-amber-500/50 flex items-center justify-center text-[10px] font-bold">
-                        R
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-mono">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>3 studying now</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Visual 7: Make it yours */}
-              {slide.id === 'customize' && (
-                <div className="flex flex-col items-center gap-4 w-full max-w-xs">
-                  {/* Theme swatches */}
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-full bg-amber-500 ring-2 ring-white/50" />
-                    <div className="w-7 h-7 rounded-full bg-cyan-500" />
-                    <div className="w-7 h-7 rounded-full bg-emerald-500" />
-                    <div className="w-7 h-7 rounded-full bg-purple-500" />
-                    <div className="w-7 h-7 rounded-full bg-rose-500" />
-                  </div>
-                  {/* Sound chips */}
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono">
-                    <span className="px-2.5 py-1 rounded-lg bg-white/10 text-white/90 flex items-center gap-1">
-                      <Volume2 className="w-3 h-3 text-[#E6C15A]" /> Rain
-                    </span>
-                    <span className="px-2 py-1 rounded-lg bg-white/5 text-white/60">Campfire</span>
-                    <span className="px-2 py-1 rounded-lg bg-white/5 text-white/60">Calm music</span>
-                    <span className="px-2 py-1 rounded-lg bg-white/5 text-white/60">Brown noise</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Headline (budget <= 6 words) */}
-            <h2
-              id="intro-headline"
-              className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2"
+      {/* Center Slide Viewport */}
+      <main className="w-full max-w-lg mx-auto flex-1 flex flex-col justify-center py-4 min-h-0 overflow-y-auto">
+        <AnimatePresence mode="wait" initial={false}>
+          {currentSlide === 0 && (
+            <motion.section
+              key="intro-slide-0"
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(8px)' }}
+              animate={{ opacity: 1, transform: 'translateY(0px)' }}
+              exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(-8px)' }}
+              transition={transition}
+              className="flex flex-col items-center text-center my-auto"
             >
-              {headline}
-            </h2>
-
-            {/* Line (budget <= 12 words) */}
-            <p
-              id="intro-line"
-              className="text-sm sm:text-base text-neutral-300 font-normal leading-relaxed mb-4"
-            >
-              {line}
-            </p>
-
-            {/* Slide 7 Special: Quiet Premium Mention */}
-            {slide.id === 'customize' && (
-              <div className="mt-2 text-xs text-neutral-400 font-mono flex items-center justify-center gap-1.5 flex-wrap">
-                <span>{INTRO_CONTENT.premiumNote.text}</span>
-                <Link
-                  href={INTRO_CONTENT.premiumNote.href}
-                  onClick={handleFinish}
-                  className="text-[#E6C15A] hover:underline cursor-pointer"
-                >
-                  {INTRO_CONTENT.premiumNote.linkLabel}
-                </Link>
+              <div className="w-full max-w-[280px] sm:max-w-[340px] mb-5">
+                <img
+                  src="/landing-shots/hero-timer.webp"
+                  alt="study.io focus timer"
+                  className="w-full max-h-[34dvh] h-auto rounded-2xl border border-white/10 shadow-2xl object-contain mx-auto"
+                />
               </div>
-            )}
-          </motion.div>
+              <h1 className="text-[32px] sm:text-[40px] font-bold tracking-tight leading-[1.08] text-white">
+                Built for deep focus
+              </h1>
+              <p className="mt-3 text-[16px] leading-relaxed text-white/70 max-w-sm">
+                Lock out distractions, time every session, and turn daily study into measurable progress.
+              </p>
+            </motion.section>
+          )}
+
+          {currentSlide === 1 && (
+            <motion.section
+              key="intro-slide-1"
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(8px)' }}
+              animate={{ opacity: 1, transform: 'translateY(0px)' }}
+              exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(-8px)' }}
+              transition={transition}
+              className="flex flex-col items-center text-center my-auto"
+            >
+              <div className="w-full max-w-[280px] sm:max-w-[340px] mb-5">
+                <img
+                  src="/landing-shots/blocked-app.webp"
+                  alt="Distraction blocking in study.io"
+                  className="w-full max-h-[34dvh] h-auto rounded-2xl border border-white/10 shadow-2xl object-contain mx-auto"
+                />
+              </div>
+              <h1 className="text-[32px] sm:text-[40px] font-bold tracking-tight leading-[1.08] text-white">
+                Block distractions, track every second
+              </h1>
+              <p className="mt-3 text-[16px] leading-relaxed text-white/70 max-w-sm">
+                Keep distracting apps locked while you study with precision stopwatch, countdown, and Pomodoro timers.
+              </p>
+            </motion.section>
+          )}
+
+          {currentSlide === 2 && (
+            <motion.section
+              key="intro-slide-2"
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(8px)' }}
+              animate={{ opacity: 1, transform: 'translateY(0px)' }}
+              exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(-8px)' }}
+              transition={transition}
+              className="flex flex-col items-center text-center my-auto"
+            >
+              <div className="w-full max-w-sm mb-6 grid grid-cols-4 gap-3 sm:gap-4 items-center justify-items-center">
+                {showcaseRanks.map((tier) => (
+                  <div key={tier.fullTitle} className="flex flex-col items-center gap-1.5">
+                    <img
+                      src={tier.imagePath}
+                      alt={tier.fullTitle}
+                      className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)]"
+                    />
+                    <span className="text-[11px] font-medium text-white/60 tracking-wide">
+                      {tier.tier}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <h1 className="text-[32px] sm:text-[40px] font-bold tracking-tight leading-[1.08] text-white">
+                Climb 23 ranks
+              </h1>
+              <p className="mt-3 text-[16px] leading-relaxed text-white/70 max-w-sm">
+                Earn 100 RP for every hour of verified focus and rise from Bronze I to Grandmaster each season.
+              </p>
+            </motion.section>
+          )}
         </AnimatePresence>
       </main>
 
-      {/* Bottom Footer: Back Button & Primary Action Button */}
-      <footer className="relative z-10 w-full max-w-[820px] mx-auto px-6 pt-2 pb-8 flex items-center justify-between">
-        {/* Circular Back Button (hidden on first slide to prevent layout shift) */}
-        <div>
-          {currentSlide > 0 ? (
-            <button
-              type="button"
-              onClick={handleBack}
-              aria-label="Previous slide"
-              className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 flex items-center justify-center text-white transition-all active:scale-95 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#E6C15A]"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-          ) : (
-            <div className="w-11 h-11" />
-          )}
+      {/* Bottom Controls: Progress Dots + Single Primary CTA */}
+      <footer className="w-full max-w-lg mx-auto flex flex-col items-center gap-4 shrink-0 pt-3 relative z-10 bg-[#050507]">
+        <div className="flex items-center gap-2" role="tablist" aria-label="Intro progress">
+          {Array.from({ length: totalSlides }).map((_, idx) => {
+            const active = idx === currentSlide;
+            return (
+              <button
+                key={idx}
+                type="button"
+                aria-label={`Slide ${idx + 1} of ${totalSlides}`}
+                aria-selected={active}
+                onClick={() => setCurrentSlide(idx)}
+                className="min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`block h-2 rounded-full transition-all duration-250 ${
+                    active ? 'w-6 bg-white' : 'w-2 bg-white/25'
+                  }`}
+                />
+              </button>
+            );
+          })}
         </div>
 
-        {/* Primary Next / Finish Button */}
         <button
           type="button"
           onClick={handleNext}
-          className="px-6 py-3 rounded-xl font-bold text-sm tracking-wide transition-all duration-200 active:scale-98 bg-[#E6C15A] hover:bg-[#D4AF37] text-black shadow-lg shadow-[#E6C15A]/20 flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#E6C15A]/80"
+          className="w-full min-h-[52px] rounded-full bg-white text-black font-semibold text-base flex items-center justify-center gap-2 active:scale-[0.98] transition-transform duration-150 cursor-pointer shadow-lg"
         >
-          <span>
-            {currentSlide === totalSlides - 1
-              ? INTRO_CONTENT.buttons.finish
-              : INTRO_CONTENT.buttons.next}
-          </span>
+          <span>{currentSlide === totalSlides - 1 ? (isReplay ? 'Done' : 'Continue') : 'Continue'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </footer>

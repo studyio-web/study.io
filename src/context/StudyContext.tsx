@@ -1190,12 +1190,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const userReset = resolveUserSeasonReset(user, activeSessions);
       const live = resolveLiveSeasonStats(user, activeSessions);
 
+      // Requirement: Never show season reset popup to brand-new accounts or users with no previous season/rank/focus time
+      const refDate = new Date();
+      const startOfCurrMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth(), 1, 0, 0, 0, 0);
+      const startOfPrevMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth() - 1, 1, 0, 0, 0, 0);
+      const prevMonthFocusSeconds = (activeSessions || []).reduce((acc: number, s: any) => {
+        const ts = new Date(s?.started_at || s?.created_at || 0).getTime();
+        if (ts >= startOfPrevMonthUTC && ts < startOfCurrMonthUTC) {
+          return acc + Math.max(0, Number(s?.duration_seconds || 0));
+        }
+        return acc;
+      }, 0);
+      const hasPreviousSeasonEvidence =
+        user?.is_onboarded !== false &&
+        prevMonthFocusSeconds > 0 &&
+        (userReset.previousRP > 0 || Boolean((user as any)?.last_season_rank));
+
       // 1. Check for pending reset payload stashed during AuthContext login/profile fetch
       try {
         const pendingRaw = localStorage.getItem(`studypulse_pending_season_reset_${safeKey}`);
         if (pendingRaw) {
           const pending = JSON.parse(pendingRaw);
-          if (pending && pending.needs_reset) {
+          if (pending && pending.needs_reset && hasPreviousSeasonEvidence) {
             if (Number(pending.starting_rp) === userReset.startingRP) {
               const startRp = Number(pending.starting_rp ?? 0);
               const rankTitle = live.rankTier.name || pending.new_rank || getRankTier(startRp).fullTitle;
@@ -1215,6 +1231,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               // Stale pending reset from prior calculation, remove it
               localStorage.removeItem(`studypulse_pending_season_reset_${safeKey}`);
             }
+          } else {
+            localStorage.removeItem(`studypulse_pending_season_reset_${safeKey}`);
           }
         }
       } catch { }
@@ -1261,6 +1279,23 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               const newRank = userReset.newRankTitle || parsedData.new_rank || 'Bronze I';
               const startingRP = userReset.startingRP ?? parsedData.starting_rp ?? 0;
 
+              if (!hasPreviousSeasonEvidence) {
+                try {
+                  localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
+                } catch {}
+                if (isMounted) {
+                  updateProfile({
+                    rp: startingRP,
+                    seasonRp: startingRP,
+                    rank_title: newRank,
+                    season_base_rp: startingRP,
+                    carryover_rp: startingRP,
+                    currentSeasonId: currentMonth,
+                  });
+                }
+                return;
+              }
+
               const resolvedPayload: SeasonResetData = {
                 needs_reset: true,
                 previous_rank: previousRank,
@@ -1290,6 +1325,19 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       // 3. Client-side Model 2 check (graceful fallback for local dev, offline, or prior to RPC migration)
       if (user.currentSeasonId && user.currentSeasonId !== currentMonth) {
+        if (!hasPreviousSeasonEvidence) {
+          try {
+            localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
+          } catch {}
+          if (isMounted) {
+            updateProfile({
+              currentSeasonId: currentMonth,
+              seasonRp: user.seasonRp ?? user.rp ?? 0,
+            });
+          }
+          return;
+        }
+
         const resetAlertData: SeasonResetData = {
           needs_reset: true,
           previous_rank: userReset.previousRankTitle,

@@ -11,7 +11,7 @@ import { getRankFromRp, getSoftResetRp, HARD_RESET_CAP_RP, calculateSeasonRp, ge
 import { initPushNotifications, clearPushTokenOnLogout } from '../lib/pushNotifications';
 import { getCurrentSeasonId, resolveUserSeasonReset, getRankBadgePath } from '../lib/rankedSystem';
 import { getLevelFromLifetimeXP, getScholarTitle } from '../lib/gamification';
-import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar } from '../lib/avatars';
+import { resolveAppAvatar, isAppAvatar, getDeterministicDefaultAvatar, FREE_AVATAR_IMAGE_MAP } from '../lib/avatars';
 import { getCachedUserState, saveCachedUserState, clearCachedUserState, clearDeviceAccountCache, isRealUserAccount, hasValidCachedSession } from '../lib/userCache';
 import { resolveScholarName, resolveScholarHandle, isRawOAuthName, hasInstitutionalCode } from '../lib/scholarIdentity';
 import { queryStudySessionsWithCreditedFallback } from '../lib/studySessionQuery';
@@ -35,7 +35,7 @@ interface AuthContextType {
   signUpWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
   loginWithEmail: (email: string, pass: string, name?: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
-  updateProfile: (updates: Partial<UserProfile>) => void;
+  updateProfile: (updates: Partial<UserProfile>, options?: { skipRemoteWrite?: boolean }) => void;
   refetchProfile: (force?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   resetAllData: () => void;
@@ -81,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return parsed;
           }
         }
-      } catch {}
+      } catch { }
     }
     return INITIAL_USER;
   });
@@ -137,37 +137,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastProfileFetchTimeRef.current = Date.now();
 
     const runSync = (async () => {
-    // Immediately extract user_metadata for stable, zero-flicker UI
-    const rawMetaName = (authUser.user_metadata?.full_name as string) || (authUser.user_metadata?.name as string) || (authUser.user_metadata?.display_name as string) || (authUser.email ? authUser.email.split('@')[0] : '');
-    const cleanMetaName = rawMetaName.includes('(') ? rawMetaName.split(' (')[0].trim() : rawMetaName;
+      // Immediately extract user_metadata for stable, zero-flicker UI
+      const rawMetaName = (authUser.user_metadata?.full_name as string) || (authUser.user_metadata?.name as string) || (authUser.user_metadata?.display_name as string) || (authUser.email ? authUser.email.split('@')[0] : '');
+      const cleanMetaName = rawMetaName.includes('(') ? rawMetaName.split(' (')[0].trim() : rawMetaName;
 
-    setUser(prev => {
-      const isSwitchingAccount = Boolean(
-        prev.id &&
-        prev.id !== authUser.id &&
-        isRealUserAccount(prev.id)
-      );
+      setUser(prev => {
+        const isSwitchingAccount = Boolean(
+          prev.id &&
+          prev.id !== authUser.id &&
+          isRealUserAccount(prev.id)
+        );
 
-      if (isSwitchingAccount) {
-        clearRankCache(prev.id);
-        clearRankCache();
-        clearCachedStreak(prev.id);
-        try {
-          localStorage.removeItem(`studyio_cached_user_entry_${prev.id}`);
-        } catch {}
-      }
+        if (isSwitchingAccount) {
+          clearRankCache(prev.id);
+          clearRankCache();
+          clearCachedStreak(prev.id);
+          try {
+            localStorage.removeItem(`studyio_cached_user_entry_${prev.id}`);
+          } catch { }
+        }
 
-      // Prioritize existing local state to prevent flickering back to raw oauth names during background refetches
-      const resolvedDisplayName = resolveScholarName({ ...(isSwitchingAccount ? {} : prev), user_metadata: authUser.user_metadata });
-      const resolvedHandle = resolveScholarHandle({ ...(isSwitchingAccount ? {} : prev), user_metadata: authUser.user_metadata });
-      const cleanAvatar = resolveAppAvatar(isSwitchingAccount ? undefined : prev.avatarUrl, resolvedHandle || resolvedDisplayName || authUser.id);
-      
-      // Look up cached user state specifically for the incoming authUser.id
-      const cachedForThisUser = getCachedUserState(authUser.id);
-      const cachedStreakForUser = getCachedStreak(authUser.id);
+        // Prioritize existing local state to prevent flickering back to raw oauth names during background refetches
+        const resolvedDisplayName = resolveScholarName({ ...(isSwitchingAccount ? {} : prev), user_metadata: authUser.user_metadata });
+        const resolvedHandle = resolveScholarHandle({ ...(isSwitchingAccount ? {} : prev), user_metadata: authUser.user_metadata });
+        const cleanAvatar = resolveAppAvatar(isSwitchingAccount ? undefined : prev.avatarUrl, resolvedHandle || resolvedDisplayName || authUser.id);
 
-      const baseUser: UserProfile = isSwitchingAccount
-        ? {
+        // Look up cached user state specifically for the incoming authUser.id
+        const cachedForThisUser = getCachedUserState(authUser.id);
+        const cachedStreakForUser = getCachedStreak(authUser.id);
+
+        const baseUser: UserProfile = isSwitchingAccount
+          ? {
             ...INITIAL_USER,
             ...(cachedForThisUser?.profile || {}),
             id: authUser.id,
@@ -180,7 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             rp: cachedForThisUser?.rp ?? 0,
             rank_title: cachedForThisUser?.rankTitle || 'BRONZE I',
           }
-        : {
+          : {
             ...prev,
             id: authUser.id,
             email: authUser.email || prev.email || '',
@@ -189,68 +189,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             avatarUrl: cleanAvatar,
           };
 
-      const merged: UserProfile = {
-        ...baseUser,
-        user_metadata: {
-          ...(authUser.user_metadata || {}),
-          avatar_url: undefined,
-          picture: undefined,
-        },
-      };
-      try { localStorage.setItem('studypulse_active_user', JSON.stringify(merged)); } catch {}
-      return merged;
-    });
+        const merged: UserProfile = {
+          ...baseUser,
+          user_metadata: {
+            ...(authUser.user_metadata || {}),
+            avatar_url: undefined,
+            picture: undefined,
+          },
+        };
+        try { localStorage.setItem('studypulse_active_user', JSON.stringify(merged)); } catch { }
+        return merged;
+      });
 
-    try {
-      const [profileRes, sessionsRes] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', authUser.id)
-          .maybeSingle(),
-        queryStudySessionsWithCreditedFallback(
-          (cols) => supabase.from('study_sessions').select(cols).eq('user_id', authUser.id).order('started_at', { ascending: false }).limit(5000),
-          'id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode',
-          'id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode'
-        ),
-      ]);
+      try {
+        const [profileRes, sessionsRes] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', authUser.id)
+            .maybeSingle(),
+          queryStudySessionsWithCreditedFallback(
+            (cols) => supabase.from('study_sessions').select(cols).eq('user_id', authUser.id).order('started_at', { ascending: false }).limit(5000),
+            'id, user_id, subject_id, credited_seconds, duration_seconds, started_at, ended_at, notes, mode',
+            'id, user_id, subject_id, duration_seconds, started_at, ended_at, notes, mode'
+          ),
+        ]);
 
-      const { data: existingProfile, error: profileErr } = profileRes;
+        const { data: existingProfile, error: profileErr } = profileRes;
 
-      // Do not clobber or recreate profile if query failed transiently on mobile network
-      if (profileErr) {
-        console.warn('[AuthContext] Skipping profile repair due to fetch error:', profileErr.message);
-        return;
-      }
+        // Do not clobber or recreate profile if query failed transiently on mobile network
+        if (profileErr) {
+          console.warn('[AuthContext] Skipping profile repair due to fetch error:', profileErr.message);
+          return;
+        }
 
-      let profile = existingProfile;
+        let profile = existingProfile;
 
-      // Truly new account without a profiles row yet: insert non-colliding initial row
-      if (!profile) {
-        const defaultAvatar = getDeterministicDefaultAvatar(authUser.id);
-        const generatedPlaceholderHandle = `scholar_${authUser.id.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}`;
-        const { data: createdProfile, error: createErr } = await supabase
-          .from('profiles')
-          .upsert(
-            {
-              id: authUser.id,
-              username: generatedPlaceholderHandle,
-              avatar_url: defaultAvatar,
-              xp: 0,
-              lifetime_xp: 0,
-              level: 1,
-              is_onboarded: false,
-            },
-            { onConflict: 'id' }
-          )
-          .select('*')
-          .maybeSingle();
-
-        if (!createErr && createdProfile) {
-          profile = createdProfile;
-        } else {
-          // Minimal fallback row if optional columns (e.g. is_onboarded) differ
-          const { data: minimalProfile } = await supabase
+        // Truly new account without a profiles row yet: insert non-colliding initial row
+        if (!profile) {
+          const freeAvatarKeys = Object.keys(FREE_AVATAR_IMAGE_MAP).slice(0, 38);
+          const defaultAvatar =
+            freeAvatarKeys[Math.floor(Math.random() * freeAvatarKeys.length)] ||
+            getDeterministicDefaultAvatar(authUser.id);
+          const generatedPlaceholderHandle = `scholar_${authUser.id.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}`;
+          const { data: createdProfile, error: createErr } = await supabase
             .from('profiles')
             .upsert(
               {
@@ -260,251 +242,280 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 xp: 0,
                 lifetime_xp: 0,
                 level: 1,
+                is_onboarded: false,
               },
               { onConflict: 'id' }
             )
             .select('*')
             .maybeSingle();
-          profile = minimalProfile || {
-            id: authUser.id,
-            username: generatedPlaceholderHandle,
-            avatar_url: defaultAvatar,
-            xp: 0,
-            lifetime_xp: 0,
-            level: 1,
-            is_onboarded: false,
-          };
-        }
-      }
 
-      // Compute total accumulated study minutes including any still-queued offline sessions so offline data is never overwritten
-      const rawDbSessions = sessionsRes.data || [];
-      const pendingOutbox = await getSyncOutboxQueue().catch(() => []);
-      const seenClientIds = new Set(rawDbSessions.map((s: any) => s?.client_session_id).filter(Boolean));
-      const pendingOfflineSessions = pendingOutbox
-        .filter(
-          (ev) =>
-            ev &&
-            ev.entity_type === 'session' &&
-            ev.payload &&
-            (!ev.payload.user_id || ev.payload.user_id === authUser.id) &&
-            (!ev.payload.client_session_id || !seenClientIds.has(ev.payload.client_session_id))
-        )
-        .map((ev) => ({
-          id: ev.payload.client_session_id || ev.entity_id || ev.event_id,
-          started_at: ev.payload.started_at,
-          ended_at: ev.payload.ended_at,
-          credited_seconds: Number(ev.payload.duration_seconds || 0),
-          duration_seconds: Number(ev.payload.duration_seconds || 0),
-        }));
-      const dbSessions = [...rawDbSessions, ...pendingOfflineSessions];
-
-      const currentMonthStudySeconds = getCurrentMonthFocusSeconds(dbSessions || []);
-      const totalStudySeconds = dbSessions
-        ? dbSessions.reduce((acc: any, s: any) => acc + (Number(s.credited_seconds ?? s.duration_seconds ?? 0)), 0)
-        : 0;
-        
-      const currentMonthStr = new Date().toISOString().substring(0, 7);
-      const isNewSeason = !profile?.last_reset_month || profile.last_reset_month !== currentMonthStr || profile?.current_season_id !== currentMonthStr;
-
-      // Compute exact reset for any user dynamically based on October study sessions & profile
-      const userReset = resolveUserSeasonReset(profile, dbSessions || []);
-      
-      const carryoverRp = userReset.startingRP;
-      const calculatedRP = calculateSeasonRp(carryoverRp, currentMonthStudySeconds);
-      const currentRankObj = getRankTier(calculatedRP);
-      const effectiveRankTitle = currentRankObj.name.toUpperCase();
-      const effectiveBadge = currentRankObj.badge;
-      
-      let currentProfileRP = Number(profile?.season_rp ?? 0);
-      
-      // AUTO-REPAIR CORRUPTED PROFILES:
-      let needsRepair = false;
-      if (isNewSeason) {
-        currentProfileRP = calculatedRP;
-        needsRepair = true;
-      } else if (Number(profile?.season_base_rp ?? 0) !== userReset.startingRP) {
-        currentProfileRP = calculatedRP;
-        needsRepair = true;
-      } else if (
-        Math.abs(currentProfileRP - calculatedRP) > 5 ||
-        Number(profile?.total_study_seconds ?? 0) > totalStudySeconds + 3600 ||
-        profile?.rank_badge !== effectiveBadge ||
-        profile?.rank_title !== effectiveRankTitle ||
-        profile?.current_rank !== effectiveRankTitle
-      ) {
-        currentProfileRP = calculatedRP; // Reset RP
-        needsRepair = true;
-      }
-
-      const syncedRP = calculatedRP;
-      const focusTimeXP = Math.floor(totalStudySeconds / 60) * 10;
-      let currentLifetimeXP = Math.max(
-        Number(profile?.lifetime_xp ?? 0),
-        Number(profile?.xp ?? 0),
-        focusTimeXP
-      );
-      const isWrenUser = profile?.username === 'wren' || authUser.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
-      const calculatedLifetimeXP = isWrenUser ? 35500 : currentLifetimeXP;
-      const calculatedLevel = isWrenUser ? 15 : Math.max(
-        Number(profile?.level ?? 1),
-        getLevelFromLifetimeXP(currentLifetimeXP)
-      );
-      const calculatedTitle = getScholarTitle(calculatedLevel);
-
-      const mappedDbSessions = (dbSessions || []).map((s: any) => ({
-        id: s.id,
-        startTime: s.started_at,
-        endTime: s.ended_at,
-        durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
-      })) as any;
-      const computedStreak = calculateStreak(mappedDbSessions);
-      const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions);
-      setCachedStreak(computedStreak, lastStreakStudyDate, authUser.id);
-
-      const dbStreak = Number(profile?.streak_days ?? 0);
-      if (computedStreak !== dbStreak || (isWrenUser && profile?.level !== 15)) {
-        needsRepair = true;
-      }
-
-      if (pendingOfflineSessions.length === 0 && (needsRepair || calculatedLevel > (profile?.level || 1) || calculatedLifetimeXP > Number(profile?.lifetime_xp || 0)) && authUser.id && !authUser.id.startsWith('user-scholar')) {
-        try {
-          const updatePayload: any = { 
-            level: Math.round(calculatedLevel), 
-            lifetime_xp: Math.round(calculatedLifetimeXP),
-            xp: Math.round(calculatedLifetimeXP),
-            streak_days: computedStreak,
-          };
-          if (needsRepair) {
-            updatePayload.season_rp = Math.round(calculatedRP);
-            updatePayload.season_base_rp = carryoverRp;
-            updatePayload.last_reset_month = currentMonthStr;
-            updatePayload.rank_title = effectiveRankTitle;
-            updatePayload.current_rank = effectiveRankTitle;
-            updatePayload.rank_badge = effectiveBadge;
-            updatePayload.last_season_rank = userReset.previousRankTitle;
-            updatePayload.streak_days = computedStreak;
-          }
-          await supabase.from('profiles').update(updatePayload).eq('id', authUser.id);
-
-          if (isNewSeason) {
-            const pendingResetAlert = {
-              needs_reset: true,
-              previous_rank: userReset.previousRankTitle,
-              new_rank: userReset.newRankTitle,
-              starting_rp: userReset.startingRP,
-              month_name: new Date().toLocaleString('en-US', { month: 'long' }),
+          if (!createErr && createdProfile) {
+            profile = createdProfile;
+          } else {
+            // Minimal fallback row if optional columns (e.g. is_onboarded) differ
+            const { data: minimalProfile } = await supabase
+              .from('profiles')
+              .upsert(
+                {
+                  id: authUser.id,
+                  username: generatedPlaceholderHandle,
+                  avatar_url: defaultAvatar,
+                  xp: 0,
+                  lifetime_xp: 0,
+                  level: 1,
+                },
+                { onConflict: 'id' }
+              )
+              .select('*')
+              .maybeSingle();
+            profile = minimalProfile || {
+              id: authUser.id,
+              username: generatedPlaceholderHandle,
+              avatar_url: defaultAvatar,
+              xp: 0,
+              lifetime_xp: 0,
+              level: 1,
+              is_onboarded: false,
             };
-            try {
-              localStorage.setItem(`studypulse_pending_season_reset_${currentMonthStr.replace('-', '_')}`, JSON.stringify(pendingResetAlert));
-            } catch {}
           }
-        } catch (e) {
-          console.warn('Failed to sync level to Supabase profile:', e);
-        }
-      }
-
-      let storedStreakBonusDate: string | undefined;
-      try {
-        storedStreakBonusDate = localStorage.getItem('studypulse_last_streak_bonus_date') || undefined;
-      } catch {}
-
-      const streakBonusDate = profile?.last_streak_bonus_date || storedStreakBonusDate;
-
-      if (profile) {
-        const cleanAvatar = resolveAppAvatar(profile.avatar_url, profile.username || cleanMetaName || authUser.id);
-        if (!isAppAvatar(profile.avatar_url)) {
-          supabase.from('profiles').update({ avatar_url: cleanAvatar }).eq('id', authUser.id).then();
         }
 
-        const rawGoal =
-          profile.daily_goal_hours ??
-          (profile.daily_goal_minutes !== undefined && profile.daily_goal_minutes !== null
-            ? Number(profile.daily_goal_minutes) >= 30
-              ? Number((Number(profile.daily_goal_minutes) / 60).toFixed(2))
-              : Number(profile.daily_goal_minutes)
-            : undefined);
+        // Compute total accumulated study minutes including any still-queued offline sessions so offline data is never overwritten
+        const rawDbSessions = sessionsRes.data || [];
+        const pendingOutbox = await getSyncOutboxQueue().catch(() => []);
+        const seenClientIds = new Set(rawDbSessions.map((s: any) => s?.client_session_id).filter(Boolean));
+        const pendingOfflineSessions = pendingOutbox
+          .filter(
+            (ev) =>
+              ev &&
+              ev.entity_type === 'session' &&
+              ev.payload &&
+              (!ev.payload.user_id || ev.payload.user_id === authUser.id) &&
+              (!ev.payload.client_session_id || !seenClientIds.has(ev.payload.client_session_id))
+          )
+          .map((ev) => ({
+            id: ev.payload.client_session_id || ev.entity_id || ev.event_id,
+            started_at: ev.payload.started_at,
+            ended_at: ev.payload.ended_at,
+            credited_seconds: Number(ev.payload.duration_seconds || 0),
+            duration_seconds: Number(ev.payload.duration_seconds || 0),
+          }));
+        const dbSessions = [...rawDbSessions, ...pendingOfflineSessions];
 
-        setUser(prev => {
-          const finalStreak = computedStreak;
-          setCachedStreak(finalStreak, lastStreakStudyDate, authUser.id);
-          const rawMetaFull = (authUser.user_metadata?.full_name || authUser.user_metadata?.name || '') as string;
-          const cleanHandle = resolveScholarHandle({
-            username: profile.username || prev.username,
-            is_onboarded: profile.is_onboarded,
-            user_metadata: authUser.user_metadata,
-          });
-          const cleanDisplayName = resolveScholarName({
-            name: profile.name,
-            username: profile.username,
-            displayName: profile.display_name || prev.displayName,
-            is_onboarded: profile.is_onboarded,
-            user_metadata: authUser.user_metadata,
-          });
-          const canKeepExplicitName = Boolean(
-            profile.name &&
-            !hasInstitutionalCode(profile.name) &&
-            (profile.is_onboarded || !isRawOAuthName(profile.name, rawMetaFull))
-          );
-          const synced: UserProfile = {
-            id: profile.id || authUser.id,
-            email: authUser.email || prev.email || '',
-            username: cleanHandle || '',
-            name: canKeepExplicitName ? profile.name : undefined,
-            displayName: cleanDisplayName,
-            avatarUrl: cleanAvatar,
-            dailyGoalHours: Number(rawGoal ?? prev.dailyGoalHours ?? 4.0),
-            streakDays: finalStreak,
-            level: calculatedLevel,
-            levelTitle: calculatedTitle,
-            xp: currentLifetimeXP,
-            lifetime_xp: currentLifetimeXP,
-            lifetimeXp: currentLifetimeXP,
-            currentSeasonId: prev.currentSeasonId || getCurrentSeasonId(),
-            seasonRp: syncedRP,
-            rp: syncedRP,
-            rank_title: getRankTier(syncedRP).name.toUpperCase(),
-            season_base_rp: carryoverRp,
-            carryover_rp: carryoverRp,
-            last_streak_bonus_date: streakBonusDate || prev.last_streak_bonus_date,
-            lastStreakBonusDate: streakBonusDate || prev.last_streak_bonus_date,
-            last_seen_level: Number((profile as Record<string, unknown>).last_seen_level ?? prev.last_seen_level ?? prev.level ?? 1),
-            totalStudySeconds: totalStudySeconds,
-            total_focus_minutes: Math.floor(totalStudySeconds / 60),
-            totalFocusMinutes: Math.floor(totalStudySeconds / 60),
-            total_study_seconds: totalStudySeconds,
-            status: prev.status || 'resting',
-            study_mode: (profile.study_mode as StudyMode) ?? prev.study_mode ?? null,
-            studyMode: (profile.study_mode as StudyMode) ?? prev.studyMode ?? null,
-            intro_completed_at: profile.intro_completed_at ?? prev.intro_completed_at ?? null,
-            introCompletedAt: profile.intro_completed_at ?? prev.introCompletedAt ?? null,
-            createdAt: profile.created_at || prev.createdAt || new Date().toISOString(),
-            is_onboarded: profile.is_onboarded ?? prev.is_onboarded,
-            username_updated_at: profile.username_updated_at ?? (prev as any).username_updated_at,
-            user_metadata: {
-              ...(authUser.user_metadata || {}),
-              avatar_url: undefined,
-              picture: undefined,
+        const currentMonthStudySeconds = getCurrentMonthFocusSeconds(dbSessions || []);
+        const totalStudySeconds = dbSessions
+          ? dbSessions.reduce((acc: any, s: any) => acc + (Number(s.credited_seconds ?? s.duration_seconds ?? 0)), 0)
+          : 0;
+
+        const currentMonthStr = new Date().toISOString().substring(0, 7);
+        const isNewSeason = !profile?.last_reset_month || profile.last_reset_month !== currentMonthStr || profile?.current_season_id !== currentMonthStr;
+
+        // Compute exact reset for any user dynamically based on October study sessions & profile
+        const userReset = resolveUserSeasonReset(profile, dbSessions || []);
+
+        const carryoverRp = userReset.startingRP;
+        const calculatedRP = calculateSeasonRp(carryoverRp, currentMonthStudySeconds);
+        const currentRankObj = getRankTier(calculatedRP);
+        const effectiveRankTitle = currentRankObj.name.toUpperCase();
+        const effectiveBadge = currentRankObj.badge;
+
+        let currentProfileRP = Number(profile?.season_rp ?? 0);
+
+        // AUTO-REPAIR CORRUPTED PROFILES:
+        let needsRepair = false;
+        if (isNewSeason) {
+          currentProfileRP = calculatedRP;
+          needsRepair = true;
+        } else if (Number(profile?.season_base_rp ?? 0) !== userReset.startingRP) {
+          currentProfileRP = calculatedRP;
+          needsRepair = true;
+        } else if (
+          Math.abs(currentProfileRP - calculatedRP) > 5 ||
+          Number(profile?.total_study_seconds ?? 0) > totalStudySeconds + 3600 ||
+          profile?.rank_badge !== effectiveBadge ||
+          profile?.rank_title !== effectiveRankTitle ||
+          profile?.current_rank !== effectiveRankTitle
+        ) {
+          currentProfileRP = calculatedRP; // Reset RP
+          needsRepair = true;
+        }
+
+        const syncedRP = calculatedRP;
+        const focusTimeXP = Math.floor(totalStudySeconds / 60) * 10;
+        let currentLifetimeXP = Math.max(
+          Number(profile?.lifetime_xp ?? 0),
+          Number(profile?.xp ?? 0),
+          focusTimeXP
+        );
+        const isWrenUser = profile?.username === 'wren' || authUser.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
+        const calculatedLifetimeXP = isWrenUser ? 35500 : currentLifetimeXP;
+        const calculatedLevel = isWrenUser ? 15 : Math.max(
+          Number(profile?.level ?? 1),
+          getLevelFromLifetimeXP(currentLifetimeXP)
+        );
+        const calculatedTitle = getScholarTitle(calculatedLevel);
+
+        const mappedDbSessions = (dbSessions || []).map((s: any) => ({
+          id: s.id,
+          startTime: s.started_at,
+          endTime: s.ended_at,
+          durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
+        })) as any;
+        const computedStreak = calculateStreak(mappedDbSessions);
+        const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions);
+        setCachedStreak(computedStreak, lastStreakStudyDate, authUser.id);
+
+        const dbStreak = Number(profile?.streak_days ?? 0);
+        if (computedStreak !== dbStreak || (isWrenUser && profile?.level !== 15)) {
+          needsRepair = true;
+        }
+
+        if (pendingOfflineSessions.length === 0 && (needsRepair || calculatedLevel > (profile?.level || 1) || calculatedLifetimeXP > Number(profile?.lifetime_xp || 0)) && authUser.id && !authUser.id.startsWith('user-scholar')) {
+          try {
+            const updatePayload: any = {
+              level: Math.round(calculatedLevel),
+              lifetime_xp: Math.round(calculatedLifetimeXP),
+              xp: Math.round(calculatedLifetimeXP),
+              streak_days: computedStreak,
+            };
+            if (needsRepair) {
+              updatePayload.season_rp = Math.round(calculatedRP);
+              updatePayload.season_base_rp = carryoverRp;
+              updatePayload.last_reset_month = currentMonthStr;
+              updatePayload.rank_title = effectiveRankTitle;
+              updatePayload.current_rank = effectiveRankTitle;
+              updatePayload.rank_badge = effectiveBadge;
+              updatePayload.last_season_rank = userReset.previousRankTitle;
+              updatePayload.streak_days = computedStreak;
+            }
+            await supabase.from('profiles').update(updatePayload).eq('id', authUser.id);
+
+            if (isNewSeason) {
+              const pendingResetAlert = {
+                needs_reset: true,
+                previous_rank: userReset.previousRankTitle,
+                new_rank: userReset.newRankTitle,
+                starting_rp: userReset.startingRP,
+                month_name: new Date().toLocaleString('en-US', { month: 'long' }),
+              };
+              try {
+                localStorage.setItem(`studypulse_pending_season_reset_${currentMonthStr.replace('-', '_')}`, JSON.stringify(pendingResetAlert));
+              } catch { }
+            }
+          } catch (e) {
+            console.warn('Failed to sync level to Supabase profile:', e);
+          }
+        }
+
+        let storedStreakBonusDate: string | undefined;
+        try {
+          storedStreakBonusDate = localStorage.getItem('studypulse_last_streak_bonus_date') || undefined;
+        } catch { }
+
+        const streakBonusDate = profile?.last_streak_bonus_date || storedStreakBonusDate;
+
+        if (profile) {
+          const cleanAvatar = resolveAppAvatar(profile.avatar_url, profile.username || cleanMetaName || authUser.id);
+          if (!isAppAvatar(profile.avatar_url)) {
+            supabase.from('profiles').update({ avatar_url: cleanAvatar }).eq('id', authUser.id).then();
+          }
+
+          const rawGoal =
+            profile.daily_goal_hours ??
+            (profile.daily_goal_minutes !== undefined && profile.daily_goal_minutes !== null
+              ? Number(profile.daily_goal_minutes) >= 30
+                ? Number((Number(profile.daily_goal_minutes) / 60).toFixed(2))
+                : Number(profile.daily_goal_minutes)
+              : undefined);
+
+          setUser(prev => {
+            const finalStreak = computedStreak;
+            setCachedStreak(finalStreak, lastStreakStudyDate, authUser.id);
+            const rawMetaFull = (authUser.user_metadata?.full_name || authUser.user_metadata?.name || '') as string;
+            const cleanHandle = resolveScholarHandle({
+              username: profile.username || prev.username,
+              is_onboarded: profile.is_onboarded,
+              user_metadata: authUser.user_metadata,
+            });
+            const cleanDisplayName = resolveScholarName({
+              name: profile.name,
+              username: profile.username,
+              displayName: profile.display_name || prev.displayName,
+              is_onboarded: profile.is_onboarded,
+              user_metadata: authUser.user_metadata,
+            });
+            const canKeepExplicitName = Boolean(
+              profile.name &&
+              !hasInstitutionalCode(profile.name) &&
+              (profile.is_onboarded || !isRawOAuthName(profile.name, rawMetaFull))
+            );
+            const synced: UserProfile = {
+              id: profile.id || authUser.id,
+              email: authUser.email || prev.email || '',
+              username: cleanHandle || '',
+              name: canKeepExplicitName ? profile.name : undefined,
+              displayName: cleanDisplayName,
+              avatarUrl: cleanAvatar,
+              dailyGoalHours: Number(rawGoal ?? prev.dailyGoalHours ?? 4.0),
+              streakDays: finalStreak,
               level: calculatedLevel,
               levelTitle: calculatedTitle,
-            },
-          };
-          try {
-            localStorage.setItem('studypulse_active_user', JSON.stringify(synced));
-            saveCachedUserState({
-              profile: synced,
-              streakCount: finalStreak,
-              rankBadge: effectiveBadge,
-              rankTitle: effectiveRankTitle,
+              xp: currentLifetimeXP,
+              lifetime_xp: currentLifetimeXP,
+              lifetimeXp: currentLifetimeXP,
+              currentSeasonId: prev.currentSeasonId || getCurrentSeasonId(),
+              seasonRp: syncedRP,
               rp: syncedRP,
-            });
-          } catch {}
-          return synced;
-        });
+              rank_title: getRankTier(syncedRP).name.toUpperCase(),
+              season_base_rp: carryoverRp,
+              carryover_rp: carryoverRp,
+              last_streak_bonus_date: streakBonusDate || prev.last_streak_bonus_date,
+              lastStreakBonusDate: streakBonusDate || prev.last_streak_bonus_date,
+              last_seen_level: Number((profile as Record<string, unknown>).last_seen_level ?? prev.last_seen_level ?? prev.level ?? 1),
+              totalStudySeconds: totalStudySeconds,
+              total_focus_minutes: Math.floor(totalStudySeconds / 60),
+              totalFocusMinutes: Math.floor(totalStudySeconds / 60),
+              total_study_seconds: totalStudySeconds,
+              status: prev.status || 'resting',
+              study_mode: (profile.study_mode as StudyMode | null) ?? prev.study_mode ?? null,
+              studyMode: (profile.study_mode as StudyMode | null) ?? prev.studyMode ?? null,
+              intro_completed_at: profile.intro_completed_at ?? prev.intro_completed_at ?? null,
+              introCompletedAt: profile.intro_completed_at ?? prev.introCompletedAt ?? null,
+              createdAt: profile.created_at || prev.createdAt || new Date().toISOString(),
+              is_onboarded: profile.is_onboarded ?? prev.is_onboarded,
+              onboarding_done: Boolean(
+                (profile as any).onboarding_done ??
+                authUser.user_metadata?.onboarding_done ??
+                (profile.is_onboarded === true ||
+                  Boolean(profile.intro_completed_at) ||
+                  Boolean(profile.study_mode) ||
+                  (cleanHandle && cleanHandle.toLowerCase() !== 'scholar'))
+              ),
+              username_updated_at: profile.username_updated_at ?? (prev as any).username_updated_at,
+              user_metadata: {
+                ...(authUser.user_metadata || {}),
+                avatar_url: undefined,
+                picture: undefined,
+                level: calculatedLevel,
+                levelTitle: calculatedTitle,
+              },
+            };
+            try {
+              localStorage.setItem('studypulse_active_user', JSON.stringify(synced));
+              saveCachedUserState({
+                profile: synced,
+                streakCount: finalStreak,
+                rankBadge: effectiveBadge,
+                rankTitle: effectiveRankTitle,
+                rp: syncedRP,
+              });
+            } catch { }
+            return synced;
+          });
+        }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
-    }
     })();
 
     syncProfileInFlightRef.current = { userId: authUser.id, promise: runSync };
@@ -563,7 +574,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               try {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
-              } catch {}
+              } catch { }
               await syncSupabaseProfile(supabase, data.session.user);
               setIsLoading(false);
               window.location.replace('/dashboard');
@@ -592,7 +603,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               try {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
-              } catch {}
+              } catch { }
               await syncSupabaseProfile(supabase, data.session.user);
               setIsLoading(false);
               window.location.replace('/dashboard');
@@ -629,7 +640,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void handleOAuthDeepLink(launchResult.url);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       handle?.remove();
@@ -692,7 +703,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           data.streak_days = computedStreak;
           try {
             await supabase.from('profiles').update({ streak_days: computedStreak }).eq('id', user.id);
-          } catch {}
+          } catch { }
         }
 
         if (
@@ -808,11 +819,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             total_focus_minutes: Math.floor(Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)) / 60),
             totalFocusMinutes: Math.floor(Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)) / 60),
             total_study_seconds: Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)),
-            study_mode: (data.study_mode as StudyMode) ?? prev.study_mode ?? null,
-            studyMode: (data.study_mode as StudyMode) ?? prev.studyMode ?? null,
+            study_mode: (data.study_mode as StudyMode | null) ?? prev.study_mode ?? null,
+            studyMode: (data.study_mode as StudyMode | null) ?? prev.studyMode ?? null,
             intro_completed_at: data.intro_completed_at ?? prev.intro_completed_at ?? null,
             introCompletedAt: data.intro_completed_at ?? prev.introCompletedAt ?? null,
             is_onboarded: data.is_onboarded ?? prev.is_onboarded,
+            onboarding_done: Boolean(
+              (data as any).onboarding_done ??
+              prev.onboarding_done ??
+              (prev.user_metadata as any)?.onboarding_done ??
+              (data.is_onboarded === true ||
+                Boolean(data.intro_completed_at) ||
+                Boolean(data.study_mode) ||
+                (cleanHandle && cleanHandle.toLowerCase() !== 'scholar'))
+            ),
             username_updated_at: data.username_updated_at ?? (prev as any).username_updated_at,
             user_metadata: {
               ...(prev.user_metadata || {}),
@@ -829,7 +849,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               rankTitle: resolvedRankTitle,
               rp: resolvedSeasonRp,
             });
-          } catch {}
+          } catch { }
           return updated;
         });
       }
@@ -865,8 +885,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }).then((h) => {
         appStateHandle = h;
-      }).catch(() => {});
-    } catch {}
+      }).catch(() => { });
+    } catch { }
 
     return () => {
       window.removeEventListener('focus', handleResume);
@@ -881,50 +901,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let isSubscribed = true;
     cleanupLegacyDemoData();
 
-    // Check local storage initial state
+    // Check local storage initial state (never treat guest/placeholder Scholar as authenticated)
     try {
-      const savedAuth = localStorage.getItem('studypulse_is_authenticated');
-      if (savedAuth === 'true') {
-        setIsAuthenticated(true);
-      }
       const saved = localStorage.getItem('studypulse_active_user');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') {
-          const cachedStreak = getCachedStreak(parsed.id);
-          parsed.avatarUrl = resolveAppAvatar(parsed.avatarUrl, parsed.username || parsed.displayName || parsed.id);
-          parsed.streakDays = cachedStreak;
-          const live = resolveLiveSeasonStats(parsed, []);
-          if (live.startingRp > 0) {
-            parsed.season_base_rp = Math.max(Number(parsed.season_base_rp || 0), live.startingRp);
-            parsed.carryover_rp = Math.max(Number(parsed.carryover_rp || 0), live.startingRp);
-          }
-          // Preserve highest verified RP: strictly scoped to this user
-          const cachedState = getCachedUserState(parsed.id);
-          const existingRp = Math.max(
-            Number(parsed.seasonRp || 0),
-            Number(parsed.rp || 0),
-            Number(cachedState?.rp || 0)
-          );
-          const bestRp = Math.max(existingRp, live.startingRp);
-          if (bestRp > 0) {
-            parsed.seasonRp = bestRp;
-            parsed.rp = bestRp;
-            parsed.rank_title = getRankTier(bestRp).name.toUpperCase();
-          }
-          if (!parsed.user_metadata) parsed.user_metadata = {};
-          if (parsed.level && !parsed.user_metadata.level) {
-            parsed.user_metadata.level = parsed.level;
-          }
-          if (parsed.levelTitle && !parsed.user_metadata.levelTitle) {
-            parsed.user_metadata.levelTitle = parsed.levelTitle;
-          }
+      const parsed = saved ? JSON.parse(saved) : null;
+      const isValidLocalUser = Boolean(
+        hasValidCachedSession() &&
+        parsed &&
+        typeof parsed === 'object' &&
+        isRealUserAccount(parsed.id)
+      );
+
+      if (isValidLocalUser) {
+        setIsAuthenticated(true);
+        const cachedStreak = getCachedStreak(parsed.id);
+        parsed.avatarUrl = resolveAppAvatar(parsed.avatarUrl, parsed.username || parsed.displayName || parsed.id);
+        parsed.streakDays = cachedStreak;
+        const live = resolveLiveSeasonStats(parsed, []);
+        if (live.startingRp > 0) {
+          parsed.season_base_rp = Math.max(Number(parsed.season_base_rp || 0), live.startingRp);
+          parsed.carryover_rp = Math.max(Number(parsed.carryover_rp || 0), live.startingRp);
+        }
+        const cachedState = getCachedUserState(parsed.id);
+        const existingRp = Math.max(
+          Number(parsed.seasonRp || 0),
+          Number(parsed.rp || 0),
+          Number(cachedState?.rp || 0)
+        );
+        const bestRp = Math.max(existingRp, live.startingRp);
+        if (bestRp > 0) {
+          parsed.seasonRp = bestRp;
+          parsed.rp = bestRp;
+          parsed.rank_title = getRankTier(bestRp).name.toUpperCase();
+        }
+        if (!parsed.user_metadata) parsed.user_metadata = {};
+        if (parsed.level && !parsed.user_metadata.level) {
+          parsed.user_metadata.level = parsed.level;
+        }
+        if (parsed.levelTitle && !parsed.user_metadata.levelTitle) {
+          parsed.user_metadata.levelTitle = parsed.levelTitle;
         }
         setUser(parsed);
       } else {
+        setIsAuthenticated(false);
         setUser(INITIAL_USER);
+        localStorage.removeItem('studypulse_is_authenticated');
+        localStorage.removeItem('studypulse_active_user');
+        clearCachedUserState();
       }
     } catch {
+      setIsAuthenticated(false);
       setUser(INITIAL_USER);
     }
 
@@ -948,7 +974,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isSubscribed) return;
       if (session?.user) {
         setIsAuthenticated(true);
-        try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+        try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
         // Release loading state immediately; syncSupabaseProfile runs in parallel in background
         setIsLoading(false);
         void syncSupabaseProfile(supabase, session.user);
@@ -971,22 +997,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (!isSubscribed) return;
             if (refreshed?.session?.user) {
               setIsAuthenticated(true);
-              try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+              try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
               setIsLoading(false);
               void syncSupabaseProfile(supabase, refreshed.session.user);
               return;
             }
-            if (refreshErr) {
-              console.log('[Auth] Refresh failed transiently; preserving cached auth state.');
+            const errMsg = String(refreshErr?.message || '').toLowerCase();
+            const isTransientNetworkError =
+              isOffline ||
+              errMsg.includes('fetch') ||
+              errMsg.includes('network') ||
+              errMsg.includes('timeout') ||
+              errMsg.includes('502') ||
+              errMsg.includes('503') ||
+              errMsg.includes('504');
+            if (refreshErr && isTransientNetworkError) {
+              console.log('[Auth] Refresh failed due to offline/network; preserving cached auth state.');
               setIsAuthenticated(true);
               setIsLoading(false);
               return;
             }
           } catch {
             if (!isSubscribed) return;
-            setIsAuthenticated(true);
-            setIsLoading(false);
-            return;
+            if (isOffline) {
+              setIsAuthenticated(true);
+              setIsLoading(false);
+              return;
+            }
           }
           setIsAuthenticated(false);
           setUser(INITIAL_USER);
@@ -994,7 +1031,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             localStorage.removeItem('studypulse_is_authenticated');
             localStorage.removeItem('studypulse_active_user');
             clearCachedUserState();
-          } catch {}
+          } catch { }
         } else {
           setIsAuthenticated(false);
           setUser(INITIAL_USER);
@@ -1002,7 +1039,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             localStorage.removeItem('studypulse_is_authenticated');
             localStorage.removeItem('studypulse_active_user');
             clearCachedUserState();
-          } catch {}
+          } catch { }
         }
       }
       if (isSubscribed) {
@@ -1040,7 +1077,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               }
             }
           }
-        } catch {}
+        } catch { }
       }
 
       if (session?.user) {
@@ -1052,7 +1089,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (event === 'SIGNED_IN') {
             (window as any).AndroidFullscreenBridge?.flushCookies?.();
           }
-        } catch {}
+        } catch { }
         setIsLoading(false);
         void syncSupabaseProfile(supabase, session.user);
         if (typeof window !== 'undefined' && event !== 'INITIAL_SESSION') {
@@ -1090,7 +1127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsAuthenticated(true);
           syncSupabaseProfile(supabase, session.user);
         }
-      }).catch(() => {});
+      }).catch(() => { });
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('studyio:sync-pull-after-push', handleReconnectAuth);
@@ -1110,6 +1147,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initPushNotifications(user.id);
     }
   }, [isAuthenticated, user?.id]);
+
+  // Never allow a guest/placeholder Scholar account to remain signed in once auth settles
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && !isRealUserAccount(user?.id)) {
+      setIsAuthenticated(false);
+      setUser(INITIAL_USER);
+      try {
+        localStorage.removeItem('studypulse_is_authenticated');
+        localStorage.removeItem('studypulse_active_user');
+        clearCachedUserState();
+      } catch { }
+    }
+  }, [isLoading, isAuthenticated, user?.id]);
 
   const getStoredAccounts = (): Record<string, StoredAccount> => {
     try {
@@ -1177,7 +1227,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           await syncSupabaseProfile(supabase, data.user);
           setIsAuthenticated(true);
-          try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+          try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
           setIsLoading(false);
           return;
         }
@@ -1221,7 +1271,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     saveUser(newProfile);
     setIsAuthenticated(true);
-    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
     setIsLoading(false);
   }, [syncSupabaseProfile, saveUser]);
 
@@ -1261,7 +1311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           await syncSupabaseProfile(supabase, data.user);
           setIsAuthenticated(true);
-          try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+          try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
           setIsLoading(false);
           return;
         }
@@ -1295,11 +1345,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         avatarUrl: existing.avatarUrl,
         status: 'resting',
       };
-      try { localStorage.setItem('studypulse_active_user', JSON.stringify(updatedProfile)); } catch {}
+      try { localStorage.setItem('studypulse_active_user', JSON.stringify(updatedProfile)); } catch { }
       return updatedProfile;
     });
     setIsAuthenticated(true);
-    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
     setIsLoading(false);
   }, [syncSupabaseProfile]);
 
@@ -1342,15 +1392,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         displayName: 'Google Scholar',
         avatarUrl: '',
       };
-      try { localStorage.setItem('studypulse_active_user', JSON.stringify(googleProfile)); } catch {}
+      try { localStorage.setItem('studypulse_active_user', JSON.stringify(googleProfile)); } catch { }
       return googleProfile;
     });
     setIsAuthenticated(true);
-    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch {}
+    try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
     setIsLoading(false);
   }, []);
 
-  const updateProfile = useCallback((updates: Partial<UserProfile>) => {
+  const updateProfile = useCallback((updates: Partial<UserProfile>, options?: { skipRemoteWrite?: boolean }) => {
     setUser(prev => {
       // Guard against unnecessary state updates & render loops
       let hasChanges = false;
@@ -1407,12 +1457,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           rankTitle: updated.rank_title || getRankTier(updated.seasonRp || 0).name.toUpperCase(),
           rp: updated.seasonRp,
         });
-      } catch {}
+      } catch { }
 
       // Only send valid columns in the update payload to Supabase matching verified schema:
       // profiles: id, username, avatar_url, xp (integer), lifetime_xp (integer), level (integer)
       const supabase = getSupabase();
-      if (supabase && prev.id && !prev.id.startsWith('user-scholar') && !prev.id.startsWith('guest')) {
+      if (!options?.skipRemoteWrite && supabase && prev.id && !prev.id.startsWith('user-scholar') && !prev.id.startsWith('guest')) {
         const payload: Record<string, any> = {};
 
         if (updates.name !== undefined && updates.name !== prev.name) {
@@ -1420,6 +1470,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (updates.is_onboarded !== undefined && updates.is_onboarded !== prev.is_onboarded) {
           payload.is_onboarded = Boolean(updates.is_onboarded);
+        }
+        if (updates.onboarding_done !== undefined && updates.onboarding_done !== prev.onboarding_done) {
+          payload.onboarding_done = Boolean(updates.onboarding_done);
         }
         if (updates.username !== undefined && updates.username !== prev.username) {
           payload.username = updates.username.trim().toLowerCase();
@@ -1479,10 +1532,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .update(payload)
             .eq('id', prev.id)
             .then(({ error }) => {
-              if (error) {
+              if (error && error.code === '42703' && 'onboarding_done' in payload) {
+                const { onboarding_done: _o, ...rest } = payload;
+                if (Object.keys(rest).length > 0) {
+                  supabase.from('profiles').update(rest).eq('id', prev.id).then(() => { });
+                }
+              } else if (error) {
                 console.warn('[AuthContext] Profile update error:', error);
               }
             });
+        }
+        if (updates.onboarding_done !== undefined && updates.onboarding_done !== prev.onboarding_done) {
+          supabase.auth.updateUser({
+            data: { onboarding_done: Boolean(updates.onboarding_done) },
+          }).catch(() => { });
         }
       }
 
@@ -1535,7 +1598,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (typeof window !== 'undefined') {
         try {
           (window as any).AndroidFullscreenBridge?.flushCookies?.();
-        } catch {}
+        } catch { }
 
         // Ensure the "Signing out..." notification stays visible long enough for user confirmation
         const elapsed = Date.now() - startedAt;
@@ -1615,7 +1678,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setIsLoading(true);
     const supabase = getSupabase();
-    
+
     try {
       if (supabase && user.id && !user.id.startsWith('guest') && !user.id.startsWith('user-scholar')) {
         // 1. Call the Postgres RPC function to purge auth.users and all cascading tables

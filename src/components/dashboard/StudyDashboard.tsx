@@ -276,19 +276,15 @@ export function StudyDashboard() {
     }
 
     if (isAuthenticated && !hasTriggeredBoostRef.current) {
-      // Wait until profile hydration resolves is_onboarded or confirms a real non-placeholder username
-      const hasCustomHandle = Boolean(
-        user?.username && !user.username.toLowerCase().startsWith('scholar')
-      );
-      if (user?.is_onboarded === undefined && !hasCustomHandle) {
+      // Wait until profile hydration resolves onboarding_done
+      if (user?.onboarding_done === undefined && user?.is_onboarded === undefined) {
         return;
       }
 
       hasTriggeredBoostRef.current = true;
-      if (user && user.is_onboarded !== true && !hasCustomHandle) {
-        autoOpenedOnboardingRef.current = true;
-        setIsProfileOpen(true);
-      } else {
+      // New accounts go through OnboardingFlow (3-slide intro -> Make it yours -> Timer hint);
+      // only returning onboarded accounts see DailyBoostModal on launch.
+      if (user?.onboarding_done === true) {
         autoOpenedOnboardingRef.current = false;
         setShowDailyBoost(true);
       }

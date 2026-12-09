@@ -4,7 +4,7 @@ import React from 'react';
 import { DailyTodoList } from './DailyTodoList';
 import { useIntro } from '../../context/IntroContext';
 import { INTRO_CONTENT } from '../../lib/introContent';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export function TasksOverview() {
   const { isHintVisible, dismissHint } = useIntro();
@@ -16,7 +16,6 @@ export function TasksOverview() {
       {showHint && (
         <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs font-mono text-amber-300 flex items-center justify-between gap-3 shadow-sm">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
             <span>{INTRO_CONTENT.hints.tasks.text}</span>
           </div>
           <button

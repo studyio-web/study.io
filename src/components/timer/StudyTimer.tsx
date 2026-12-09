@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useStudy, showPushNotification, isPlaceholderSubjectName } from '../../context/StudyContext';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import { useIntro } from '../../context/IntroContext';
 import { usePremium } from '../../context/PremiumContext';
 import { useFocusGoals } from '../../context/FocusGoalContext';
 import { SubjectManagerModal, SubjectManager } from './SubjectManagerModal';
@@ -113,6 +114,7 @@ const EMPTY_STATE_QUOTES = [
 export function StudyTimer() {
   const dailyQuote = getDailyQuote();
   const { user, isLoading, updateProfile } = useAuth();
+  const { firstSessionHintVisible, dismissFirstSessionHint } = useIntro();
   const { isFocus, loading: studyModeLoading } = useStudyMode();
   const { theme, userRank, totalRP } = useRankTheme();
   const { userRank: rankContextState } = useRank();
@@ -857,6 +859,7 @@ export function StudyTimer() {
     if (isStudying || isRemoteSession) {
       return;
     }
+    dismissFirstSessionHint();
     isSavingRef.current = false;
     hasCountdownCompletedFiredRef.current = false;
     alarmDismissedRef.current = false;
@@ -2797,7 +2800,30 @@ export function StudyTimer() {
               </button>
             </div>
           ) : !isStudying ? (
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center relative">
+              {firstSessionHintVisible && (
+                <div
+                  role="status"
+                  className="mb-3 px-3.5 py-2 rounded-full bg-white text-black text-xs font-semibold shadow-xl flex items-center gap-2 relative"
+                >
+                  <span>Start your first session</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss hint"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      dismissFirstSessionHint();
+                    }}
+                    className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/10 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 bg-white"
+                  />
+                </div>
+              )}
               {isFocus ? (
                 <button
                   type="button"

@@ -39,7 +39,7 @@ export default function DashboardPage() {
   useEffect(() => {
     // Only redirect once auth loading has settled and confirmed unauthenticated
     if (isMounted && !isLoading && !isAuthenticated && !hasCachedUser) {
-      router.push('/login');
+      router.replace('/login');
     }
   }, [isMounted, isAuthenticated, isLoading, hasCachedUser, router]);
 

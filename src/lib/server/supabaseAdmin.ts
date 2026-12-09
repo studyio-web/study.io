@@ -2,6 +2,7 @@ import 'server-only';
 import { createClient as createSupabaseClient, SupabaseClient } from '@supabase/supabase-js';
 
 const adminClientsByKey = new Map<string, SupabaseClient>();
+const invalidAdminKeys = new Set<string>();
 
 function getCandidateKeys(): string[] {
   const raw = [
@@ -13,12 +14,21 @@ function getCandidateKeys(): string[] {
   const out: string[] = [];
   for (const k of raw) {
     const trimmed = k?.trim();
-    if (trimmed && !seen.has(trimmed)) {
+    if (trimmed && !seen.has(trimmed) && !invalidAdminKeys.has(trimmed)) {
       seen.add(trimmed);
       out.push(trimmed);
     }
   }
   return out;
+}
+
+export function markAdminKeyInvalid(key?: string): void {
+  if (key) invalidAdminKeys.add(key);
+}
+
+export function getFirstAdminKey(): string | null {
+  const keys = getCandidateKeys();
+  return keys[0] ?? null;
 }
 
 function getClientForKey(url: string, key: string): SupabaseClient {
@@ -69,11 +79,16 @@ export async function withSupabaseAdminFallback<T>(
 
   let lastResult: { data: T; error: any } = { data: null as unknown as T, error: null };
   for (let i = 0; i < keys.length; i++) {
-    const client = getClientForKey(url, keys[i]);
+    const key = keys[i];
+    const client = getClientForKey(url, key);
     const res = await operation(client);
     lastResult = res;
     const errMsg = String(res?.error?.message || '').toLowerCase();
-    if (!res.error || (!errMsg.includes('invalid api key') && !errMsg.includes('jwt'))) {
+    if (errMsg.includes('invalid api key')) {
+      invalidAdminKeys.add(key);
+      continue;
+    }
+    if (!res.error || !errMsg.includes('jwt')) {
       return res;
     }
   }

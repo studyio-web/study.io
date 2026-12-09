@@ -2,27 +2,28 @@
 
 import React from 'react';
 import dynamic from 'next/dynamic';
-import { useStudyMode } from '@/context/StudyModeContext';
 import { useIntro } from '@/context/IntroContext';
 import { StudyModeOnboarding } from './StudyModeOnboarding';
 
-// Dynamic import for the intro walkthrough so it is only loaded on demand
 const DynamicWelcomeIntro = dynamic(
   () => import('../intro/WelcomeIntro').then((mod) => mod.WelcomeIntro),
   { ssr: false }
 );
 
+const DynamicFirstSubjectStep = dynamic(
+  () => import('./FirstSubjectStep').then((mod) => mod.FirstSubjectStep),
+  { ssr: false }
+);
+
+const DynamicMakeItYoursSheet = dynamic(
+  () => import('./MakeItYoursSheet').then((mod) => mod.MakeItYoursSheet),
+  { ssr: false }
+);
+
 export function OnboardingFlow() {
-  const { needsOnboarding: needsStudyMode, loading: studyModeLoading } = useStudyMode();
-  const { needsIntro, isReplayOpen, closeReplay } = useIntro();
+  const { activeStep, isReplayOpen, closeReplay } = useIntro();
 
-  // Step 1: Study Mode Onboarding (unchanged)
-  if (!studyModeLoading && needsStudyMode) {
-    return <StudyModeOnboarding />;
-  }
-
-  // Step 2: First-time Welcome Intro Walkthrough (or Settings Replay)
-  if (needsIntro || isReplayOpen) {
+  if (isReplayOpen || activeStep === 'intro') {
     return (
       <DynamicWelcomeIntro
         isOpen={true}
@@ -32,6 +33,17 @@ export function OnboardingFlow() {
     );
   }
 
+  if (activeStep === 'study_mode') {
+    return <StudyModeOnboarding />;
+  }
+
+  if (activeStep === 'first_subject') {
+    return <DynamicFirstSubjectStep />;
+  }
+
+  if (activeStep === 'make_it_yours') {
+    return <DynamicMakeItYoursSheet />;
+  }
+
   return null;
 }
-
