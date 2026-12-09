@@ -286,31 +286,7 @@ export function Navbar({
   };
 
   const [isStreakOpen, setIsStreakOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
   const streakBtnRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const checkScroll = (e?: Event) => {
-      const target = e?.target;
-      const top =
-        target instanceof Element
-          ? target.scrollTop
-          : typeof window !== 'undefined'
-            ? window.scrollY
-            : 0;
-      setIsScrolled(top > 24);
-    };
-    window.addEventListener('scroll', checkScroll, { passive: true });
-    document.addEventListener('scroll', checkScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', checkScroll);
-      document.removeEventListener('scroll', checkScroll, true);
-    };
-  }, []);
-
-  useEffect(() => {
-    setIsScrolled(typeof window !== 'undefined' ? window.scrollY > 24 : false);
-  }, [activeTab]);
 
   const {
     streak: displayStreak,
@@ -526,11 +502,7 @@ export function Navbar({
   return (
     <>
       {!hideTopBar && (
-        <header
-          className={`sticky top-0 z-40 w-full transition-colors duration-150 header-edge-to-edge ${
-            isScrolled ? 'bg-[#0A0A0B]/75 backdrop-blur-xl' : 'bg-transparent'
-          }`}
-        >
+        <header className="sticky top-0 z-40 w-full border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-xl transition-colors header-edge-to-edge">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & Brand */}
           <div className="flex items-center gap-2.5 sm:gap-6">
@@ -689,7 +661,7 @@ export function Navbar({
         <div className="relative" ref={menuRef}>
           <button
             onClick={() => setShowPersonaMenu(!showPersonaMenu)}
-            className="flex items-center gap-2.5 p-0 lg:p-1 rounded-full lg:rounded-2xl hover:bg-fg/5 lg:border lg:border-[var(--border)] lg:shadow-card transition-all active:scale-[0.98] cursor-pointer"
+            className="flex items-center gap-2.5 p-1 rounded-2xl hover:bg-fg/5 border border-[var(--border)] shadow-card transition-all active:scale-[0.98]"
             title={`Level ${effectiveLevel} (${effectiveTitle}) · ${gamification.totalXP} Total XP`}
           >
             {/* Avatar with SVG Circular XP Progress Ring */}
@@ -951,7 +923,7 @@ export function Navbar({
         >
           <nav
             aria-label="Mobile Floating Dock Navigation"
-            className="w-full max-w-md bg-[var(--surface)]/95 backdrop-blur-xl border border-[var(--border)] rounded-full p-1 shadow-card transition-all pointer-events-auto"
+            className="w-full max-w-md bg-black border border-[var(--border)] rounded-full p-1 shadow-card transition-all pointer-events-auto"
           >
             <div className="relative flex items-center justify-between w-full">
               {/* Sliding active indicator pill in Tier Accent */}

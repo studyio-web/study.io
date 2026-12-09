@@ -7,6 +7,7 @@ import { db } from '../../lib/db';
 import { enqueueSyncEvent, getSyncOutboxQueue } from '../../lib/syncOutbox';
 import { generateClientUuid, mergeTasksWithOutbox } from '../../lib/offlineMerge';
 import { soundFx } from '../../lib/audio';
+import confetti from 'canvas-confetti';
 import {
   CheckCircle2,
   Plus,
@@ -27,7 +28,6 @@ import { getTodoStorageKey, isRealUserAccount } from '../../lib/userCache';
 import toast from 'react-hot-toast';
 import { parseSmartTasks, isMultiTaskPaste } from '../../lib/smartTaskParser';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PageHeader, PageEmptyState, HAIRLINE_LIST_CLASS, GOLD_OUTLINE_BTN_CLASS } from '../common/PageShell';
 import { hapticTick, hapticMedium, hapticSuccess, hapticWarning } from '../../lib/haptics';
 
 export interface DailyTodo {
@@ -616,6 +616,11 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
     if (nextCompleted) {
       hapticSuccess();
       soundFx.playReactionPop();
+      confetti({
+        particleCount: 25,
+        spread: 45,
+        origin: { y: 0.6 },
+      });
     } else {
       hapticTick();
     }
@@ -932,79 +937,74 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
   };
 
   return (
-    <div className="space-y-6 relative flex flex-col w-full">
-      <div className="space-y-4">
-        <PageHeader
-          title="Tasks"
-          subtitle={
-            <>
-              <span className="font-mono text-white/85 font-semibold">{completedTodos.length}</span>
-              <span> of </span>
-              <span className="font-mono">{todos.length}</span>
-              <span> done</span>
-            </>
-          }
-          actions={
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none] pr-4 sm:pr-0">
-              {(['all', 'active', 'completed', 'high'] as const).map(f => {
-                const isSelected = filter === f;
-                const label =
-                  f === 'high' ? 'High priority' : f.charAt(0).toUpperCase() + f.slice(1);
-                return (
-                  <button
-                    type="button"
-                    key={f}
-                    onClick={() => {
-                      hapticTick();
-                      setFilter(f);
-                    }}
-                    className={`h-[34px] px-3.5 rounded-full text-[14px] font-sans font-medium whitespace-nowrap cursor-pointer transition-[background-color,color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] ${
-                      isSelected
-                        ? 'bg-[#E8C46A]/[0.08] border border-[#E8C46A]/55 text-[#E8C46A]'
-                        : 'bg-white/[0.04] border border-white/[0.1] text-white/70 hover:text-white hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          }
-        />
-
-        {/* Slim 4px Gold Progress Bar */}
-        {todos.length > 0 && (
-          <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#E6C15A] transition-[width] duration-250 ease-out motion-reduce:transition-none"
-              style={{ width: `${progressPercent}%` }}
-            />
+    <div className="space-y-4 sm:space-y-6 relative flex flex-col w-full">
+      {/* HUD Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)] relative z-10">
+        <div>
+          <h2 className="text-lg sm:text-xl font-hud font-bold tracking-widest uppercase text-[var(--text)] drop-shadow-md">
+            TO DO LIST
+          </h2>
+          <div className="text-xs text-[var(--text-dim)] font-mono tracking-wider mt-0.5">
+            <span className="text-[var(--accent)] font-bold">{completedTodos.length}</span> / {todos.length} COMPLETED
           </div>
-        )}
+        </div>
+
+        {/* Filter Chips */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+          {(['all', 'active', 'completed', 'high'] as const).map(f => (
+            <button
+              type="button"
+              key={f}
+              onClick={() => {
+                hapticTick();
+                setFilter(f);
+              }}
+              className={`px-3 py-1.5 rounded-lg font-hud-mono text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all whitespace-nowrap cursor-pointer shadow-card ${
+                filter === f
+                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-[0_0_15px_var(--glow)]'
+                  : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-[var(--surface-2)]'
+              }`}
+            >
+              {f === 'high' ? 'High Priority' : f}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Add Field (52px pill input, no outer card) */}
+      {/* Progress Bar */}
+      {todos.length > 0 && (
+        <div className="h-1.5 w-full rounded-full bg-[var(--surface-2)] overflow-hidden border border-[var(--border)] relative z-10 shadow-inner">
+          <div
+            className="h-full rounded-full transition-all duration-700 ease-out shadow-[0_0_10px_var(--glow)]"
+            style={{
+              width: `${progressPercent}%`,
+              backgroundColor: 'var(--accent)',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Quick Add Bar */}
       <form
         onSubmit={handleAddTask}
-        className={`flex flex-col md:flex-row md:items-center gap-2.5 relative ${
+        className={`flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:p-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-card focus-within:border-[var(--accent)] focus-within:ring-1 focus-within:ring-[var(--accent)]/30 transition-all relative ${
           isSubjectDropdownOpen || isPriorityDropdownOpen ? 'z-30' : 'z-20'
         }`}
       >
-        <div className="flex-1 h-[52px] px-4 rounded-full bg-white/[0.04] border border-white/[0.1] focus-within:border-[#E8C46A]/60 focus-within:bg-white/[0.06] transition-colors duration-150 flex items-center gap-3">
-          <Plus className="w-4 h-4 text-white/50 shrink-0" aria-hidden="true" />
+        <div className="flex-1 flex items-center gap-3 px-1">
+          <Plus className="w-5 h-5 text-[var(--text-dim)] flex-shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={taskInput}
             onChange={e => setTaskInput(e.target.value)}
             onPaste={handleInputPaste}
-            placeholder="Add a task, or paste a list to add many at once."
-            aria-label="Add a task, or paste a list to add many at once"
-            className="w-full bg-transparent text-[15px] text-white placeholder:text-white/45 focus:outline-none font-sans"
+            placeholder="Add mission objective... (or paste multi-line list)"
+            className="w-full bg-transparent text-sm sm:text-base text-[var(--text)] placeholder:text-[var(--text-faint)] focus:outline-none font-sans py-1"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 pl-2 sm:pl-0 sm:border-l sm:border-fg/10 pt-2 sm:pt-0 border-t border-fg/10 sm:border-t-0">
           {/* Priority Dropdown */}
           <div
             className="relative"
@@ -1019,25 +1019,37 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                 setIsPriorityDropdownOpen(prev => !prev);
                 setIsSubjectDropdownOpen(false);
               }}
-              className="h-[34px] px-3 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-[13px] font-medium text-white/80 hover:text-white transition-colors duration-150 cursor-pointer select-none inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg sm:rounded-xl border text-xs font-medium tracking-wider uppercase transition-all cursor-pointer select-none active:scale-95 ${
+                taskPriority === 'high'
+                  ? 'bg-rose-500/10 hover:bg-rose-500/15 border-rose-500/30 text-rose-300'
+                  : taskPriority === 'medium'
+                  ? 'bg-[#FF8A00]/15 hover:bg-[#FF8A00]/20 border-[#FF8A00]/40 text-[#FFB054]'
+                  : 'bg-white/10 hover:bg-white/15 border-white/30 text-white'
+              }`}
               aria-haspopup="listbox"
               aria-expanded={isPriorityDropdownOpen}
               title="Select task priority"
             >
               <Flag
-                className={`w-3.5 h-3.5 shrink-0 ${
+                className={`w-3.5 h-3.5 shrink-0 transition-colors ${
                   taskPriority === 'high'
-                    ? 'text-[#E6C15A] fill-[#E6C15A]/25'
+                    ? 'text-rose-400 fill-rose-400/20'
                     : taskPriority === 'medium'
-                    ? 'text-white/60'
-                    : 'text-white/40'
+                    ? 'text-[#FF8A00] fill-[#FF8A00]/25'
+                    : 'text-white fill-white/20'
                 }`}
               />
-              <span className="capitalize">{taskPriority}</span>
+              <span className="text-xs capitalize font-medium text-white">
+                {taskPriority}
+              </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 text-white/50 shrink-0 transition-transform duration-150 ${
-                  isPriorityDropdownOpen ? 'rotate-180' : ''
-                }`}
+                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                  taskPriority === 'high'
+                    ? 'text-rose-400'
+                    : taskPriority === 'medium'
+                    ? 'text-[#FF9E2C]'
+                    : 'text-white/80'
+                } ${isPriorityDropdownOpen ? 'rotate-180' : ''}`}
               />
             </button>
 
@@ -1129,20 +1141,20 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                   setIsSubjectDropdownOpen(prev => !prev);
                   setIsPriorityDropdownOpen(false);
                 }}
-                className="h-[34px] px-3 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-[13px] font-medium text-white/80 hover:text-white transition-colors duration-150 cursor-pointer select-none inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium tracking-wide text-zinc-200 transition-all cursor-pointer select-none active:scale-95"
                 aria-haspopup="listbox"
                 aria-expanded={isSubjectDropdownOpen}
                 title="Select study subject"
               >
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
+                  className="w-2 h-2 rounded-full shrink-0 shadow-xs"
                   style={{ backgroundColor: currentSubjectColor }}
                 />
-                <span className="truncate max-w-[105px] sm:max-w-[140px] text-[13px]">
+                <span className="truncate max-w-[105px] sm:max-w-[140px] text-xs">
                   {currentSubjectName}
                 </span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-white/50 shrink-0 transition-transform duration-150 ${
+                  className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
                     isSubjectDropdownOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1244,9 +1256,10 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
               // Prevent mouse/touch event from stealing focus from the input field
               e.preventDefault();
             }}
-            className={`${GOLD_OUTLINE_BTN_CLASS} !h-10 md:!h-9 !px-4 ml-auto md:ml-0 disabled:opacity-40 disabled:cursor-not-allowed`}
+            className="ml-auto sm:ml-2 px-4 py-1.5 text-xs font-hud-mono font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 hover:brightness-110 shadow-sm"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            <span>Add</span>
+            ADD <span className="hidden sm:inline font-sans text-[10px] opacity-60 ml-1">⏎</span>
           </button>
         </div>
       </form>
@@ -1274,263 +1287,238 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
       <div className="flex flex-col gap-4 pr-1 sm:pr-2 select-none relative z-10">
         {/* Empty States */}
         {displayActiveTodos.length === 0 && displayCompletedTodos.length === 0 && filter === 'all' && (
-          <PageEmptyState
-            icon={
-              <svg className="w-20 h-20 text-[#E6C15A]" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-                <circle cx="40" cy="40" r="24" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.6" />
-                <path d="M30 40L37 47L51 33" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            }
-            title="No tasks yet"
-            description="Add an objective above to begin your session."
-          />
+          <div className="m-auto flex flex-col items-center justify-center text-center py-12 opacity-60">
+            <div className="w-16 h-16 rounded-full border border-dashed border-fg/20 flex items-center justify-center mb-4 bg-fg/[0.02]">
+              <CheckCircle2 className="w-8 h-8 text-[var(--text-dim)]" />
+            </div>
+            <p className="text-[var(--text-dim)] font-hud-mono font-bold tracking-widest uppercase">No Active Directives</p>
+            <p className="text-xs text-[var(--text-faint)] mt-2 font-sans">Add an objective above to begin your mission.</p>
+          </div>
         )}
 
         {displayActiveTodos.length === 0 && filter !== 'all' && displayCompletedTodos.length === 0 && (
-          <PageEmptyState
-            icon={
-              <svg className="w-20 h-20 text-[#E6C15A]" viewBox="0 0 80 80" fill="none" aria-hidden="true">
-                <circle cx="40" cy="40" r="24" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.6" />
-                <path d="M30 40L37 47L51 33" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            }
-            title="No matching tasks"
-            description="No tasks match the current filter."
-          />
+          <div className="text-center py-8 text-[var(--text-faint)] font-hud-mono text-xs uppercase tracking-wider">
+            No tasks match the current filter.
+          </div>
         )}
 
         {/* Active (Uncompleted) Tasks */}
         {displayActiveTodos.length > 0 && (
-          <div className={HAIRLINE_LIST_CLASS}>
-            <AnimatePresence initial={false}>
-              {displayActiveTodos.map((item, idx) => {
-                const matchedSub = !isFocus && item.subject_id ? subjects.find(s => s.id === item.subject_id) : undefined;
-                const showMeta = Boolean(matchedSub || item.priority === 'high' || item.priority === 'low');
-                const staggerDelay = idx < 10 ? `${idx * 30}ms` : '0ms';
+          <div className="space-y-1.5">
+            {displayActiveTodos.map(item => (
+              <div
+                key={item.id}
+                data-todo-id={item.id}
+                draggable={draggableRowId === item.id}
+                onDragStart={e => {
+                  if (
+                    (e.target as HTMLElement).tagName === 'INPUT' ||
+                    (e.target as HTMLElement).tagName === 'BUTTON' ||
+                    (e.target as HTMLElement).tagName === 'SELECT' ||
+                    (e.target as HTMLElement).closest('button')
+                  ) {
+                    e.preventDefault();
+                    return;
+                  }
+                  setDraggingId(item.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', item.id);
+                }}
+                onDragOver={e => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (draggingId && draggingId !== item.id) {
+                    setDragOverId(item.id);
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const offset = e.clientY - rect.top;
+                    setDragOverPosition(offset < rect.height / 2 ? 'above' : 'below');
+                  }
+                }}
+                onDragLeave={e => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    if (dragOverId === item.id) setDragOverId(null);
+                  }
+                }}
+                onDrop={e => {
+                  e.preventDefault();
+                  handleItemDrop(item.id);
+                }}
+                onDragEnd={() => {
+                  setDraggingId(null);
+                  setDragOverId(null);
+                  setDraggableRowId(null);
+                }}
+                className={`group flex items-center gap-3 px-3 py-2.5 sm:py-3 rounded-xl transition-all duration-200 relative overflow-hidden bg-[var(--surface)] border border-[var(--border)] hover:bg-[var(--surface-2)] hover:border-[var(--border-strong)] shadow-card ${
+                  draggingId === item.id
+                    ? 'opacity-30 border-dashed !border-[var(--accent)]/50'
+                    : dragOverId === item.id
+                    ? dragOverPosition === 'above'
+                      ? 'border-t-2 !border-t-[var(--accent)]'
+                      : 'border-b-2 !border-b-[var(--accent)]'
+                    : ''
+                }`}
+              >
+                {/* Priority Left-Border Indicator (High, Medium & Low Priority) */}
+                {item.priority === 'high' ? (
+                  <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-xl bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)]" />
+                ) : item.priority === 'medium' ? (
+                  <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-xl bg-[#FF8A00] shadow-[0_0_8px_rgba(255,138,0,0.6)]" />
+                ) : item.priority === 'low' ? (
+                  <div className="absolute left-0 top-0 bottom-0 w-1 rounded-l-xl bg-white shadow-[0_0_8px_rgba(255,255,255,0.6)]" />
+                ) : null}
 
-                return (
-                  <motion.div
-                    key={item.id}
-                    layout="position"
-                    initial={false}
-                    exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                    transition={{ duration: 0.2, ease: 'easeOut' }}
-                    style={{ animationDelay: staggerDelay }}
-                    className="animate-room-row-in"
+                {/* Grip Drag Handle */}
+                <div
+                  role="button"
+                  aria-label="Drag to reorder"
+                  title="Drag to reorder"
+                  draggable={true}
+                  onMouseEnter={() => setDraggableRowId(item.id)}
+                  onMouseLeave={() => {
+                    if (!draggingId) setDraggableRowId(null);
+                  }}
+                  onDragStart={e => {
+                    setDraggingId(item.id);
+                    setDraggableRowId(item.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', item.id);
+                  }}
+                  onTouchStart={() => {
+                    setDraggingId(item.id);
+                  }}
+                  onTouchMove={e => {
+                    const touch = e.touches[0];
+                    const targetElem = document.elementFromPoint(touch.clientX, touch.clientY);
+                    const rowElem = targetElem?.closest('[data-todo-id]');
+                    if (rowElem) {
+                      const targetId = rowElem.getAttribute('data-todo-id');
+                      if (targetId && targetId !== item.id) {
+                        setDragOverId(targetId);
+                        const rect = rowElem.getBoundingClientRect();
+                        setDragOverPosition(touch.clientY - rect.top < rect.height / 2 ? 'above' : 'below');
+                      }
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (dragOverId && draggingId && dragOverId !== draggingId) {
+                      handleItemDrop(dragOverId);
+                    } else {
+                      setDraggingId(null);
+                      setDragOverId(null);
+                      setDraggableRowId(null);
+                    }
+                  }}
+                  className="p-1.5 -ml-1 rounded cursor-grab active:cursor-grabbing text-[var(--text-faint)] hover:text-[var(--text)] opacity-40 group-hover:opacity-100 transition-all hover:bg-fg/[0.08] flex-shrink-0"
+                >
+                  <GripVertical className="w-4 h-4" />
+                </div>
+
+                {/* Cyberpunk Checkbox */}
+                <button
+                  type="button"
+                  onClick={() => handleToggleTask(item.id, item.is_completed)}
+                  aria-label="Mark task complete"
+                  className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border-2 border-[var(--border-strong)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-all flex items-center justify-center flex-shrink-0 cursor-pointer active:scale-90 shadow-inner"
+                />
+
+                {/* Content */}
+                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                  <input
+                    type="text"
+                    value={item.task}
+                    onChange={e => handleUpdateTaskText(item.id, e.target.value)}
+                    className="w-full bg-transparent text-[13px] sm:text-[15px] text-fg/95 font-medium focus:text-[var(--text)] focus:outline-none py-0.5 tracking-wide leading-relaxed font-sans placeholder:text-fg/30"
+                  />
+                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                    {!isFocus && item.subject_id && subjects.find(s => s.id === item.subject_id) && (
+                      <span className="px-1.5 py-0.5 rounded bg-fg/10 text-fg/70 text-[10px] font-hud-mono tracking-wide border border-fg/5 truncate max-w-[120px]">
+                        {subjects.find(s => s.id === item.subject_id)?.name}
+                      </span>
+                    )}
+                    {item.priority === 'high' ? (
+                      <span className="text-[9px] font-black text-rose-400 font-hud-mono tracking-wider uppercase flex items-center gap-1">
+                        <Flag className="w-2.5 h-2.5 fill-rose-400/20" /> HIGH PRIORITY
+                      </span>
+                    ) : item.priority === 'medium' ? (
+                      <span className="text-[9px] font-black text-[#FF9E2C] font-hud-mono tracking-wider uppercase flex items-center gap-1">
+                        <Flag className="w-2.5 h-2.5 text-[#FF8A00] fill-[#FF8A00]/25" /> MEDIUM
+                      </span>
+                    ) : item.priority === 'low' ? (
+                      <span className="text-[9px] font-black text-white font-hud-mono tracking-wider uppercase flex items-center gap-1">
+                        <Flag className="w-2.5 h-2.5 text-white fill-white/20" /> LOW
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Action Menu */}
+                <div className="opacity-100 flex items-center gap-1 transition-opacity pl-2 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleFocusTask(item.subject_id)}
+                    title="Focus this task"
+                    className="p-1.5 rounded-lg text-emerald-500/70 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer flex-shrink-0"
                   >
-                    <div
-                      data-todo-id={item.id}
-                      draggable={draggableRowId === item.id}
-                      onDragStart={e => {
-                        if (
-                          (e.target as HTMLElement).tagName === 'INPUT' ||
-                          (e.target as HTMLElement).tagName === 'BUTTON' ||
-                          (e.target as HTMLElement).tagName === 'SELECT' ||
-                          (e.target as HTMLElement).closest('button')
-                        ) {
-                          e.preventDefault();
-                          return;
-                        }
-                        setDraggingId(item.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', item.id);
-                      }}
-                      onDragOver={e => {
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = 'move';
-                        if (draggingId && draggingId !== item.id) {
-                          setDragOverId(item.id);
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const offset = e.clientY - rect.top;
-                          setDragOverPosition(offset < rect.height / 2 ? 'above' : 'below');
-                        }
-                      }}
-                      onDragLeave={e => {
-                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                          if (dragOverId === item.id) setDragOverId(null);
-                        }
-                      }}
-                      onDrop={e => {
-                        e.preventDefault();
-                        handleItemDrop(item.id);
-                      }}
-                      onDragEnd={() => {
-                        setDraggingId(null);
-                        setDragOverId(null);
-                        setDraggableRowId(null);
-                      }}
-                      className={`group flex items-center gap-2.5 min-h-[64px] py-3 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors duration-150 motion-reduce:transition-none relative ${
-                        draggingId === item.id
-                          ? 'opacity-35'
-                          : dragOverId === item.id
-                          ? dragOverPosition === 'above'
-                            ? 'border-t-2 border-t-[#E6C15A]'
-                            : 'border-b-2 border-b-[#E6C15A]'
-                          : ''
-                      }`}
-                    >
-                      {/* Drag Handle (hover on desktop, faint grip on mobile) */}
-                      <div
-                        role="button"
-                        aria-label="Drag to reorder"
-                        title="Drag to reorder"
-                        draggable={true}
-                        onMouseEnter={() => setDraggableRowId(item.id)}
-                        onMouseLeave={() => {
-                          if (!draggingId) setDraggableRowId(null);
-                        }}
-                        onDragStart={e => {
-                          setDraggingId(item.id);
-                          setDraggableRowId(item.id);
-                          e.dataTransfer.effectAllowed = 'move';
-                          e.dataTransfer.setData('text/plain', item.id);
-                        }}
-                        onTouchStart={() => {
-                          setDraggingId(item.id);
-                        }}
-                        onTouchMove={e => {
-                          const touch = e.touches[0];
-                          const targetElem = document.elementFromPoint(touch.clientX, touch.clientY);
-                          const rowElem = targetElem?.closest('[data-todo-id]');
-                          if (rowElem) {
-                            const targetId = rowElem.getAttribute('data-todo-id');
-                            if (targetId && targetId !== item.id) {
-                              setDragOverId(targetId);
-                              const rect = rowElem.getBoundingClientRect();
-                              setDragOverPosition(touch.clientY - rect.top < rect.height / 2 ? 'above' : 'below');
-                            }
-                          }
-                        }}
-                        onTouchEnd={() => {
-                          if (dragOverId && draggingId && dragOverId !== draggingId) {
-                            handleItemDrop(dragOverId);
-                          } else {
-                            setDraggingId(null);
-                            setDragOverId(null);
-                            setDraggableRowId(null);
-                          }
-                        }}
-                        className="w-8 h-9 -ml-1 rounded-lg cursor-grab active:cursor-grabbing text-white/35 hover:text-white/80 opacity-40 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center shrink-0"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </div>
-
-                      {/* 22px Round Checkbox */}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleTask(item.id, item.is_completed)}
-                        aria-label={`Mark "${item.task}" complete`}
-                        className="w-[22px] h-[22px] rounded-full border-[1.5px] border-white/30 hover:border-[#E8C46A] hover:bg-[#E8C46A]/10 transition-[background-color,border-color,transform] duration-200 motion-reduce:transition-none flex items-center justify-center shrink-0 cursor-pointer active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-                      />
-
-                      {/* Title + Optional Meta */}
-                      <div className="flex-1 min-w-0 flex flex-col justify-center">
-                        <input
-                          type="text"
-                          value={item.task}
-                          onChange={e => handleUpdateTaskText(item.id, e.target.value)}
-                          aria-label="Edit task title"
-                          className="w-full bg-transparent text-[16px] text-white font-normal focus:outline-none leading-snug font-sans truncate focus:text-clip"
-                        />
-                        {showMeta && (
-                          <div className="flex items-center gap-3 mt-1 flex-wrap text-[13px] text-white/60">
-                            {matchedSub && (
-                              <span className="inline-flex items-center gap-1.5 truncate max-w-[160px]">
-                                <span
-                                  className="w-2 h-2 rounded-full shrink-0"
-                                  style={{ backgroundColor: matchedSub.color || '#10B981' }}
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate">{matchedSub.name}</span>
-                              </span>
-                            )}
-                            {item.priority === 'high' && (
-                              <span className="inline-flex items-center gap-1 text-[#E8C46A] font-medium">
-                                <Flag className="w-3 h-3 text-[#E8C46A] fill-[#E8C46A]/25" aria-hidden="true" />
-                                <span>High priority</span>
-                              </span>
-                            )}
-                            {item.priority === 'low' && (
-                              <span className="inline-flex items-center gap-1 text-white/50">
-                                <span>Low</span>
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Quiet Action Buttons */}
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleFocusTask(item.subject_id)}
-                          title="Focus on this task"
-                          aria-label="Focus on this task"
-                          className="w-11 h-11 md:w-9 md:h-9 rounded-xl text-white/50 hover:text-[#E8C46A] hover:bg-white/[0.06] transition-colors duration-150 cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-                        >
-                          <CircleDot className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTask(item.id)}
-                          title="Delete task"
-                          aria-label="Delete task"
-                          className="w-11 h-11 md:w-9 md:h-9 rounded-xl text-white/50 hover:text-rose-400 hover:bg-rose-500/10 transition-colors duration-150 cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
+                    <CircleDot className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTask(item.id)}
+                    title="Delete item"
+                    className="p-1.5 rounded-lg text-[var(--text-faint)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
         {/* Completed Items */}
         {displayCompletedTodos.length > 0 && (
-          <div className="pt-4 mt-2 border-t border-white/[0.08]">
-            <div className="flex items-center justify-between mb-2">
+          <div className="pt-4 mt-2 border-t border-fg/[0.05]">
+            <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
                 onClick={() => setIsCompletedOpen(!isCompletedOpen)}
-                className="flex items-center gap-1.5 text-[14px] font-medium text-white/65 hover:text-white transition-colors cursor-pointer select-none"
+                className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer select-none uppercase tracking-widest font-hud-mono"
               >
                 <ChevronDown
-                  className={`w-4 h-4 transition-transform duration-200 ${isCompletedOpen ? '' : '-rotate-90'}`}
+                  className={`w-4 h-4 transition-transform duration-300 ${isCompletedOpen ? '' : '-rotate-90'}`}
                 />
-                <span>Completed (<span className="font-mono">{displayCompletedTodos.length}</span>)</span>
+                <span>COMPLETED ({displayCompletedTodos.length})</span>
               </button>
               <button
                 type="button"
                 onClick={handleClearCompleted}
-                className="text-[13px] font-medium text-white/50 hover:text-rose-400 transition-colors cursor-pointer px-2.5 py-1 rounded-lg hover:bg-rose-500/10"
+                className="font-hud-mono text-[10px] uppercase font-bold text-[var(--text-faint)] hover:text-rose-400 transition-colors cursor-pointer tracking-wider px-2 py-1 rounded hover:bg-rose-500/10"
               >
-                Clear all
+                CLEAR ALL
               </button>
             </div>
 
             {isCompletedOpen && (
-              <div className={`${HAIRLINE_LIST_CLASS} pb-3`}>
+              <div className="space-y-1 pb-3">
                 {displayCompletedTodos.map(item => (
                   <div
                     key={item.id}
-                    className="group flex items-center gap-2.5 min-h-[64px] py-3 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors duration-150 motion-reduce:transition-none"
+                    className="group flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-[var(--surface-2)] transition-colors bg-[var(--surface)]/50 border border-transparent shadow-card relative overflow-hidden"
                   >
-                    <div className="w-8 shrink-0" />
-                    {/* 22px Round Checked Box */}
+                    <div className="w-4 flex-shrink-0" />
+                    {/* Checked Box */}
                     <button
                       type="button"
                       onClick={() => handleToggleTask(item.id, item.is_completed)}
-                      aria-label={`Mark "${item.task}" incomplete`}
-                      className="w-[22px] h-[22px] rounded-full bg-[#E8C46A] border-[1.5px] border-[#E8C46A] text-[#0A0A0B] flex items-center justify-center transition-[background-color,border-color,transform] duration-200 motion-reduce:transition-none cursor-pointer active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
+                      aria-label="Mark task incomplete"
+                      className="w-5 h-5 sm:w-6 sm:h-6 rounded-md flex items-center justify-center transition-all cursor-pointer shadow-[0_0_10px_var(--glow)] active:scale-95 flex-shrink-0 z-10"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
                     >
-                      <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
                     </button>
                     {/* Strikethrough Content */}
-                    <div className="flex-1 min-w-0">
-                      <span className="block text-[16px] text-white/40 line-through leading-snug font-sans line-clamp-2">
+                    <div className="flex-1 min-w-0 opacity-40 group-hover:opacity-60 transition-opacity z-10">
+                      <span className="block text-xs sm:text-[14px] text-[var(--text)] line-through py-0.5 tracking-wide leading-relaxed font-sans truncate">
                         {item.task}
                       </span>
                     </div>
@@ -1538,9 +1526,8 @@ export function DailyTodoList({ isEmbedded = false }: { isEmbedded?: boolean } =
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(item.id)}
-                      title="Delete task"
-                      aria-label="Delete task"
-                      className="w-11 h-11 md:w-9 md:h-9 rounded-xl text-white/50 hover:text-rose-400 hover:bg-rose-500/10 transition-colors duration-150 cursor-pointer flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
+                      title="Delete item"
+                      className="opacity-80 group-hover:opacity-100 text-[var(--text-faint)] hover:text-rose-500 p-1.5 transition-all cursor-pointer flex-shrink-0 rounded-lg hover:bg-rose-500/10 z-10"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
