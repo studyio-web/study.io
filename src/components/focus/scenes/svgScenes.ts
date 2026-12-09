@@ -491,6 +491,53 @@ ${campfireEmbers(r, 36)}`);
       break;
     }
 
+    case 'christmas_night': {
+      const r = R(1225);
+      markup = svg(`<defs>
+  <linearGradient id="cn-sky" x1="0" y1="0" x2="0" y2="1">
+    ${stop(0, '#050811')}
+    ${stop(0.55, '#0c1824')}
+    ${stop(1, '#122220')}
+  </linearGradient>
+  <radialGradient id="cn-win" cx="50%" cy="50%" r="50%">
+    ${stop(0, '#ffd88a', 0.9)}
+    ${stop(0.4, '#f5b951', 0.35)}
+    ${stop(1, '#f5b951', 0)}
+  </radialGradient>
+  <radialGradient id="cn-snow-glow" cx="50%" cy="50%" r="50%">
+    ${stop(0, '#f5b951', 0.22)}
+    ${stop(1, '#f5b951', 0)}
+  </radialGradient>
+</defs>
+<rect width="1600" height="900" fill="url(#cn-sky)"/>
+${stars(r, 55, 420, '#e8eef5')}
+<path d="${ridge(r, 540, 90, 0.55)}" fill="#0e1c24"/>
+<path d="${ridge(r, 640, 65, 0.5)}" fill="#13262b"/>
+${pines(r, 670, 95, 165, 22, 34, '#0b1817')}
+<!-- Snowy foreground hill -->
+<path d="M-40 730 Q420 675 860 720 Q1240 755 1640 700 L1640 910 L-40 910Z" fill="#17242a"/>
+<path d="M-40 734 Q420 679 860 724 Q1240 759 1640 704 L1640 722 Q1240 777 860 742 Q420 697 -40 752Z" fill="#dce6ee" opacity="0.16"/>
+<!-- Warm snow reflection under cabin -->
+<ellipse cx="980" cy="740" rx="220" ry="60" fill="url(#cn-snow-glow)"/>
+<!-- Cozy cabin -->
+<g transform="translate(880, 565)">
+  <rect x="26" y="54" width="148" height="106" rx="2" fill="#1b1411"/>
+  <rect x="132" y="8" width="20" height="44" fill="#1a1617"/>
+  <!-- Roof + snow cap -->
+  <path d="M4 62 L100 6 L196 62 Z" fill="#14100e"/>
+  <path d="M0 61 L100 2 L200 61 L192 68 L100 14 L8 68 Z" fill="#dfe8ef" opacity="0.88"/>
+  <!-- Warm lit window -->
+  <circle cx="96" cy="102" r="95" fill="url(#cn-win)"/>
+  <rect x="74" y="82" width="44" height="40" rx="3" fill="#ffd88a"/>
+  <line x1="96" y1="82" x2="96" y2="122" stroke="#2c1d13" stroke-width="3"/>
+  <line x1="74" y1="102" x2="118" y2="102" stroke="#2c1d13" stroke-width="3"/>
+  <!-- Cabin door -->
+  <rect x="134" y="102" width="26" height="58" rx="2" fill="#120d0b"/>
+</g>
+${pines(r, 820, 140, 220, 36, 56, '#071110')}`);
+      break;
+    }
+
     default:
       markup = '';
       break;

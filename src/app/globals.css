@@ -362,6 +362,28 @@ html[data-theme="goldleaf"] {
   --gradient: linear-gradient(135deg, #E6C15A 0%, #C49826 100%);
 }
 
+/* Seasonal: Christmas */
+html[data-theme="christmas"] {
+  color-scheme: dark;
+  --fg: 245 241 232;
+  --bg: #080A09;
+  --background: #080A09;
+  --surface: #0F241A;
+  --surface-2: #123524;
+  --border: rgba(201, 168, 106, 0.14);
+  --border-strong: rgba(201, 168, 106, 0.28);
+  --text: #F5F1E8;
+  --foreground: #F5F1E8;
+  --text-dim: #B8C2BA;
+  --text-faint: #78887D;
+  --accent: #C9A86A;
+  --accent-contrast: #14110A;
+  --accent-soft: rgba(90, 26, 36, 0.42);
+  --glow: rgba(201, 168, 106, 0.28);
+  --grid-dot: rgba(201, 168, 106, 0.06);
+  --gradient: linear-gradient(135deg, #C9A86A 0%, #5A1A24 100%);
+}
+
 /* 11. Crimson (Premium) */
 html[data-theme="crimson"] {
   color-scheme: dark;

@@ -1,6 +1,18 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
+import { useSeason } from '../../lib/seasonConfig';
+
+const SeasonalSnow = dynamic(
+  () => import('../seasonal/SeasonalSnow').then((m) => m.SeasonalSnow),
+  { ssr: false }
+);
+
+const SeasonalGarland = dynamic(
+  () => import('../seasonal/SeasonalGarland').then((m) => m.SeasonalGarland),
+  { ssr: false }
+);
 import { useStudy, showPushNotification, isPlaceholderSubjectName } from '../../context/StudyContext';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -111,8 +123,9 @@ const EMPTY_STATE_QUOTES = [
   "Small steps. Press Start whenever you're ready.",
 ];
 
-export function StudyTimer() {
+export function StudyTimer({ isActiveTab = true }: { isActiveTab?: boolean }) {
   const dailyQuote = getDailyQuote();
+  const { active: seasonActive } = useSeason();
   const { user, isLoading, updateProfile } = useAuth();
   const { firstSessionHintVisible, dismissFirstSessionHint } = useIntro();
   const { isFocus, loading: studyModeLoading } = useStudyMode();
@@ -148,6 +161,7 @@ export function StudyTimer() {
     saveAndStartBreak,
     skipPomodoroBreak,
     startPomodoroBreak,
+    isFocusModeOpen,
     setIsFocusModeOpen,
     startTimer,
     pauseTimer,
@@ -877,7 +891,7 @@ export function StudyTimer() {
       activeSubjects.find(s => s && s.id === selectedSubjectId) ||
       null;
 
-    if (!activeSub?.id || (activeSub.name || '').trim().toLowerCase() === 'unassigned') {
+    if (!isFocus && (!activeSub?.id || (activeSub.name || '').trim().toLowerCase() === 'unassigned')) {
       alert("Please choose a subject before recording focus time.");
       setSubjectWarning(true);
       if (activeSubjects.length === 0) {
@@ -891,7 +905,7 @@ export function StudyTimer() {
 
     // Warning confirmation prompt before starting Countdown with Strict Mode / Ultra Strict Mode
     if (isAndroid && (isStrictMode || isUltraStrict) && timerMode === 'countdown') {
-      pendingStartSubjectIdRef.current = activeSub.id;
+      pendingStartSubjectIdRef.current = activeSub?.id || null;
       hapticMedium();
       setIsStrictWarningModalOpen(true);
       return;
@@ -932,7 +946,7 @@ export function StudyTimer() {
         }
       } catch { }
     }
-    startTimer(activeSub.id);
+    startTimer(activeSub?.id);
     if (isAndroid) {
       try {
         if (!localStorage.getItem('studyio_bg_hint_shown_v1')) {
@@ -941,12 +955,12 @@ export function StudyTimer() {
         }
       } catch { }
     }
-  }, [isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
+  }, [isFocus, isStudying, isRemoteSession, activeSubjects, selectedSubject, selectedSubjectId, startTimer, handleOpenSubjectManager, isAndroid, isStrictMode, allowedApps, isUltraStrict, timerMode]);
 
   const handleConfirmStrictCountdown = useCallback(async () => {
     const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
     setIsStrictWarningModalOpen(false);
-    if (!subId) return;
+    if (!isFocus && !subId) return;
 
     if (isAndroid) {
       const { allGranted } = await verifyAllStrictPermissions();
@@ -2356,8 +2370,38 @@ export function StudyTimer() {
     };
   }, [isLoading, user?.streakDays, overviewTodaySeconds, todaySessions.length, lockedEmptyQuote]);
 
+  const isOverlayOrModalOpen = Boolean(
+    isFocusModeOpen ||
+    isAmbientMenuOpen ||
+    isManageSubjectsOpen ||
+    isStrictConfigOpen ||
+    isPermissionModalOpen ||
+    isAllowedAppsModalOpen ||
+    isStrictWarningModalOpen ||
+    isEditingCountdown ||
+    isAlarmSetupOpen ||
+    isAlarmRinging ||
+    isStillStudyingPromptOpen ||
+    isResetConfirmOpen
+  );
+  const hideSeasonalForLockOrAlarm = Boolean(
+    isAlarmRinging ||
+    isStrictConfigOpen ||
+    isPermissionModalOpen ||
+    isAllowedAppsModalOpen ||
+    isStrictWarningModalOpen ||
+    (isStudying && isStrictMode)
+  );
+  const isSeasonalPaused = !isActiveTab || isOverlayOrModalOpen;
+
   return (
     <div className="max-w-[520px] w-full h-full max-h-full mx-auto flex flex-col items-center justify-between px-3 sm:px-6 pt-1 sm:pt-2 pb-1 select-none relative overflow-hidden">
+      {seasonActive && !hideSeasonalForLockOrAlarm && (
+        <SeasonalSnow paused={isSeasonalPaused} />
+      )}
+      {seasonActive && !hideSeasonalForLockOrAlarm && (
+        <SeasonalGarland paused={isSeasonalPaused} />
+      )}
       {/* Subject Manager Modal */}
       {isManageSubjectsOpen && (
         <ErrorBoundary

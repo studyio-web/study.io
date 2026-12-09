@@ -77,6 +77,9 @@ export function SingleTabGuard() {
       }
 
       setIsBlocked(false);
+      try {
+        window.dispatchEvent(new CustomEvent('studyio:tab-claimed-leadership', { detail: { tabId: myTabId, userId } }));
+      } catch {}
     },
     []
   );
@@ -188,6 +191,9 @@ export function SingleTabGuard() {
               verifyLeaderTimer = null;
             }
             setIsBlocked(true);
+            try {
+              window.dispatchEvent(new CustomEvent('studyio:tab-lost-leadership', { detail: { tabId: myTabId, userId } }));
+            } catch {}
           }
           break;
 
@@ -195,6 +201,9 @@ export function SingleTabGuard() {
           // Another tab forcibly claimed leadership (e.g. user clicked "Use This Tab Instead")
           if (data.tabId && data.tabId !== myTabId) {
             setIsBlocked(true);
+            try {
+              window.dispatchEvent(new CustomEvent('studyio:tab-lost-leadership', { detail: { tabId: myTabId, userId } }));
+            } catch {}
           }
           break;
 

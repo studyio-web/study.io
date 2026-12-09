@@ -7,6 +7,7 @@ export interface ThemeOption {
   scheme: 'dark' | 'light';
   isLight?: boolean;
   isPremium?: boolean;
+  isSeasonal?: boolean;
 }
 
 export const THEMES: ThemeOption[] = [
@@ -99,6 +100,15 @@ export const THEMES: ThemeOption[] = [
     previewColors: ['#05100B', '#0B1E15', '#10B981'],
     themeColor: '#05100B',
     scheme: 'dark',
+  },
+  {
+    id: 'christmas',
+    name: 'Christmas',
+    description: 'Deep pine, burgundy and muted gold on near-black',
+    previewColors: ['#080A09', '#123524', '#C9A86A'],
+    themeColor: '#080A09',
+    scheme: 'dark',
+    isSeasonal: true,
   },
 
   // ─── PREMIUM THEMES (7 EXCLUSIVE THEMES) ─────────────────

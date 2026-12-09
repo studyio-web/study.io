@@ -913,6 +913,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       : `tab-${Date.now()}`
   );
   const isLeaderTabRef = useRef<boolean>(true);
+  const isTabSupersededRef = useRef<boolean>(false);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const idleCheckFiredRef = useRef(false);
   const recoveryGraceUntilRef = useRef<number>(
@@ -1686,8 +1687,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       if (data.type === "TIMER_STARTED") {
         if (data.tabId !== tabIdRef.current && !isNativeAndroid()) {
+          // If this tab is not superseded by SingleTabGuard, yield only when another tab actually started
+          if (isTabSupersededRef.current) {
+            isLeaderTabRef.current = false;
+            setIsBlockedByOtherTab(true);
+            return;
+          }
           isLeaderTabRef.current = false;
-          if (isRunning && !isUltraStrictRef.current) {
+          if (isStudyingRef.current && !isPausedRef.current && !isUltraStrictRef.current) {
+            isPausedRef.current = true;
             setIsPaused(true);
             if (timerIntervalRef.current) {
               clearInterval(timerIntervalRef.current);
@@ -1705,7 +1713,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           setIsBlockedByOtherTab(false);
         }
       } else if (data.type === "PING_STATUS") {
-        if (isRunning && isLeaderTabRef.current) {
+        // Only reply if this tab is genuinely the active leader (never reply from a blocked/superseded tab!)
+        if (isStudyingRef.current && !isPausedRef.current && isLeaderTabRef.current && !isTabSupersededRef.current) {
           channel.postMessage({
             type: "TIMER_STARTED",
             tabId: tabIdRef.current,
@@ -1715,15 +1724,40 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const handleClaimLeadership = () => {
+      isTabSupersededRef.current = false;
+      isLeaderTabRef.current = true;
+      setIsBlockedByOtherTab(false);
+    };
+
+    const handleLostLeadership = () => {
+      isTabSupersededRef.current = true;
+      isLeaderTabRef.current = false;
+      // Stop local timer tick silently without writing stop/pause to DB or clearing localStorage
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+      startTimeRef.current = null;
+      isStudyingRef.current = false;
+      isPausedRef.current = false;
+      setIsStudying(false);
+      setIsPaused(false);
+    };
+
     channel.addEventListener("message", handleMessage);
+    window.addEventListener("studyio:tab-claimed-leadership", handleClaimLeadership);
+    window.addEventListener("studyio:tab-lost-leadership", handleLostLeadership);
     channel.postMessage({ type: "PING_STATUS", tabId: tabIdRef.current });
 
     return () => {
       channel.removeEventListener("message", handleMessage);
+      window.removeEventListener("studyio:tab-claimed-leadership", handleClaimLeadership);
+      window.removeEventListener("studyio:tab-lost-leadership", handleLostLeadership);
       channel.close();
       broadcastChannelRef.current = null;
     };
-  }, [isRunning]);
+  }, []);
 
   // Broadcast state changes on studyio_timer
   useEffect(() => {
@@ -1931,9 +1965,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [isStudying, isPaused, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration, rearmTimerInterval]);
 
   // On tab close / unload (pagehide without bfcache):
-  // - Native Android: keep TimerForegroundService running, only persist elapsed seconds.
-  // - Mobile web: auto-pause locally & send keepalive pause to server.
-  // - Desktop PC web: stop & save the session instead of leaving it paused.
+  // - Native Android, remote observer, or superseded tab: keep running session untouched.
+  // - Web (desktop & mobile): auto-pause locally & send keepalive pause to server.
   useEffect(() => {
     const handlePageHide = (event: PageTransitionEvent) => {
       if (event.persisted) return;
@@ -1945,8 +1978,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
           : accumulatedSecondsRef.current;
 
-      // Native Android or remote observer tab: never stop/pause the active session
-      if (Capacitor.isNativePlatform() || isNativeAndroid() || isRemoteSessionRef.current) {
+      // Native Android, remote observer tab, or superseded/blocked tab: never stop/pause or wipe storage
+      if (Capacitor.isNativePlatform() || isNativeAndroid() || isRemoteSessionRef.current || isTabSupersededRef.current) {
         if (!isPausedRef.current) {
           try {
             localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
@@ -1955,74 +1988,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const isPc = isDesktopPcBrowser({ isNative: Capacitor.isNativePlatform() || isNativeAndroid() });
-
-      if (isPc) {
-        const isBreak = timerMode === 'pomodoro' && pomodoroPhaseRef.current === 'shortBreak';
-        const activeSessionId = clientSessionIdRef.current || generateClientUuid();
-        const uid = user?.id || realtimeUserId || 'guest';
-
-        // Clear persisted running/paused timer keys so reopening the tab starts clean
-        clearPersistedTimerStorage(typeof localStorage !== 'undefined' ? localStorage : null);
-
-        if (!isBreak && actualElapsed > 0) {
-          const resolvedSub =
-            subjects.find((s) => s && s.id === selectedSubjectId) ||
-            resolveFallbackStudySubject({
-              userId: uid,
-              subjects,
-            });
-          const isValidDbSubId =
-            resolvedSub?.id &&
-            resolvedSub.id !== 'default-study-session' &&
-            !String(resolvedSub.id).startsWith('sub-general-focus-');
-
-          const startedIso = new Date(serverNow - actualElapsed * 1000).toISOString();
-          const endedIso = new Date(serverNow).toISOString();
-          const isOnline = typeof navigator !== 'undefined' && navigator.onLine;
-
-          if (clientSessionIdRef.current && isOnline) {
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (accessTokenRef.current) {
-              headers['Authorization'] = `Bearer ${accessTokenRef.current}`;
-            }
-            try {
-              void fetch('/api/timer/action', {
-                method: 'POST',
-                keepalive: true,
-                headers,
-                body: JSON.stringify({
-                  action: 'stop',
-                  session_id: clientSessionIdRef.current,
-                  event_id: `tab_close_stop_${clientSessionIdRef.current}_${Date.now()}`,
-                  client_ts: endedIso,
-                  device_id: getDeviceId(),
-                }),
-              }).catch(() => { });
-            } catch { }
-          } else if (uid && !uid.startsWith('user-scholar') && uid !== 'guest') {
-            void enqueueSyncEvent(
-              'session',
-              'create',
-              {
-                id: activeSessionId,
-                client_session_id: activeSessionId,
-                user_id: uid,
-                subject_id: isValidDbSubId ? resolvedSub.id : null,
-                duration_seconds: actualElapsed,
-                started_at: startedIso,
-                ended_at: endedIso,
-                mode: timerMode,
-              },
-              activeSessionId,
-              endedIso
-            ).catch(() => { });
-          }
-        }
-        return;
-      }
-
-      // Mobile web tab close (non-PC): keep existing pause-on-unload behavior
+      // Web tab close (desktop & mobile): auto-pause locally & send keepalive pause to server
       if (isPausedRef.current) return;
       try {
         localStorage.setItem('timer-is-active', 'false');
@@ -3412,13 +3378,34 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     const activeSubId = subjectId || selectedSubjectId;
     const subjectList = Array.isArray(subjects) ? subjects : [];
-    const targetSub = subjectList.find(s => s && s.id === activeSubId && !s.is_archived) || selectedSubject;
+    const isFocusModeActive =
+      (user as any)?.study_mode === 'focus' ||
+      (user as any)?.studyMode === 'focus' ||
+      (typeof window !== 'undefined' && localStorage.getItem('studyio_study_mode') === 'focus');
+    let targetSub = subjectList.find(s => s && s.id === activeSubId && !s.is_archived) || selectedSubject;
 
-    // Prevent timer start if no subject is selected
+    if (!targetSub?.id && isFocusModeActive) {
+      const fallback = resolveFallbackStudySubject({
+        userId: user?.id || realtimeUserId || 'guest',
+        subjects: subjectList,
+      });
+      targetSub = {
+        ...fallback,
+        color: fallback.color || '#64748B',
+        createdAt: fallback.createdAt || new Date().toISOString(),
+      };
+    }
+
+    // Prevent timer start if no subject is selected in Subject Mode
     if (!targetSub?.id) {
       console.warn("Cannot start timer: No active subject selected. Please select a subject first.");
       return false;
     }
+
+    // Ensure this active tab holds timer leadership when starting
+    isTabSupersededRef.current = false;
+    isLeaderTabRef.current = true;
+    setIsBlockedByOtherTab(false);
 
     if (activeSubId) {
       setSelectedSubjectId(activeSubId);
@@ -3511,6 +3498,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     const serverNow = getServerNow();
+    isTabSupersededRef.current = false;
+    isLeaderTabRef.current = true;
+    setIsBlockedByOtherTab(false);
     const previousVersion = sessionVersionRef.current || 1;
     const enginePause = timerEngineRef.current.pauseTimer({ serverNow });
     const actualElapsed = enginePause.accumulatedSeconds || accumulatedSecondsRef.current || elapsedSeconds;
@@ -3590,6 +3580,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
 
     const serverNow = getServerNow();
+    isTabSupersededRef.current = false;
+    isLeaderTabRef.current = true;
+    setIsBlockedByOtherTab(false);
     const previousVersion = sessionVersionRef.current || 1;
     const engineResume = timerEngineRef.current.resumeTimer({ serverNow });
     const resumeAnchor = serverNow - (engineResume.accumulatedSeconds * 1000);

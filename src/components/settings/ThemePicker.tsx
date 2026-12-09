@@ -244,6 +244,11 @@ export function ThemePicker() {
             <div className="font-hud font-semibold text-[14px] leading-tight text-[var(--text)] tracking-wide truncate">
               {t.name}
             </div>
+            {t.isSeasonal && (
+              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-md bg-[#123524] text-[#C9A86A] border border-[#C9A86A]/30 shrink-0">
+                Seasonal
+              </span>
+            )}
             {t.isPremium && (
               <div className="flex items-center gap-1 shrink-0">
                 {!isPremium && <Lock className="w-3 h-3 text-amber-400" />}

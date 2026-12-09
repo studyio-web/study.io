@@ -2,7 +2,14 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useSeason } from '../../lib/seasonConfig';
+
+const SeasonalHat = dynamic(
+  () => import('../seasonal/SeasonalHat').then((m) => m.SeasonalHat),
+  { ssr: false }
+);
 import { useAuth } from '../../context/AuthContext';
 import { isStrictModeSupported } from '../../lib/strictModePlugin';
 import { useStudy } from '../../context/StudyContext';
@@ -457,6 +464,7 @@ export function Navbar({
   const effectiveAvatar = useMemo(() => {
     return resolveAppAvatar(user?.avatarUrl, user?.username || user?.displayName || user?.id);
   }, [user?.avatarUrl, user?.username, user?.displayName, user?.id]);
+  const { active: seasonActive } = useSeason();
 
   const [imageError, setImageError] = useState(false);
   useEffect(() => {
@@ -718,6 +726,7 @@ export function Navbar({
                 className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--surface)] z-20 ${isStudying ? 'bg-primary animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
                   }`}
               />
+              {seasonActive && <SeasonalHat avatarSize={40} />}
             </div>
 
             {/* User Identity & Level Display */}
