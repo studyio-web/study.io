@@ -342,20 +342,21 @@ describe('Timer Alarm Specification (Countdown, Ultra Strict & Pomodoro)', () =>
     assert.equal(alarmRung, true, 'Enabled alarm rings on completion');
   });
 
-  it('guarantees alarm button is located in the auxiliary controls row on PC and between dial and start session on mobile', () => {
+  it('guarantees alarm button is located in the auxiliary controls row across all platforms', () => {
     // Read StudyTimer component source to assert layout architecture contracts
     const fs = require('fs');
     const path = require('path');
     const studyTimerSource = fs.readFileSync(path.resolve(__dirname, '../src/components/timer/StudyTimer.tsx'), 'utf-8');
 
-    // 1. Auxiliary controls row (section 5) must contain the PC-only alarm button
+    // 1. Auxiliary controls row (section 5) must contain the unified alarm ghost pill
     const auxiliaryRowMatch = studyTimerSource.match(/\{\/\* 5\. Sleek Row of Auxiliary Control Buttons \*\/\}[\s\S]*?\{\/\* 6\. Today total/);
     assert.ok(auxiliaryRowMatch, 'Auxiliary control buttons row must exist');
     const auxiliaryRowCode = auxiliaryRowMatch[0];
 
-    assert.ok(auxiliaryRowCode.includes('hidden sm:inline-flex'), 'Auxiliary controls row must contain the PC-only alarm button (hidden on mobile, visible on PC)');
-    assert.ok(auxiliaryRowCode.includes('isAlarmEnabled'), 'PC alarm button must read isAlarmEnabled state');
-    assert.ok(auxiliaryRowCode.includes('Alarm: ON') && auxiliaryRowCode.includes('Alarm: OFF'), 'PC alarm button must display readable Alarm: ON / Alarm: OFF state');
+    assert.ok(auxiliaryRowCode.includes('isAlarmEnabled'), 'Auxiliary alarm button must read isAlarmEnabled state');
+    assert.ok(auxiliaryRowCode.includes('Alarm sound on') && auxiliaryRowCode.includes('Alarm sound off'), 'Alarm button must expose accessible Alarm sound on/off labels');
+    assert.ok(auxiliaryRowCode.includes('Bell') && auxiliaryRowCode.includes('BellOff'), 'Alarm button must switch between Bell and BellOff icons based on state');
+    assert.ok(auxiliaryRowCode.includes('min-[360px]:inline'), 'Alarm button must show its label on 360px+ and be icon-only below');
     assert.ok(auxiliaryRowCode.includes('flex-wrap'), 'Auxiliary controls row must include flex-wrap for responsiveness');
 
     // 2. Alarm toggle button must NOT be in the top mode selector header (section 1) to avoid crowding
@@ -364,15 +365,10 @@ describe('Timer Alarm Specification (Countdown, Ultra Strict & Pomodoro)', () =>
     const topModeHeaderCode = topModeHeaderMatch[0];
     assert.ok(!topModeHeaderCode.includes('isAlarmEnabled'), 'Alarm toggle button must NOT be located in the top mode header');
 
-    // 3. Mobile alarm toggle button must be located between the dial and primary button stack (hidden on PC)
-    const betweenDialAndButtonMatch = studyTimerSource.match(/\{\/\* 3\. The Dial[\s\S]*?\{\/\* 4\. Primary Button Stack/);
-    assert.ok(betweenDialAndButtonMatch, 'Section between dial and primary button stack must exist');
+    // 3. Standalone circular mobile alarm button above primary button stack must NOT exist
+    const betweenDialAndButtonMatch = studyTimerSource.match(/\{\/\* 4\. Primary Button Stack[\s\S]*?\{isCountdownCompleted \?/);
+    assert.ok(betweenDialAndButtonMatch, 'Primary button stack must exist');
     const betweenDialAndButtonCode = betweenDialAndButtonMatch[0];
-
-    assert.ok(betweenDialAndButtonCode.includes('flex sm:hidden'), 'Middle alarm button must be hidden on PC and visible on mobile');
-    assert.ok(betweenDialAndButtonCode.includes('isAlarmEnabled'), 'Mobile alarm toggle button must read isAlarmEnabled');
-    assert.ok(betweenDialAndButtonCode.includes('timerMode === \'countdown\' || timerMode === \'pomodoro\''), 'Alarm button must appear for countdown and pomodoro modes');
-    assert.ok(betweenDialAndButtonCode.includes('Bell') && betweenDialAndButtonCode.includes('BellOff'), 'Alarm button must switch between Bell and BellOff icons based on state');
-    assert.ok(betweenDialAndButtonCode.includes('h-9 mb-1.5'), 'Mobile alarm button container must have static height reservation to prevent dial vertical layout shift');
+    assert.ok(!betweenDialAndButtonCode.includes('absolute -top-11'), 'Standalone floating circular alarm button must be removed');
   });
 });

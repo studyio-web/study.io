@@ -187,8 +187,57 @@ export function resolveFallbackStudySubject<T extends FallbackSubjectCandidate>(
 
   return {
     id: 'default-study-session',
-    name: 'General Study',
-    color: '#10B981',
+    name: 'General Focus',
+    color: '#5A6B6A',
     createdAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Returns true strictly on desktop PC web browsers (never native Android or mobile/tablet web browsers).
+ */
+export function isDesktopPcBrowser(params?: {
+  userAgent?: string;
+  maxTouchPoints?: number;
+  innerWidth?: number;
+  isNative?: boolean;
+}): boolean {
+  const isNative = params?.isNative ?? false;
+  if (isNative) return false;
+  const ua =
+    params?.userAgent ??
+    (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+  if (!ua) return true;
+  if (/StudyIoNativeApp|Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return false;
+  }
+  const touchPoints =
+    params?.maxTouchPoints ??
+    (typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0);
+  const width =
+    params?.innerWidth ??
+    (typeof window !== 'undefined' ? window.innerWidth || 1024 : 1024);
+  if (touchPoints > 1 && width < 1024) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Clears active and paused timer keys from localStorage when stopping/saving a session.
+ */
+export function clearPersistedTimerStorage(storage: Storage | null | undefined): void {
+  if (!storage) return;
+  try {
+    storage.setItem('timer-is-active', 'false');
+    storage.setItem('studyio_timer_is_active', 'false');
+    storage.removeItem('studyio_timer_seconds');
+    storage.removeItem('studyio_timer_start_time');
+    storage.removeItem('studyio_timer_session_id');
+    storage.removeItem('studyio_timer_accumulated');
+    storage.removeItem('studyio_timer_paused_at');
+    storage.removeItem('studyio_timer_countdown_completed');
+    storage.removeItem('studyio_timer_alarm_dismissed');
+    storage.removeItem('studyio_timer_alarm_fired');
+  } catch {}
 }

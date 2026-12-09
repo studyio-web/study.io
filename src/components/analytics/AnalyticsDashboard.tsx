@@ -25,8 +25,16 @@ import {
   ChevronRight,
   Clock,
   PieChart as PieIcon,
+  RotateCw,
   Sparkles,
 } from 'lucide-react';
+import {
+  PageFrame,
+  PageHeader,
+  PageEmptyState,
+  GOLD_OUTLINE_BTN_CLASS,
+  GHOST_ICON_BTN_CLASS,
+} from '../common/PageShell';
 
 import {
   ResponsiveContainer,
@@ -316,11 +324,17 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
             (sessionSubjectId && sub.id === sessionSubjectId) ||
             (sessionSubjectName && sub.name && sub.name.trim().toLowerCase() === sessionSubjectName.toLowerCase())
           )
+      ) || (
+        (!sessionSubjectName || sessionSubjectName.toLowerCase() === 'general study' || sessionSubjectId === 'default-study-session')
+          ? subjectList.find((sub) => sub?.name?.trim().toLowerCase() === 'general focus')
+          : undefined
       );
 
-      const subjectLabel = matchedSubject?.name || sessionSubjectName || 'General Study';
+      const subjectLabel =
+        matchedSubject?.name ||
+        (sessionSubjectName && sessionSubjectName.toLowerCase() !== 'general study' ? sessionSubjectName : 'General Focus');
       const rawSessionColor = (s.subjectColor && s.subjectColor !== '#5A6B6A' ? s.subjectColor : null) || (s as any).subject_color;
-      const displayColor = matchedSubject?.color || rawSessionColor || '#10b981';
+      const displayColor = matchedSubject?.color || rawSessionColor || (subjectLabel === 'General Focus' ? '#5A6B6A' : '#10b981');
 
       const groupKey = (matchedSubject?.id || sessionSubjectId || subjectLabel).toLowerCase();
 
@@ -682,7 +696,56 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
 
 
   return (
-    <div className="w-full space-y-5 sm:space-y-6 text-[var(--text)]">
+    <PageFrame>
+      <PageHeader
+        title="Stats"
+        subtitle="Your focus time, subjects, and daily rhythm"
+        mobileAction={
+          <button
+            type="button"
+            onClick={() => refetchSessions()}
+            disabled={isLoadingSessions}
+            className={`md:hidden ${GHOST_ICON_BTN_CLASS}`}
+            title="Refresh stats"
+            aria-label="Refresh stats"
+          >
+            <RotateCw className={`w-4 h-4 ${isLoadingSessions ? 'animate-spin text-[#E6C15A]' : ''}`} />
+          </button>
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => refetchSessions()}
+            disabled={isLoadingSessions}
+            className={`hidden md:flex ${GHOST_ICON_BTN_CLASS}`}
+            title="Refresh stats"
+            aria-label="Refresh stats"
+          >
+            <RotateCw className={`w-4 h-4 ${isLoadingSessions ? 'animate-spin text-[#E6C15A]' : ''}`} />
+          </button>
+        }
+      />
+
+      {hasHydrated && !isLoadingSessions && sessions.length === 0 ? (
+        <PageEmptyState
+          icon={
+            <svg className="w-20 h-20 text-[#E6C15A]" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+              <circle cx="40" cy="40" r="24" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.6" />
+              <path d="M40 26V40L50 46" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          }
+          title="No focus stats yet"
+          description="Complete your first study session to see daily focus totals, subject breakdowns, and trends."
+          action={
+            onStartSession ? (
+              <button type="button" onClick={onStartSession} className={GOLD_OUTLINE_BTN_CLASS}>
+                <span>Start a session</span>
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+      <div className="w-full space-y-5 sm:space-y-6 text-[var(--text)]">
       {/* 1. Top Row — 3 Focus Time Metric Cards (Chronological Granularity: Today -> Week -> Month) */}
 
       <div className="grid grid-cols-3 md:grid-cols-3 gap-2 md:gap-4 w-full">
@@ -1227,6 +1290,8 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
 
       {/* Premium Weekly Report Card */}
       <WeeklyReportCard sessions={sessions} subjects={subjects} />
-    </div>
+      </div>
+      )}
+    </PageFrame>
   );
 }

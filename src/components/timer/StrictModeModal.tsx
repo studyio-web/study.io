@@ -10,17 +10,20 @@ import {
   AlertOctagon,
   Search,
   Check,
+  ChevronRight,
   X,
   Settings,
   Loader2,
   Lock,
 } from 'lucide-react';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   InstalledApp,
   StrictMode,
+  isStrictModeSupported,
   saveAllowedApps,
 } from '../../lib/strictModePlugin';
-import { triggerHaptic } from '../../lib/native-feel';
+import { registerBackButtonHandler, triggerHaptic } from '../../lib/native-feel';
 
 interface AllowedAppsModalProps {
   isOpen: boolean;
@@ -646,12 +649,12 @@ export function StrictModeConfigModal({
   onClose,
   isStrictMode,
   isUltraStrict = false,
-  isBlockShortsReels = false,
+  isBlockShortsReels: _isBlockShortsReels = false,
   isDeviceAdminActive = false,
   isFocusing,
   onToggleStrictMode,
   onToggleUltraStrict,
-  onToggleBlockShortsReels,
+  onToggleBlockShortsReels: _onToggleBlockShortsReels,
   onRequestDeviceAdmin,
   allowedAppsCount,
   onOpenAllowedApps,
@@ -661,8 +664,17 @@ export function StrictModeConfigModal({
   onRequestOverlayPermission,
 }: StrictConfigModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [visible, setVisible] = useState(false);
+  const [dragDownY, setDragDownY] = useState(0);
   const [attemptedUsageGrant, setAttemptedUsageGrant] = useState(false);
+  const [liveUsagePerm, setLiveUsagePerm] = useState(hasUsagePermission);
+  const [liveOverlayPerm, setLiveOverlayPerm] = useState(hasOverlayPermission);
+
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const dragStartYRef = useRef<number | null>(null);
   const lastToggleTimeRef = useRef<{ [key: string]: number }>({});
+
   const canToggle = (key: string, cooldownMs = 400) => {
     const now = Date.now();
     const last = lastToggleTimeRef.current[key] || 0;
@@ -675,279 +687,439 @@ export function StrictModeConfigModal({
     setMounted(true);
   }, []);
 
-  if (!isOpen || !mounted || typeof document === 'undefined') return null;
+  useEffect(() => {
+    setLiveUsagePerm(hasUsagePermission);
+  }, [hasUsagePermission]);
+
+  useEffect(() => {
+    setLiveOverlayPerm(hasOverlayPermission);
+  }, [hasOverlayPermission]);
+
+  // 280ms slide-up / slide-down animation and focus management
+  useEffect(() => {
+    if (isOpen) {
+      setDragDownY(0);
+      setShouldRender(true);
+      const raf = requestAnimationFrame(() => {
+        setVisible(true);
+        sheetRef.current?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    setVisible(false);
+    const timer = setTimeout(() => setShouldRender(false), 280);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  // Re-check permissions when returning to foreground
+  useEffect(() => {
+    if (!isOpen) return;
+    const recheckPermissions = () => {
+      if (!isStrictModeSupported()) return;
+      Promise.all([
+        StrictMode.hasUsagePermission().catch(() => null),
+        StrictMode.hasOverlayPermission().catch(() => null),
+      ]).then(([usageRes, overlayRes]) => {
+        if (typeof usageRes?.granted === 'boolean') setLiveUsagePerm(usageRes.granted);
+        if (typeof overlayRes?.granted === 'boolean') setLiveOverlayPerm(overlayRes.granted);
+      });
+    };
+
+    recheckPermissions();
+
+    let appHandle: { remove: () => Promise<void> } | null = null;
+    if (isStrictModeSupported()) {
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) recheckPermissions();
+      })
+        .then((h) => {
+          appHandle = h;
+        })
+        .catch(() => {});
+    }
+
+    const onVisOrFocus = () => {
+      if (document.visibilityState === 'visible') recheckPermissions();
+    };
+    window.addEventListener('focus', onVisOrFocus);
+    document.addEventListener('visibilitychange', onVisOrFocus);
+
+    return () => {
+      appHandle?.remove?.().catch(() => {});
+      window.removeEventListener('focus', onVisOrFocus);
+      document.removeEventListener('visibilitychange', onVisOrFocus);
+    };
+  }, [isOpen]);
+
+  // Android Back + Escape dismissal
+  useEffect(() => {
+    if (!isOpen) return;
+    const unsubBack = registerBackButtonHandler(() => {
+      onClose();
+      return true;
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unsubBack();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  // Swipe-down gesture
+  const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStartYRef.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const delta = e.clientY - dragStartYRef.current;
+    if (delta > 0) setDragDownY(delta);
+  };
+
+  const handleDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const delta = e.clientY - dragStartYRef.current;
+    dragStartYRef.current = null;
+    if (delta > 80) {
+      onClose();
+    } else {
+      setDragDownY(0);
+    }
+  };
+
+  if (!shouldRender || !mounted || typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 sm:p-6 pb-[max(calc(env(safe-area-inset-bottom,0px)+16px),24px)] bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-3xl bg-[var(--surface,#121214)] border border-[var(--border,rgba(255,255,255,0.12))] p-5 sm:p-6 shadow-2xl text-[var(--text,#fff)] max-h-[80vh] flex flex-col my-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-white/[0.08] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 text-white flex items-center justify-center">
-              <Shield className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-hud text-base font-bold text-white tracking-wide">
-                Strict Mode Settings
-              </h3>
-              <p className="text-xs text-white/50">
-                Lock down distractions during focus sessions
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <div className="fixed inset-0 z-[150] flex items-end justify-center">
+      {/* Dimmed, blurred backdrop */}
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        style={{ opacity: visible ? 1 : 0 }}
+        className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity duration-280 motion-reduce:transition-opacity"
+      />
 
-        <div className="mt-4 space-y-3.5 overflow-y-auto flex-1 pr-1 -mr-1">
+      {/* Bottom Sheet matching LockdownSheet tokens */}
+      <div
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="strict-config-title"
+        tabIndex={-1}
+        style={{
+          opacity: visible ? 1 : 0,
+          transform: visible ? `translateY(${dragDownY}px)` : 'translateY(100%)',
+          transition:
+            dragStartYRef.current !== null
+              ? 'none'
+              : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+        }}
+        className="relative z-10 w-full max-w-[460px] max-h-[90dvh] flex flex-col rounded-t-[28px] bg-[#0A0A0B] text-white shadow-[0_-12px_48px_rgba(0,0,0,0.85)] overflow-hidden motion-reduce:transition-opacity motion-reduce:transform-none focus:outline-none"
+      >
+        {/* Subtle grain overlay */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.035] mix-blend-overlay"
+          style={{
+            backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E")`,
+          }}
+          aria-hidden="true"
+        />
+
+        {/* Soft gold glow along top edge */}
+        <div
+          className="pointer-events-none absolute top-0 inset-x-0 h-32"
+          style={{
+            background:
+              'radial-gradient(ellipse 70% 70% at 50% 0%, rgba(230, 193, 90, 0.16) 0%, transparent 72%)',
+          }}
+          aria-hidden="true"
+        />
+
+        {/* Invisible swipe-down dismiss zone (no visible drag handle or X) */}
+        <div
+          className="h-5 w-full shrink-0 touch-none cursor-grab active:cursor-grabbing relative z-10"
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+          aria-hidden="true"
+        />
+
+        {/* Scrollable Content */}
+        <div className="overflow-y-auto px-6 pt-1 pb-4 flex-1 relative z-10">
+          {/* Header */}
+          <div className="pb-5">
+            <Shield className="w-8 h-8 text-[#E6C15A] mb-3" strokeWidth={1.5} aria-hidden="true" />
+            <h2
+              id="strict-config-title"
+              className="font-hud text-[28px] font-bold leading-tight tracking-tight text-white"
+            >
+              Strict Mode
+            </h2>
+            <p className="text-[15px] text-white/65 mt-1.5 leading-relaxed">
+              Lock down distractions during focus sessions.
+            </p>
+          </div>
+
           {/* Active Session Lock Notice */}
           {isFocusing && (
-            <div className={`p-3.5 rounded-2xl border text-white/90 text-xs flex items-center gap-3 ${
-              isUltraStrict
-                ? 'bg-red-950/30 border-red-500/30'
-                : 'bg-white/[0.04] border-white/15'
-            }`}>
-              <div className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 border ${
-                isUltraStrict
-                  ? 'bg-red-500/15 border-red-500/35 text-red-400'
-                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-              }`}>
-                <Lock className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <p className={`font-semibold ${isUltraStrict ? 'text-red-300' : 'text-white'}`}>
-                  {isUltraStrict ? '⚡ Ultra Strict Lockdown Active' : 'Strict Mode is Locked'}
-                </p>
-                <p className="text-[11px] text-white/50 mt-0.5">
-                  {isUltraStrict
-                    ? 'Blocked apps are locked. You cannot stop or pause until your countdown timer reaches 00:00:00.'
-                    : 'Locked during active focus sessions. Pause or stop your timer to modify allowed apps.'}
-                </p>
-              </div>
+            <div className="py-3 border-t border-white/[0.08] flex items-start gap-2.5 text-[13px] text-white/75">
+              <Lock className="w-4 h-4 text-[#E6C15A] shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-snug">
+                {isUltraStrict
+                  ? 'Ultra Strict lockdown is active. Settings are locked until your countdown reaches 00:00:00.'
+                  : 'Settings are locked during active focus sessions. Pause or stop your timer to change them.'}
+              </p>
             </div>
           )}
 
-          {/* Master Switch Card */}
-          <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-4">
-            <div className="text-left">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-semibold text-white">Strict Mode</p>
-                {isFocusing && <Lock className="w-3.5 h-3.5 text-white/40" />}
-              </div>
-              <p className="text-[11px] text-white/50 mt-0.5">
-                Block non-allowed apps when timer is active
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={isFocusing}
-              onClick={() => {
-                if (isFocusing || !canToggle('strict')) return;
-                triggerHaptic('medium');
-                onToggleStrictMode();
-              }}
-              className={`relative inline-flex h-7 w-12 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                isFocusing
-                  ? 'opacity-40 cursor-not-allowed bg-emerald-500/40'
-                  : isStrictMode
-                  ? 'cursor-pointer bg-emerald-500'
-                  : 'cursor-pointer bg-white/20'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                  isStrictMode ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Ultra Strict Mode Card */}
-          <div className={`p-4 rounded-2xl border transition-colors flex flex-col gap-3 text-left ${
-            isUltraStrict
-              ? 'bg-red-500/[0.07] border-red-500/35'
-              : 'bg-white/[0.03] border-white/[0.06]'
-          }`}>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className={`text-[11px] font-hud font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                    isUltraStrict
-                      ? 'text-red-400 bg-red-500/20 border-red-500/40'
-                      : 'text-white/80 bg-white/10 border-white/15'
-                  }`}>
-                    Ultra Strict Mode
-                  </span>
-                  {isFocusing && <Lock className="w-3.5 h-3.5 text-white/40" />}
-                </div>
-                <p className="text-[11px] text-white/50 mt-1 leading-snug">
-                  Countdown only. No stop/save button. Blocked apps locked until timer ends.
+          {/* Settings Rows (1px hairlines at 8% white) */}
+          <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
+            {/* 1. Strict Mode */}
+            <div className="py-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[17px] font-semibold text-white leading-snug">Strict Mode</p>
+                <p className="text-[14px] text-white/65 mt-0.5 leading-snug">
+                  Block non-allowed apps when timer is active.
                 </p>
+                {isFocusing && (
+                  <p className="text-[13px] text-white/45 mt-1">
+                    Locked while timer is active
+                  </p>
+                )}
               </div>
+
               <button
                 type="button"
+                role="switch"
+                aria-checked={isStrictMode}
+                aria-label="Toggle Strict Mode"
                 disabled={isFocusing}
                 onClick={() => {
-                  if (isFocusing || !canToggle('ultra')) return;
-                  triggerHaptic('medium');
-                  onToggleUltraStrict?.();
+                  if (isFocusing || !canToggle('strict')) return;
+                  triggerHaptic('light');
+                  onToggleStrictMode();
                 }}
-                className={`relative inline-flex h-7 w-12 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B] ${
                   isFocusing
-                    ? 'opacity-40 cursor-not-allowed bg-red-500/40'
-                    : isUltraStrict
-                    ? 'cursor-pointer bg-red-600 shadow-[0_0_12px_rgba(239,68,68,0.4)]'
-                    : 'cursor-pointer bg-white/20'
+                    ? 'opacity-40 cursor-not-allowed bg-white/[0.14]'
+                    : isStrictMode
+                      ? 'cursor-pointer bg-[#E8C46A]'
+                      : 'cursor-pointer bg-white/[0.14]'
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                    isUltraStrict ? 'translate-x-5' : 'translate-x-0'
+                  className={`pointer-events-none inline-block w-[22px] h-[22px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${
+                    isStrictMode ? 'translate-x-[22px] bg-[#0A0A0B]' : 'translate-x-0 bg-white'
                   }`}
                 />
               </button>
             </div>
 
-            {/* Uninstall Protection Sub-Section inside Ultra Strict */}
-            {isUltraStrict && (
-              <div className="pt-2.5 border-t border-red-500/20 flex items-center justify-between gap-3 text-left">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-red-400 shrink-0" />
-                  <div>
-                    <p className="text-[11px] font-semibold text-white/90">Uninstall Protection</p>
-                    <p className="text-[10px] text-white/50">
+            {/* 2. Ultra Strict */}
+            <div className="py-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[17px] font-semibold text-white leading-snug">
+                      Ultra Strict
+                    </span>
+                    <span className="text-[12px] font-medium px-2.5 py-0.5 rounded-full bg-[#E8C46A]/15 text-[#E8C46A] border border-[#E8C46A]/30">
+                      Countdown only
+                    </span>
+                  </div>
+                  <p className="text-[14px] text-white/65 mt-1 leading-snug">
+                    No stop or save button. Blocked apps stay locked until timer ends.
+                  </p>
+                  {isFocusing && (
+                    <p className="text-[13px] text-white/45 mt-1">
+                      Locked while timer is active
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isUltraStrict}
+                  aria-label="Toggle Ultra Strict"
+                  disabled={isFocusing}
+                  onClick={() => {
+                    if (isFocusing || !canToggle('ultra')) return;
+                    triggerHaptic('light');
+                    onToggleUltraStrict?.();
+                  }}
+                  className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B] ${
+                    isFocusing
+                      ? 'opacity-40 cursor-not-allowed bg-white/[0.14]'
+                      : isUltraStrict
+                        ? 'cursor-pointer bg-[#E8C46A]'
+                        : 'cursor-pointer bg-white/[0.14]'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block w-[22px] h-[22px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${
+                      isUltraStrict ? 'translate-x-[22px] bg-[#0A0A0B]' : 'translate-x-0 bg-white'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Uninstall Protection Sub-Row when Ultra Strict is active */}
+              {isUltraStrict && (
+                <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-semibold text-white/90">Uninstall protection</p>
+                    <p className="text-[13px] text-white/60 leading-snug">
                       {isDeviceAdminActive
-                        ? 'Device Admin active. App deletion & force-stop locked.'
-                        : 'Activate Device Admin to prevent deleting app during timer.'}
+                        ? 'Device Admin active. App deletion and force-stop locked.'
+                        : 'Activate Device Admin to prevent deleting the app during a timer.'}
                     </p>
                   </div>
+                  {!isDeviceAdminActive ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!canToggle('admin')) return;
+                        triggerHaptic('light');
+                        onRequestDeviceAdmin?.();
+                      }}
+                      className="min-h-[44px] px-3.5 rounded-[10px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 text-[#E8C46A] text-[13px] font-medium cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    >
+                      Activate
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-emerald-400 shrink-0">
+                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                      <span>Active</span>
+                    </span>
+                  )}
                 </div>
-                {!isDeviceAdminActive ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!canToggle('admin')) return;
-                      triggerHaptic('medium');
-                      onRequestDeviceAdmin?.();
-                    }}
-                    className="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer transition-colors shadow-sm shrink-0"
-                  >
-                    Activate
-                  </button>
-                ) : (
-                  <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
-                    ACTIVE
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Allowed Apps Card */}
-          <div
-            onClick={() => {
-              if (isFocusing) return;
-              triggerHaptic('light');
-              onOpenAllowedApps();
-            }}
-            className={`p-4 rounded-2xl bg-white/[0.03] border border-white/[0.06] transition-colors flex items-center justify-between gap-4 text-left ${
-              isFocusing
-                ? 'opacity-50 cursor-not-allowed'
-                : 'hover:bg-white/[0.05] cursor-pointer'
-            }`}
-          >
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-semibold text-white">Allowed Apps</p>
-                {isFocusing && <Lock className="w-3.5 h-3.5 text-white/40" />}
-              </div>
-              <p className="text-[11px] text-white/50 mt-0.5">
-                {allowedAppsCount === 0
-                  ? 'No apps permitted (all non-system apps blocked)'
-                  : `${allowedAppsCount} app${allowedAppsCount === 1 ? '' : 's'} permitted during focus`}
-              </p>
+              )}
             </div>
-            {isFocusing ? (
-              <span className="text-xs font-mono text-white/40 bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 shrink-0 flex items-center gap-1.5">
-                <Lock className="w-3 h-3" />
-                <span>Locked</span>
-              </span>
-            ) : (
-              <span className="text-xs font-mono text-white bg-white/10 px-3 py-1.5 rounded-xl border border-white/15 font-bold shrink-0">
-                Manage →
-              </span>
-            )}
-          </div>
 
-          {/* Required Permissions Section */}
-          <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.05] space-y-3">
-            <p className="text-[11px] font-mono uppercase tracking-wider text-white/40">
-              Android Permissions
-            </p>
+            {/* 3. Allowed apps */}
+            <div className="py-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[17px] font-semibold text-white leading-snug">Allowed apps</p>
+                <p className="text-[14px] text-white/65 mt-0.5 leading-snug">
+                  {allowedAppsCount === 0
+                    ? 'No apps permitted (all non-system apps blocked).'
+                    : `${allowedAppsCount} app${allowedAppsCount === 1 ? '' : 's'} permitted during focus.`}
+                </p>
+              </div>
 
-            {/* Usage Access */}
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-white/70">1. Usage Access (Detect apps)</span>
-              {hasUsagePermission ? (
-                <span className="text-emerald-400 font-mono text-[11px] font-bold">
-                  ✓ Granted
+              {isFocusing ? (
+                <span className="inline-flex items-center gap-1 text-[14px] text-white/40 shrink-0">
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Locked</span>
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => {
-                    setAttemptedUsageGrant(true);
-                    onRequestUsagePermission();
+                    triggerHaptic('light');
+                    onOpenAllowedApps();
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-white text-black font-bold text-[10px] uppercase tracking-wider"
+                  aria-label="Manage allowed apps"
+                  className="min-h-[44px] pl-3 -mr-1 inline-flex items-center gap-0.5 text-[14px] font-semibold text-[#E8C46A] hover:opacity-80 cursor-pointer shrink-0 transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] rounded-lg"
                 >
-                  Grant
+                  <span>Manage</span>
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
             </div>
-            <RestrictedSettingsHelper
-              hasUsagePermission={hasUsagePermission}
-              attemptedGrant={attemptedUsageGrant}
-            />
+          </div>
 
-            {/* Display Over Apps (Overlay) */}
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-white/70">2. Display Over Apps (Block screen)</span>
-              {hasOverlayPermission ? (
-                <span className="text-emerald-400 font-mono text-[11px] font-bold">
-                  ✓ Granted
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onRequestOverlayPermission}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[10px] uppercase tracking-wider transition-colors"
-                >
-                  Grant
-                </button>
-              )}
+          {/* Permissions Section */}
+          <div className="mt-4 pt-4 border-t border-white/[0.08]">
+            <p className="text-[13px] font-medium text-white/55 mb-1">
+              Permissions
+            </p>
+
+            <div className="divide-y divide-white/[0.08]">
+              {/* Usage access */}
+              <div className="py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-white leading-snug">Usage access</p>
+                    <p className="text-[13px] text-white/65 mt-0.5 leading-snug">
+                      Detects which app is open
+                    </p>
+                  </div>
+                  {liveUsagePerm ? (
+                    <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-emerald-400 shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
+                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                      <span>Granted</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttemptedUsageGrant(true);
+                        onRequestUsagePermission();
+                      }}
+                      aria-label="Allow Usage access permission"
+                      className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 hover:border-[#E8C46A]/80 text-[#E8C46A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    >
+                      Allow
+                    </button>
+                  )}
+                </div>
+                <RestrictedSettingsHelper
+                  hasUsagePermission={liveUsagePerm}
+                  attemptedGrant={attemptedUsageGrant}
+                />
+              </div>
+
+              {/* Display over apps */}
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold text-white leading-snug">Display over apps</p>
+                  <p className="text-[13px] text-white/65 mt-0.5 leading-snug">
+                    Shows the block screen
+                  </p>
+                </div>
+                {liveOverlayPerm ? (
+                  <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-emerald-400 shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
+                    <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span>Granted</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onRequestOverlayPermission}
+                    aria-label="Allow Display over apps permission"
+                    className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 hover:border-[#E8C46A]/80 text-[#E8C46A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                  >
+                    Allow
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="pt-2.5 border-t border-white/[0.06] flex items-center gap-1.5 text-[10px] font-mono text-white/40">
-              <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-              <span>Permissions operate 100% on-device. Zero data leaves your device.</span>
+            <div className="pt-3 border-t border-white/[0.08] flex items-center gap-2 text-[13px] text-white/55">
+              <ShieldCheck className="w-4 h-4 text-[#E6C15A] shrink-0" aria-hidden="true" />
+              <span>Blocking runs on your device. Nothing leaves it.</span>
             </div>
           </div>
         </div>
 
-        {/* Done / Keep Focusing Button (Anchored with safe bottom breathing room) */}
-        <div className="pt-4 border-t border-white/[0.08] mt-3.5 shrink-0">
+        {/* Pinned Bottom Primary CTA */}
+        <div className="px-6 pt-3 pb-[max(24px,env(safe-area-inset-bottom))] shrink-0 relative z-10 bg-[#0A0A0B]">
           <button
             type="button"
             onClick={onClose}
-            className="w-full h-12 rounded-2xl text-xs font-hud font-bold uppercase tracking-wider bg-white text-black hover:bg-neutral-100 transition-all flex items-center justify-center cursor-pointer active:scale-[0.98] shadow-md"
+            className="w-full h-[52px] rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 motion-reduce:transition-none shadow-[0_6px_20px_rgba(230,193,90,0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
           >
-            {isFocusing ? 'Understood (Keep Focusing)' : 'Done'}
+            Done
           </button>
         </div>
       </div>

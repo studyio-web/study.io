@@ -665,14 +665,6 @@ export function RankSettlementModal({
         />
       )}
 
-      {/* Academic Brand Watermark (positioned safely below status bar) */}
-      <div className="absolute top-[max(env(safe-area-inset-top,0px)+14px,22px)] left-6 sm:left-8 flex items-center gap-2.5 select-none pointer-events-none z-20">
-        <div className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        <span className="text-[11px] sm:text-xs uppercase tracking-[0.25em] text-slate-400 font-semibold">
-          STUDY.IO PERFORMANCE
-        </span>
-      </div>
-
       {/* 5. Main Container with Dedicated Screen-Shake Translation */}
       <div
         onClick={(e) => e.stopPropagation()}
@@ -872,13 +864,14 @@ export function RankSettlementModal({
               <span className="text-xs uppercase tracking-[0.25em] text-slate-400 font-semibold">
                 TIER PROGRESS
               </span>
-              <div className={`inline-flex items-center px-2 py-0.5 rounded ${
-                displayedGain > 0
-                  ? 'bg-emerald-500/10 border border-emerald-500/25 text-emerald-300'
-                  : 'bg-slate-500/10 border border-slate-500/25 text-slate-400'
-              } font-mono font-semibold text-[11px] transition-colors duration-200`}>
+              <span className="text-white/25 select-none" aria-hidden="true">·</span>
+              <span
+                className={`font-mono tabular-nums text-xs font-semibold tracking-normal transition-colors duration-200 ${
+                  displayedGain > 0 ? 'text-[#E8C46A]' : 'text-white/45'
+                }`}
+              >
                 +{displayedGain} RP
-              </div>
+              </span>
             </div>
             
             {/* Rolling Counter (pops 1.0 -> 1.15 -> 1.0 on final resolution tick) */}

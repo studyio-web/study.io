@@ -8,6 +8,7 @@ interface FocusSceneLayerProps {
   dim?: number; // 0 to 60 (default 20)
   speedMultiplier?: number;
   isAnimated?: boolean;
+  isPaused?: boolean;
 }
 
 function resolveSceneKey(id: string): string {
@@ -43,6 +44,7 @@ function FocusSceneLayerComponent({
   sceneId,
   dim = 20,
   isAnimated = true,
+  isPaused = false,
 }: FocusSceneLayerProps) {
   const [currentScene, setCurrentScene] = useState<string>(sceneId);
   const [previousScene, setPreviousScene] = useState<string | null>(null);
@@ -84,7 +86,9 @@ function FocusSceneLayerComponent({
   return (
     <div
       className={`fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-black ${
-        isPageHidden || !isAnimated ? 'scene-hidden' : ''
+        isPageHidden || !isAnimated || isPaused
+          ? 'scene-hidden [&_svg_*]:![animation-play-state:paused]'
+          : ''
       }`}
       style={{
         contain: 'strict',
@@ -162,8 +166,8 @@ function FocusSceneLayerComponent({
         <div
           className="absolute inset-0 bg-black pointer-events-none"
           style={{
-            opacity: dimOpacity,
-            transition: 'opacity 200ms ease',
+            opacity: `var(--focus-scene-dim, ${dimOpacity})`,
+            transition: 'opacity 150ms ease',
             contain: 'strict',
             transform: 'translate3d(0, 0, 0)',
           }}
@@ -179,5 +183,6 @@ export const FocusSceneLayer = React.memo(
   (prev, next) =>
     prev.sceneId === next.sceneId &&
     prev.dim === next.dim &&
-    prev.isAnimated === next.isAnimated
+    prev.isAnimated === next.isAnimated &&
+    prev.isPaused === next.isPaused
 );

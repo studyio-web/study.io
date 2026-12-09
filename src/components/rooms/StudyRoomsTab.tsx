@@ -39,6 +39,13 @@ import { updateRoomSettingsAction } from '../../app/actions/rooms';
 import ActiveRoom, { getCachedRoomMembers, prefetchRoomsMembers } from './ActiveRoom';
 import { hapticMedium, hapticTick } from '@/lib/haptics';
 import { registerBackButtonHandler } from '@/lib/native-feel';
+import {
+  PageFrame,
+  PageHeader,
+  PageEmptyState,
+  GOLD_OUTLINE_BTN_CLASS,
+  GHOST_ICON_BTN_CLASS,
+} from '../common/PageShell';
 
 interface StudyRoomsTabProps {
   onBackToDashboard: () => void;
@@ -1201,65 +1208,48 @@ CREATE POLICY "Hosts can update their own study rooms"
   }
 
   return (
-    <div className="w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-8 md:pt-9 pb-28 md:pb-28 text-white relative">
-      {/* Soft gold radial glow behind page header */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[min(780px,100%)] h-[220px] opacity-60"
-        style={{
-          background: 'radial-gradient(ellipse 65% 60% at 50% 0%, rgba(230, 193, 90, 0.14), transparent 72%)',
-        }}
-      />
-
-      <div className="w-full max-w-[960px] mx-auto flex flex-col gap-6 relative z-10">
+    <>
+    <PageFrame>
         {isExploreView ? (
           /* ══════════════════════════════════════════════════════════ */
           /* EXPLORE ROOMS SCREEN                                       */
           /* ══════════════════════════════════════════════════════════ */
           <>
-            {/* Back row above title */}
-            <div className="flex flex-col gap-4">
-              <div>
+            <PageHeader
+              title="Explore Rooms"
+              subtitle="Discover available focus halls to join, or launch a new room."
+              topSlot={
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setIsExploreView(false)}
+                    aria-label="Back to rooms"
+                    className="inline-flex items-center gap-1.5 h-11 px-3 -ml-3 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-white/[0.05] active:scale-[0.98] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Rooms</span>
+                  </button>
+                </div>
+              }
+              mobileAction={
                 <button
                   type="button"
-                  onClick={() => setIsExploreView(false)}
-                  aria-label="Back to rooms"
-                  className="inline-flex items-center gap-1.5 h-11 px-3 -ml-3 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-white/[0.05] active:scale-[0.98] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                  onClick={() => refreshAll(true)}
+                  disabled={isLoadingExplorer}
+                  className={`md:hidden ${GHOST_ICON_BTN_CLASS}`}
+                  title="Refresh rooms"
+                  aria-label="Refresh rooms"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Rooms</span>
+                  <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[#E6C15A]' : ''}`} />
                 </button>
-              </div>
-
-              {/* Title + Desktop Actions */}
-              <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center justify-between gap-3">
-                    <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-white">
-                      Explore Rooms
-                    </h1>
-                    <button
-                      type="button"
-                      onClick={() => refreshAll(true)}
-                      disabled={isLoadingExplorer}
-                      className="md:hidden w-11 h-11 shrink-0 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
-                      title="Refresh rooms"
-                      aria-label="Refresh rooms"
-                    >
-                      <RotateCw className={`w-4 h-4 ${isLoadingExplorer ? 'animate-spin text-[#E6C15A]' : ''}`} />
-                    </button>
-                  </div>
-                  <p className="text-[15px] md:text-[17px] text-white/65 mt-2 leading-relaxed">
-                    Discover available focus halls to join, or launch a new room.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2.5 shrink-0">
+              }
+              actions={
+                <>
                   <button
                     type="button"
                     onClick={() => refreshAll(true)}
                     disabled={isLoadingExplorer}
-                    className="hidden md:flex w-11 h-11 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    className={`hidden md:flex ${GHOST_ICON_BTN_CLASS}`}
                     title="Refresh rooms"
                     aria-label="Refresh rooms"
                   >
@@ -1273,15 +1263,15 @@ CREATE POLICY "Hosts can update their own study rooms"
                       setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
                       setIsCreateModalOpen(true);
                     }}
-                    className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                    className={GOLD_OUTLINE_BTN_CLASS}
                     title="Create room"
                   >
                     <Plus className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
                     <span>Create room</span>
                   </button>
-                </div>
-              </div>
-            </div>
+                </>
+              }
+            />
 
             {/* Loading Shimmer Rows */}
             {isLoadingExplorer && explorerRooms.length === 0 ? (
@@ -1537,57 +1527,51 @@ CREATE POLICY "Hosts can update their own study rooms"
           /* ROOMS SCREEN (JOINED & HOSTED)                             */
           /* ══════════════════════════════════════════════════════════ */
           <>
-            {/* Header for Joined Rooms */}
-            <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center justify-between gap-3">
-                  <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[54px] font-bold leading-[1.08] tracking-tight text-white">
-                    Rooms
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={() => refreshAll(true)}
-                    disabled={isLoadingMyRooms}
-                    className="md:hidden w-11 h-11 shrink-0 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
-                    title="Refresh rooms"
-                    aria-label="Refresh rooms"
-                  >
-                    <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
-                  </button>
-                </div>
-                <p className="text-[15px] md:text-[17px] text-white/65 mt-2 leading-relaxed">
-                  Your joined and hosted focus rooms
-                </p>
-              </div>
+            <PageHeader
+              title="Rooms"
+              subtitle="Your joined and hosted focus rooms"
+              mobileAction={
+                <button
+                  type="button"
+                  onClick={() => refreshAll(true)}
+                  disabled={isLoadingMyRooms}
+                  className={`md:hidden ${GHOST_ICON_BTN_CLASS}`}
+                  title="Refresh rooms"
+                  aria-label="Refresh rooms"
+                >
+                  <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                </button>
+              }
+              actions={
+                myGroups.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => refreshAll(true)}
+                      disabled={isLoadingMyRooms}
+                      className={`hidden md:flex ${GHOST_ICON_BTN_CLASS}`}
+                      title="Refresh rooms"
+                      aria-label="Refresh rooms"
+                    >
+                      <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
+                    </button>
 
-              {myGroups.length > 0 && (
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => refreshAll(true)}
-                    disabled={isLoadingMyRooms}
-                    className="hidden md:flex w-11 h-11 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 cursor-pointer active:scale-95 disabled:opacity-50 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
-                    title="Refresh rooms"
-                    aria-label="Refresh rooms"
-                  >
-                    <RotateCw className={`w-4 h-4 ${isLoadingMyRooms ? 'animate-spin text-[#E6C15A]' : ''}`} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      fetchExplorerRooms(explorerRooms.length === 0);
-                      setIsExploreView(true);
-                    }}
-                    className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
-                    title="Explore rooms"
-                  >
-                    <Compass className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
-                    <span>Explore rooms</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fetchExplorerRooms(explorerRooms.length === 0);
+                        setIsExploreView(true);
+                      }}
+                      className={GOLD_OUTLINE_BTN_CLASS}
+                      title="Explore rooms"
+                    >
+                      <Compass className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
+                      <span>Explore rooms</span>
+                    </button>
+                  </>
+                ) : undefined
+              }
+            />
 
             {/* Loading Shimmer Rows */}
             {isLoadingMyRooms && myGroups.length === 0 ? (
@@ -1608,54 +1592,40 @@ CREATE POLICY "Hosts can update their own study rooms"
             ) : (
               <div>
                 {myGroups.length === 0 ? (
-                  /* Empty State (borderless, single Explore rooms CTA) */
-                  <div className="py-14 md:py-20 flex flex-col items-center justify-center text-center relative">
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-10 left-1/2 -translate-x-1/2 w-56 h-56 rounded-full opacity-70"
-                      style={{
-                        background: 'radial-gradient(circle, rgba(230, 193, 90, 0.16) 0%, transparent 70%)',
-                      }}
-                    />
-                    <svg
-                      className="w-24 h-24 text-[#E6C15A] relative z-10 mb-5"
-                      viewBox="0 0 96 96"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      {/* Study lamp / table */}
-                      <path d="M48 22V38" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.6" />
-                      <path d="M40 22H56L53 15H43L40 22Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-                      <ellipse cx="48" cy="54" rx="22" ry="9" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.85" />
-                      {/* Two scholar avatar circles around the table */}
-                      <circle cx="24" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
-                      <circle cx="24" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
-                      <circle cx="72" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
-                      <circle cx="72" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
-                      {/* Warm lamp glow arc */}
-                      <path d="M36 44C40 40 56 40 60 44" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeOpacity="0.4" />
-                    </svg>
-
-                    <h2 className="font-hud text-[24px] md:text-[28px] font-bold text-white relative z-10">
-                      No rooms yet
-                    </h2>
-                    <p className="text-[15px] md:text-[16px] text-white/65 max-w-sm mt-2 leading-relaxed relative z-10">
-                      You haven&apos;t joined or hosted any focus rooms yet. Explore active rooms or create your own.
-                    </p>
-                    <div className="mt-7 w-auto relative z-10">
+                  <PageEmptyState
+                    icon={
+                      <svg
+                        className="w-24 h-24 text-[#E6C15A]"
+                        viewBox="0 0 96 96"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path d="M48 22V38" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.6" />
+                        <path d="M40 22H56L53 15H43L40 22Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                        <ellipse cx="48" cy="54" rx="22" ry="9" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.85" />
+                        <circle cx="24" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
+                        <circle cx="24" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
+                        <circle cx="72" cy="48" r="8" stroke="currentColor" strokeWidth="1.5" fill="#0A0A0B" />
+                        <circle cx="72" cy="46.5" r="2.5" stroke="currentColor" strokeWidth="1.25" />
+                        <path d="M36 44C40 40 56 40 60 44" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeOpacity="0.4" />
+                      </svg>
+                    }
+                    title="No rooms yet"
+                    description="You haven't joined or hosted any focus rooms yet. Explore active rooms or create your own."
+                    action={
                       <button
                         type="button"
                         onClick={() => {
                           fetchExplorerRooms(explorerRooms.length === 0);
                           setIsExploreView(true);
                         }}
-                        className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                        className={GOLD_OUTLINE_BTN_CLASS}
                       >
                         <Compass className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
                         <span>Explore rooms</span>
                       </button>
-                    </div>
-                  </div>
+                    }
+                  />
                 ) : (
                   /* Borderless Hairline List */
                   <div className="border-t border-white/[0.08]">
@@ -1764,9 +1734,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             )}
           </>
         )}
-      </div>
-
-
+    </PageFrame>
 
       {/* ══════════════════════════════════════════════════════════ */}
       {/* MODAL 1: DIRECT JOIN BY CODE                               */}
@@ -2690,6 +2658,6 @@ CREATE POLICY "Hosts can update their own study rooms"
         </div>,
         document.body
       )}
-    </div>
+    </>
   );
 }

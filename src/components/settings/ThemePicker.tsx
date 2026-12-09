@@ -262,212 +262,164 @@ export function ThemePicker() {
   };
 
   return (
-    <div className="w-full space-y-4">
-      {/* ─── SECTION 1: FREE THEMES ───────────────────────────── */}
+    <div className="w-full border-t border-white/[0.08] divide-y divide-white/[0.08]">
+      {/* ─── ROW 1: FREE THEMES ───────────────────────────── */}
       <section aria-labelledby="free-themes-heading" className="w-full">
         <div
-          className={`p-5 sm:p-6 rounded-2xl hud-surface border border-[var(--border)] relative overflow-hidden transition-all duration-200 ${
-            isFreeExpanded ? 'space-y-5' : ''
-          }`}
+          onClick={() => toggleSection('free')}
+          className="py-4 min-h-[56px] flex items-center justify-between gap-4 cursor-pointer select-none group hover:bg-white/[0.02] transition-colors duration-150 motion-reduce:transition-none"
         >
-          {/* Header Row */}
-          <div
-            onClick={() => toggleSection('free')}
-            className="flex items-center justify-between gap-4 cursor-pointer select-none group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border transition-transform group-hover:scale-105"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--accent)',
-                }}
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <Palette className="w-[18px] h-[18px] stroke-[1.75] text-white/65 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0">
+              <h3
+                id="free-themes-heading"
+                className="text-[16px] font-medium text-white font-sans tracking-normal"
               >
-                <Palette className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 truncate">
-                  <h3
-                    id="free-themes-heading"
-                    className="font-hud font-extrabold text-sm sm:text-base text-[var(--text)] tracking-wider uppercase truncate"
-                  >
-                    Free Themes
-                  </h3>
-                  {isFreeThemeActive && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-hud font-bold tracking-wider uppercase border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-dim)] shrink-0 truncate max-w-[110px]">
-                      {currentTheme.name}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--text-dim)] mt-0.5 truncate">
-                  {isFreeExpanded
-                    ? 'Select a standard focus palette.'
-                    : isFreeThemeActive
-                    ? `Active: ${currentTheme.name} — tap to change`
-                    : `${freeThemes.length} standard palettes included`}
-                </p>
-              </div>
+                Free themes
+              </h3>
+              <p className="text-[14px] text-white/65 mt-0.5 font-sans leading-snug">
+                {isFreeExpanded
+                  ? 'Select a standard palette.'
+                  : `${freeThemes.length} standard palettes included.`}
+              </p>
             </div>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSection('free');
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] group-hover:bg-white/[0.08] text-xs font-hud font-bold tracking-wider text-[var(--text)] transition-all cursor-pointer active:scale-95 shrink-0"
-              aria-expanded={isFreeExpanded}
-              title={isFreeExpanded ? 'Hide free themes' : 'Browse free themes'}
-            >
-              <span>{isFreeExpanded ? 'HIDE' : 'CHANGE'}</span>
-              <ChevronRight
-                className={`w-4 h-4 transition-transform duration-200 ${isFreeExpanded ? 'rotate-90' : ''}`}
-              />
-            </button>
           </div>
 
-          {/* Expanded Themes Grid */}
-          {isFreeExpanded && (
-            <div className="space-y-4 pt-3 border-t border-[var(--border)] animate-in fade-in duration-200">
-              <div className="flex items-center justify-between gap-2 pb-0.5">
-                <span className="text-xs text-[var(--text-dim)]">
-                  {freeThemes.length} free palettes included with all accounts
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTick();
-                    setTheme('rank');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-transparent hover:bg-white/[0.04] text-xs font-mono text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer active:scale-95 shrink-0"
-                  title="Reset theme to Rank colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset to default</span>
-                </button>
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Free Themes"
-                className="grid gap-3"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
-              >
-                {freeThemes.map((t) => renderThemeCard(t, 'free'))}
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSection('free');
+            }}
+            className="min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-medium font-sans text-white/70 group-hover:text-white transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] rounded-lg px-1.5"
+            aria-expanded={isFreeExpanded}
+            title={isFreeExpanded ? 'Hide free themes' : 'Browse free themes'}
+          >
+            <span>{isFreeExpanded ? 'Hide' : isFreeThemeActive ? currentTheme.name : 'Change'}</span>
+            <ChevronRight
+              className={`w-4 h-4 text-white/50 transition-transform duration-150 ${isFreeExpanded ? 'rotate-90' : ''}`}
+            />
+          </button>
         </div>
+
+        {/* Expanded Themes Grid */}
+        {isFreeExpanded && (
+          <div className="space-y-4 pb-5 pt-3 border-t border-white/[0.06] animate-in fade-in duration-150 motion-reduce:animate-none">
+            <div className="flex items-center justify-between gap-2 pb-0.5">
+              <span className="text-[13px] text-white/55 font-sans">
+                <span className="font-mono tabular-nums">{freeThemes.length}</span> free palettes included
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTick();
+                  setTheme('rank');
+                }}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-white/[0.1] bg-transparent hover:bg-white/[0.05] text-[13px] font-sans font-medium text-white/70 hover:text-white transition-colors cursor-pointer shrink-0"
+                title="Reset theme to Rank colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset to default</span>
+              </button>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Free Themes"
+              className="grid gap-3"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
+            >
+              {freeThemes.map((t) => renderThemeCard(t, 'free'))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* ─── SECTION 2: PREMIUM THEMES ────────────────────────── */}
+      {/* ─── ROW 2: PREMIUM THEMES ────────────────────────── */}
       <section ref={premiumSectionRef} aria-labelledby="premium-themes-heading" className="w-full">
         <div
-          className={`p-5 sm:p-6 rounded-2xl hud-surface border border-[var(--border)] relative overflow-hidden transition-all duration-200 ${
-            isPremiumExpanded ? 'space-y-5' : ''
-          }`}
+          onClick={() => toggleSection('premium')}
+          className="py-4 min-h-[56px] flex items-center justify-between gap-4 cursor-pointer select-none group hover:bg-white/[0.02] transition-colors duration-150 motion-reduce:transition-none"
         >
-          {/* Header Row */}
-          <div
-            onClick={() => toggleSection('premium')}
-            className="flex items-center justify-between gap-4 cursor-pointer select-none group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border transition-transform group-hover:scale-105"
-                style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  borderColor: 'rgba(245, 158, 11, 0.3)',
-                  color: '#F59E0B',
-                }}
-              >
-                <ProCrown size={20} variant="gold" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 truncate">
-                  <h3
-                    id="premium-themes-heading"
-                    className="font-hud font-extrabold text-sm sm:text-base text-[var(--text)] tracking-wider uppercase truncate"
-                  >
-                    Premium Themes
-                  </h3>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-hud font-bold tracking-wider uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-                    PRO
-                  </span>
-                  {isPremiumThemeActive && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-hud font-bold tracking-wider uppercase border border-[var(--border)] bg-[var(--surface-2)] text-amber-300 shrink-0 truncate max-w-[110px]">
-                      {currentTheme.name}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--text-dim)] mt-0.5 truncate">
-                  {isPremiumExpanded
-                    ? isPremium
-                      ? 'Unlocked with study.io Pro'
-                      : 'Exclusive scholar palettes — tap any theme to preview'
-                    : isPremiumThemeActive
-                    ? `Active: ${currentTheme.name} — tap to change`
-                    : isPremium
-                    ? `${premiumThemes.length} exclusive palettes unlocked`
-                    : `${premiumThemes.length} exclusive scholar palettes with dynamic glows`}
-                </p>
-              </div>
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-[18px] h-[18px] flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+              <ProCrown size={17} variant="gold" />
             </div>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSection('premium');
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] group-hover:bg-white/[0.08] text-xs font-hud font-bold tracking-wider text-[var(--text)] transition-all cursor-pointer active:scale-95 shrink-0"
-              aria-expanded={isPremiumExpanded}
-              title={isPremiumExpanded ? 'Hide premium themes' : 'Browse premium themes'}
-            >
-              <span>{isPremiumExpanded ? 'HIDE' : isPremium ? 'CHANGE' : 'BROWSE'}</span>
-              <ChevronRight
-                className={`w-4 h-4 transition-transform duration-200 ${isPremiumExpanded ? 'rotate-90' : ''}`}
-              />
-            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3
+                  id="premium-themes-heading"
+                  className="text-[16px] font-medium text-white font-sans tracking-normal"
+                >
+                  Premium themes
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[12px] font-medium font-sans bg-[#E8C46A]/10 text-[#E8C46A] border border-[#E8C46A]/30 shrink-0">
+                  Pro
+                </span>
+              </div>
+              <p className="text-[14px] text-white/65 mt-0.5 font-sans leading-snug">
+                {isPremiumExpanded
+                  ? isPremium
+                    ? 'Unlocked with study.io Pro.'
+                    : 'Exclusive palettes — tap any theme to preview.'
+                  : `${premiumThemes.length} exclusive palettes with custom glows.`}
+              </p>
+            </div>
           </div>
 
-          {/* Expanded Themes Grid */}
-          {isPremiumExpanded && (
-            <div className="space-y-4 pt-3 border-t border-[var(--border)] animate-in fade-in duration-200">
-              <div className="flex items-center justify-between gap-2 pb-0.5">
-                <span className="text-xs text-[var(--text-dim)]">
-                  {isPremium
-                    ? `${premiumThemes.length} exclusive palettes unlocked with Pro`
-                    : `${premiumThemes.length} exclusive scholar palettes`}
-                </span>
-                {!isPremium && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      hapticTick();
-                      openPremiumModal();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-hud font-bold tracking-wider text-amber-300 transition-colors cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <ProCrown size={15} variant="gold" />
-                    <span>UPGRADE</span>
-                  </button>
-                )}
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Premium Themes"
-                className="grid gap-3"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
-              >
-                {premiumThemes.map((t) => renderThemeCard(t, 'premium'))}
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSection('premium');
+            }}
+            className="min-h-[44px] inline-flex items-center gap-1.5 text-[14px] font-medium font-sans text-[#E8C46A] group-hover:brightness-110 transition-colors duration-150 motion-reduce:transition-none cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] rounded-lg px-1.5"
+            aria-expanded={isPremiumExpanded}
+            title={isPremiumExpanded ? 'Hide premium themes' : 'Browse premium themes'}
+          >
+            <span>
+              {isPremiumExpanded ? 'Hide' : isPremiumThemeActive ? currentTheme.name : isPremium ? 'Change' : 'Browse'}
+            </span>
+            <ChevronRight
+              className={`w-4 h-4 text-[#E8C46A]/75 transition-transform duration-150 ${isPremiumExpanded ? 'rotate-90' : ''}`}
+            />
+          </button>
         </div>
+
+        {/* Expanded Themes Grid */}
+        {isPremiumExpanded && (
+          <div className="space-y-4 pb-5 pt-3 border-t border-white/[0.06] animate-in fade-in duration-150 motion-reduce:animate-none">
+            <div className="flex items-center justify-between gap-2 pb-0.5">
+              <span className="text-[13px] text-white/55 font-sans">
+                <span className="font-mono tabular-nums">{premiumThemes.length}</span> exclusive palettes
+              </span>
+              {!isPremium && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    hapticTick();
+                    openPremiumModal();
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-[#E8C46A]/55 bg-white/[0.04] hover:bg-[#E8C46A]/10 text-[13px] font-sans font-medium text-[#E8C46A] transition-colors cursor-pointer shrink-0"
+                >
+                  <ProCrown size={14} variant="gold" />
+                  <span>Upgrade</span>
+                </button>
+              )}
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Premium Themes"
+              className="grid gap-3"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
+            >
+              {premiumThemes.map((t) => renderThemeCard(t, 'premium'))}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -173,7 +173,7 @@ export function buildClientWeeklyReport(
         ((subId && s.id === subId) ||
           (rawSubName && s.name && s.name.trim().toLowerCase() === rawSubName.toLowerCase()))
     );
-    const name = matched?.name || rawSubName || 'General Study';
+    const name = matched?.name || (rawSubName && rawSubName.toLowerCase() !== 'general study' ? rawSubName : 'General Focus');
     const subjectId = matched?.id || subId || null;
     const key = (subjectId || name).toLowerCase();
     return { key, subjectId, name };

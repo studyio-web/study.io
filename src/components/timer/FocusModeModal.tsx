@@ -365,8 +365,13 @@ export function FocusModeModal() {
         isIdle && !isPickerOpen && !isAtmosphereOpen ? 'cursor-none' : 'cursor-default'
       }`}
     >
-      {/* 1. Animated / Living Focus Scene Layer (z-0, pointer-events none) */}
-      <FocusSceneLayer sceneId={activeSceneId} dim={dim} isAnimated={isAnimated} />
+      {/* 1. Animated / Living Focus Scene Layer (z-0, pointer-events none; paused while picker is open) */}
+      <FocusSceneLayer
+        sceneId={activeSceneId}
+        dim={dim}
+        isAnimated={isAnimated}
+        isPaused={isPickerOpen || isAtmosphereOpen}
+      />
 
       {/* 2. Free User 8-Second Preview Toast / Pill */}
       {previewSceneId && previewSecondsLeft > 0 && (

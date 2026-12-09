@@ -2281,6 +2281,14 @@ export function StudyTimer() {
 
   const ambientLabel = activeAtmosphereOption?.label || 'Silent';
 
+  const ultraEndTimeLabel =
+    timerMode === 'countdown'
+      ? new Date(Date.now() + Math.max(0, countdownTarget - elapsedSeconds) * 1000).toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : '';
+
   // Muted teal-gray (#5A6B6A) for General Focus, neutral slate-gray (#64748B) when no subject is selected
   const subjectColor = !selectedSubject
     ? '#64748B'
@@ -2357,7 +2365,8 @@ export function StudyTimer() {
   }, [isLoading, user?.streakDays, overviewTodaySeconds, todaySessions.length, lockedEmptyQuote]);
 
   return (
-    <div className="max-w-[520px] w-full h-full max-h-full mx-auto flex flex-col items-center justify-between px-3 sm:px-6 pt-1 sm:pt-2 pb-1 select-none relative overflow-hidden">
+    <div className="w-full h-full max-h-full bg-[#0A0A0B] flex-1 min-h-0 flex flex-col items-center overflow-hidden">
+    <div className="max-w-[960px] w-full h-full max-h-full mx-auto flex flex-col items-center justify-between px-6 md:px-8 pt-6 md:pt-8 pb-2 select-none relative overflow-hidden">
       {/* Subject Manager Modal */}
       {isManageSubjectsOpen && (
         <ErrorBoundary
@@ -2596,6 +2605,7 @@ export function StudyTimer() {
             isRunning={isRunning}
             isPaused={isPaused}
             isStudying={isStudying}
+            isUltraActive={Boolean(isUltraStrict && isStudying && !isPaused)}
             shouldReduceMotion={shouldReduceMotion}
             timerMode={timerMode}
             onStartCountdownEdit={() => setIsEditingCountdown(true)}
@@ -2626,30 +2636,8 @@ export function StudyTimer() {
           </div>
         )}
 
-        {/* Timer Alarm Toggle Button (Mobile: shown only in Countdown/Pomodoro so Stopwatch keeps equal spacing around the dial) */}
-        {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase && (
-          <div className="flex sm:hidden items-center justify-center h-9 mb-1.5 z-10">
-            <button
-              type="button"
-              onClick={handleToggleAlarm}
-              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer select-none active:scale-95 ${isAlarmEnabled
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)]'
-                }`}
-              title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
-              aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
-            >
-              {isAlarmEnabled ? (
-                <Bell className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <BellOff className="w-4 h-4 text-[var(--text-dim)] shrink-0" />
-              )}
-            </button>
-          </div>
-        )}
-
         {/* 4. Primary Button Stack */}
-        <div className="w-full flex items-center justify-center mt-1.5 mb-2.5">
+        <div className="w-full flex items-center justify-center mt-1.5 mb-2.5 relative">
           {isCountdownCompleted ? (
             <div className="flex flex-col items-center gap-2 w-full max-w-[360px] animate-in fade-in zoom-in-95 duration-200">
               <div className="flex items-center gap-2.5 w-full justify-center">
@@ -2891,12 +2879,12 @@ export function StudyTimer() {
               </button>
             </div>
           ) : isUltraStrict ? (
-            /* Ultra Strict Session Running: No Stop, Pause, or Reset buttons until countdown completes */
-            <div className="flex items-center justify-center w-[min(280px,85vw)] sm:w-[260px]">
-              <div className="w-full h-[52px] rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-hud text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 select-none shadow-[0_0_15px_rgba(16,185,129,0.15)]">
-                <Lock className="w-4 h-4 shrink-0 text-emerald-400 animate-pulse" />
-                <span>Ultra Focus • Locked</span>
-              </div>
+            /* Ultra Strict Session Running: Calm status line; Stop/Pause remain disabled until countdown completes */
+            <div className="flex items-center justify-center py-1 select-none">
+              <p className="inline-flex items-center gap-2 text-[14px] sm:text-[15px] font-sans font-normal tracking-normal text-white/70">
+                <Lock className="w-4 h-4 shrink-0 text-[#E8C46A]" strokeWidth={1.75} />
+                <span>Sealed until {ultraEndTimeLabel}</span>
+              </p>
             </div>
           ) : !isPaused ? (
             <div className="flex items-center gap-2.5 w-[min(280px,85vw)] sm:w-[260px] justify-center">
@@ -2971,13 +2959,13 @@ export function StudyTimer() {
         </div>
 
         {/* 5. Sleek Row of Auxiliary Control Buttons */}
-        <div className="flex flex-nowrap sm:flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-2 relative z-20 w-full max-w-full px-1 sm:px-2">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-2 relative z-20 w-full max-w-full px-0 sm:px-2">
           {/* Atmosphere Button */}
           <div className="relative shrink min-w-0">
             <button
               type="button"
               onClick={() => setIsAmbientMenuOpen(!isAmbientMenuOpen)}
-              className="h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap max-w-full"
+              className="h-9 inline-flex items-center gap-1 sm:gap-1.5 px-2 min-[400px]:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[12px] sm:text-xs font-medium tracking-normal transition-colors cursor-pointer select-none whitespace-nowrap max-w-full"
             >
               {isAmbientLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)] shrink-0" />
@@ -3075,72 +3063,81 @@ export function StudyTimer() {
               enterFullscreenSafely();
               setIsFocusModeOpen(true);
             }}
-            className="h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0"
+            className="h-9 inline-flex items-center gap-1 sm:gap-1.5 px-2 min-[400px]:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[12px] sm:text-xs font-medium tracking-normal transition-colors cursor-pointer select-none whitespace-nowrap shrink-0"
             title="Fullscreen Focus Mode"
           >
             <Maximize2 className="w-3.5 h-3.5 shrink-0" />
             <span>Focus</span>
           </button>
 
-          {/* Timer Alarm Toggle Button (PC / Desktop only - positioned alongside Atmosphere and Focus) */}
+          {/* Timer Alarm Toggle Pill (all platforms, icon-only below 360px) */}
           {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase && (
             <button
               type="button"
               onClick={handleToggleAlarm}
-              className={`hidden sm:inline-flex h-8 items-center gap-1.5 px-3 rounded-full border text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-95 ${isAlarmEnabled
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 font-medium shadow-[0_0_10px_rgba(245,158,11,0.2)]'
-                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
-                }`}
-              title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
-              aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
+              className="h-9 inline-flex items-center gap-1.5 px-2 min-[400px]:px-3 rounded-full border border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)] text-[12px] sm:text-xs font-medium tracking-normal transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-95"
+              title={isAlarmEnabled ? 'Alarm sound on' : 'Alarm sound off'}
+              aria-label={isAlarmEnabled ? 'Alarm sound on' : 'Alarm sound off'}
+              aria-pressed={isAlarmEnabled}
             >
               {isAlarmEnabled ? (
-                <Bell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Bell className="w-3.5 h-3.5 text-[#E8C46A] shrink-0" />
               ) : (
-                <BellOff className="w-3.5 h-3.5 text-[var(--text-dim)] shrink-0" />
+                <BellOff className="w-3.5 h-3.5 text-white/45 shrink-0" />
               )}
-              <span>{isAlarmEnabled ? 'Alarm: ON' : 'Alarm: OFF'}</span>
+              <span className="hidden min-[360px]:inline">Alarm</span>
             </button>
           )}
 
-          {/* Strict Mode Button (Strictly Native Android Only; hidden during remote sync) */}
+          {/* Strict Mode Button / Active Ultra Pill (Strictly Native Android Only; hidden during remote sync) */}
           {isAndroid && !isRemoteSession && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setIsStrictConfigOpen(true);
-              }}
-              className={`h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 rounded-full border text-[11px] sm:text-xs font-medium transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 ${isStrictMode
-                ? 'border-white/20 bg-white/10 text-white font-medium shadow-xs'
-                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
-                }`}
-              title={
-                isStudying && isStrictMode
-                  ? (isUltraStrict ? 'Ultra Strict Mode is active (all apps locked)' : 'Strict Mode is active and locked during study')
-                  : (isUltraStrict ? 'Ultra Strict Mode (Full Lockdown)' : 'Strict Mode')
-              }
-            >
-              <Shield className={`w-3.5 h-3.5 shrink-0 ${isStrictMode ? 'text-emerald-400' : 'text-[var(--text-dim)]'}`} />
-              <span>
-                {isUltraStrict && isStrictMode
-                  ? 'Ultra: ON'
-                  : isStrictMode
-                    ? 'Strict: ON'
-                    : 'Strict: OFF'}
-              </span>
-              {isStrictMode && (
-                <span className="inline-flex items-center gap-1 ml-0.5">
-                  {isStudying ? (
-                    <Lock className="w-3 h-3 text-white/50 shrink-0" />
-                  ) : allowedApps.length > 0 ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-white/80 leading-none">
-                      {allowedApps.length}
-                    </span>
-                  ) : null}
+            isStudying && isUltraStrict && isStrictMode ? (
+              <div
+                role="status"
+                aria-label={`Ultra Strict is active until ${ultraEndTimeLabel}`}
+                className="h-9 inline-flex items-center gap-1.5 px-2 min-[400px]:px-3 rounded-full border border-[#E8C46A]/55 bg-[#E8C46A]/[0.06] text-[#E8C46A] text-[12px] sm:text-xs font-medium tracking-normal select-none whitespace-nowrap shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5 text-[#E8C46A] shrink-0" strokeWidth={1.75} />
+                <span>Ultra</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setIsStrictConfigOpen(true);
+                }}
+                className={`h-9 inline-flex items-center gap-1 sm:gap-1.5 px-2 min-[400px]:px-3 rounded-full border text-[12px] sm:text-xs font-medium tracking-normal transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 ${isStrictMode
+                  ? 'border-white/20 bg-white/10 text-white font-medium shadow-xs'
+                  : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.06] text-[var(--text-dim)] hover:text-[var(--text)]'
+                  }`}
+                title={
+                  isStudying && isStrictMode
+                    ? 'Strict Mode is active and locked during study'
+                    : (isUltraStrict ? 'Ultra Strict Mode (Full Lockdown)' : 'Strict Mode')
+                }
+              >
+                <Shield className={`w-3.5 h-3.5 shrink-0 ${isStrictMode ? 'text-[#E8C46A]' : 'text-[var(--text-dim)]'}`} />
+                <span>
+                  {isUltraStrict && isStrictMode
+                    ? 'Ultra: ON'
+                    : isStrictMode
+                      ? 'Strict: ON'
+                      : 'Strict: OFF'}
                 </span>
-              )}
-            </button>
+                {isStrictMode && (
+                  <span className="inline-flex items-center gap-1 ml-0.5">
+                    {isStudying ? (
+                      <Lock className="w-3 h-3 text-white/50 shrink-0" />
+                    ) : allowedApps.length > 0 ? (
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-white/80 leading-none">
+                        {allowedApps.length}
+                      </span>
+                    ) : null}
+                  </span>
+                )}
+              </button>
+            )
           )}
         </div>
 
@@ -3299,6 +3296,7 @@ export function StudyTimer() {
         onCancel={() => setIsResetConfirmOpen(false)}
         elapsedSeconds={elapsedSeconds > 0 ? elapsedSeconds : (isCountdownCompleted ? countdownTarget : 0)}
       />
+    </div>
     </div>
   );
 }

@@ -2,8 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAndSaveSession } from '../src/lib/server/sessionValidation';
 import {
+  clearPersistedTimerStorage,
   evaluateRemoteStopForSession,
   hasPersistedActiveTimerStorage,
+  isDesktopPcBrowser,
   resolveFallbackStudySubject,
 } from '../src/lib/timerSyncGuards';
 import {
@@ -174,7 +176,7 @@ describe('Timer Save Loss & Sync Resilience Fixes', () => {
       subjects: [{ id: 'sub-p', name: 'Unassigned' }],
     });
     assert.equal(emergencyFallback.id, 'default-study-session');
-    assert.equal(emergencyFallback.name, 'General Study');
+    assert.equal(emergencyFallback.name, 'General Focus');
   });
 
   it('keeps existing calibrated server clock offset when offline instead of resetting to 0', async () => {
@@ -317,5 +319,35 @@ describe('Timer Save Loss & Sync Resilience Fixes', () => {
         Object.defineProperty(globalThis, 'navigator', { value: origNavigator, configurable: true });
       }
     }
+  });
+
+  it('identifies desktop PC browsers strictly and clears persisted timer keys on tab close stop', () => {
+    assert.equal(
+      isDesktopPcBrowser({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0', maxTouchPoints: 0, innerWidth: 1440, isNative: false }),
+      true
+    );
+    assert.equal(
+      isDesktopPcBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36', maxTouchPoints: 5, innerWidth: 390, isNative: false }),
+      false
+    );
+    assert.equal(
+      isDesktopPcBrowser({ userAgent: 'Mozilla/5.0 (Windows NT 10.0) StudyIoNativeApp', maxTouchPoints: 0, innerWidth: 390, isNative: true }),
+      false
+    );
+
+    const mem = createMockMemoryStorage();
+    mem.setItem('timer-is-active', 'true');
+    mem.setItem('studyio_timer_is_active', 'true');
+    mem.setItem('studyio_timer_seconds', '125');
+    mem.setItem('studyio_timer_start_time', String(Date.now()));
+    mem.setItem('studyio_timer_session_id', 'sess-pc-close');
+    clearPersistedTimerStorage(mem as unknown as Storage);
+
+    assert.equal(mem.getItem('timer-is-active'), 'false');
+    assert.equal(mem.getItem('studyio_timer_is_active'), 'false');
+    assert.equal(mem.getItem('studyio_timer_seconds'), null);
+    assert.equal(mem.getItem('studyio_timer_start_time'), null);
+    assert.equal(mem.getItem('studyio_timer_session_id'), null);
+    assert.equal(hasPersistedActiveTimerStorage(mem as unknown as Storage), false);
   });
 });

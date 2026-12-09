@@ -292,16 +292,24 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             <button
               type="button"
               onClick={onOpenAuth}
-              className="text-sm font-medium text-white/80 hover:text-white transition-colors px-3 py-2 cursor-pointer"
+              className="hidden sm:inline-flex text-sm font-medium text-white/80 hover:text-white transition-colors px-3 py-2 cursor-pointer"
             >
               Log in
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('download')}
-              className="min-h-[44px] px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-white text-xs sm:text-sm font-semibold font-hud tracking-wider uppercase transition-all shadow-sm cursor-pointer"
+              className="hidden sm:inline-flex min-h-[44px] px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-white text-xs sm:text-sm font-semibold font-hud tracking-wider uppercase transition-all shadow-sm cursor-pointer"
             >
               Get the app
+            </button>
+            <button
+              type="button"
+              onClick={() => startApkDownload()}
+              className="inline-flex sm:hidden min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-white text-xs font-semibold font-hud tracking-wider uppercase items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Download APK</span>
             </button>
           </div>
         </div>
@@ -884,16 +892,10 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             <button
               type="button"
               onClick={() => startApkDownload()}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/[0.08] border border-white/[0.14] text-white text-xs font-hud font-semibold tracking-wider uppercase cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 text-[#0A0A0B] text-xs font-hud font-bold tracking-wider uppercase shadow-md inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Get App
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 text-[#0A0A0B] text-xs font-hud font-bold tracking-wider uppercase shadow-md cursor-pointer"
-            >
-              Start Free
+              <Download className="w-3.5 h-3.5" />
+              <span>Download APK</span>
             </button>
           </div>
         </div>

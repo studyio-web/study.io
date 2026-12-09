@@ -113,31 +113,31 @@ describe('Mobile Bottom Navigation Bar Keyboard Visibility Specification', () =>
 });
 
 describe('Task Priority Styling Specification', () => {
-  test('guarantees low priority uses white color across selector button, left indicator, and badge', async () => {
+  test('guarantees task priority meta omits default medium and shows high/low cleanly', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const todoPath = path.resolve(process.cwd(), 'src/components/todo/DailyTodoList.tsx');
     const todoContent = fs.readFileSync(todoPath, 'utf8');
 
-    // 1. Selector button uses white for low priority
+    // 1. High priority meta shows gold flag and High priority label
     assert.match(
       todoContent,
-      /bg-white\/10[\s\S]*?border-white\/30[\s\S]*?text-white/,
-      'Selector button must use white background, border and text for low priority'
+      /item\.priority === 'high'[\s\S]*?High priority/,
+      'High priority task must display High priority label'
     );
 
-    // 2. Left-border indicator includes white for low priority
+    // 2. Low priority meta shows Low label
     assert.match(
       todoContent,
-      /item\.priority === 'low' \? \([\s\S]*?bg-white shadow-\[0_0_8px_rgba\(255,255,255,0\.6\)\]/,
-      'Left-border indicator must render white glowing bar for low priority'
+      /item\.priority === 'low'[\s\S]*?<span>Low<\/span>/,
+      'Low priority task must display Low label'
     );
 
-    // 3. Task item badge includes white flag and label for low priority
-    assert.match(
+    // 3. Default medium priority is omitted from row metadata
+    assert.doesNotMatch(
       todoContent,
-      /item\.priority === 'low' \? \([\s\S]*?text-white font-hud-mono[\s\S]*?<Flag className="w-2\.5 h-2\.5 text-white fill-white\/20" \/> LOW/,
-      'Task card badge must display white flag and LOW text'
+      />\s*MEDIUM\s*</,
+      'Default medium priority must not repeat MEDIUM badge on every row'
     );
   });
 });

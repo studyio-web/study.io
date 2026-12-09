@@ -385,7 +385,9 @@ export function StudyDashboard() {
         {/* Main Content Area with Mobile Swipe Navigation */}
         <main
           className={`w-full flex flex-col items-center relative z-10 flex-1 min-h-0 overflow-hidden pt-0 pb-0 ${
-            activeTab === 'rooms' ? 'px-0' : 'px-0 md:px-8'
+            activeTab === 'timer' || activeTab === 'tasks' || activeTab === 'analytics' || activeTab === 'rooms'
+              ? 'px-0'
+              : 'px-0 md:px-8'
           }`}
         >
           <SwipeTabContainer

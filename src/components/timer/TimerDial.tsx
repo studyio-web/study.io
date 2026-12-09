@@ -80,6 +80,7 @@ interface TimerDialProps {
   isRunning: boolean;
   isPaused: boolean;
   isStudying: boolean;
+  isUltraActive?: boolean;
   shouldReduceMotion?: boolean;
   timerMode: 'stopwatch' | 'countdown' | 'pomodoro';
   onStartCountdownEdit?: () => void;
@@ -99,6 +100,7 @@ export const TimerDial = React.memo(function TimerDial({
   isRunning,
   isPaused,
   isStudying,
+  isUltraActive = false,
   shouldReduceMotion = false,
   timerMode,
   onStartCountdownEdit,
@@ -118,10 +120,33 @@ export const TimerDial = React.memo(function TimerDial({
         .timer-status-pulse {
           animation: timerDotPulse 2s ease-in-out infinite;
         }
+        @keyframes ultraGlowBreathe {
+          0%, 100% { opacity: 0.25; }
+          50% { opacity: 0.4; }
+        }
+        .ultra-ring-glow {
+          animation: ultraGlowBreathe 5s ease-in-out infinite;
+        }
       `}</style>
 
       {/* Soft Ambient Radial Glow */}
       <AmbientGlow isRunning={isRunning} />
+
+      {/* Soft Gold Breathing Glow behind the ring while Ultra is active */}
+      {isUltraActive && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 -z-10 pointer-events-none ${
+            shouldReduceMotion ? '' : 'ultra-ring-glow'
+          }`}
+          style={{
+            opacity: shouldReduceMotion ? 0.32 : undefined,
+            background:
+              'radial-gradient(circle at 50% 50%, rgba(232, 196, 106, 0.55) 0%, rgba(232, 196, 106, 0.14) 48%, transparent 72%)',
+            filter: 'blur(44px)',
+          }}
+        />
+      )}
 
       {/* SVG Bezel and Progress Arc */}
       <svg
@@ -148,7 +173,7 @@ export const TimerDial = React.memo(function TimerDial({
             cy="150"
             r={RADIUS}
             fill="none"
-            stroke="var(--accent)"
+            stroke={isUltraActive ? '#E8C46A' : 'var(--accent)'}
             strokeWidth="3"
             strokeLinecap="round"
             strokeDasharray={CIRCUMFERENCE}
@@ -156,7 +181,9 @@ export const TimerDial = React.memo(function TimerDial({
             transform="rotate(-90 150 150)"
             style={{
               transition: shouldReduceMotion ? 'none' : 'stroke-dashoffset 1s linear',
-              filter: 'drop-shadow(0 0 4px var(--accent-glow))',
+              filter: isUltraActive
+                ? 'drop-shadow(0 0 6px rgba(232, 196, 106, 0.45))'
+                : 'drop-shadow(0 0 4px var(--accent-glow))',
             }}
           />
         )}
@@ -220,10 +247,18 @@ export const TimerDial = React.memo(function TimerDial({
         {/* Status Line in sentence case */}
         <div className="flex items-center justify-center gap-1.5">
           {isRunning && !shouldReduceMotion && (
-            <span className="w-1.5 h-1.5 rounded-full timer-status-pulse bg-emerald-400 shrink-0" />
+            <span
+              className={`w-1.5 h-1.5 rounded-full timer-status-pulse shrink-0 ${
+                isUltraActive ? 'bg-[#E8C46A]' : 'bg-emerald-400'
+              }`}
+            />
           )}
           <span
-            className={`text-xs font-mono font-medium ${
+            className={`${
+              isUltraActive || statusText === 'Ultra Focus'
+                ? 'text-[13px] font-sans tracking-normal'
+                : 'text-xs font-mono'
+            } font-medium ${
               statusText === 'Completed' ? 'text-emerald-400' : 'text-[var(--text-dim)]'
             }`}
           >

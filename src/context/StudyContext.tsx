@@ -69,9 +69,11 @@ import {
   resolveUltraStrictForSessionStart,
 } from '../lib/timerUltraLock';
 import {
+  clearPersistedTimerStorage,
   evaluateRemoteStopForSession,
   extractSessionIdFromSyncPayload,
   hasPersistedActiveTimerStorage,
+  isDesktopPcBrowser,
   resolveFallbackStudySubject,
 } from '../lib/timerSyncGuards';
 import {
@@ -286,15 +288,20 @@ export function normalizeStudySessions(
         )
       );
 
-      const resolvedName =
-        matchedSub?.name ||
-        (rawSubjectName && rawSubjectName.toLowerCase() !== 'unassigned' ? rawSubjectName : 'General Study');
+      const normalizedRawName =
+        rawSubjectName &&
+          rawSubjectName.toLowerCase() !== 'unassigned' &&
+          rawSubjectName.toLowerCase() !== 'general study'
+          ? rawSubjectName
+          : 'General Focus';
+
+      const resolvedName = matchedSub?.name || normalizedRawName;
       const resolvedColor =
         matchedSub?.color ||
         (s.subjectColor && s.subjectColor !== '#5A6B6A' ? s.subjectColor : null) ||
         (s as any).subject_color ||
         (s as any).subjects?.color ||
-        '#10B981';
+        (resolvedName === 'General Focus' ? '#5A6B6A' : '#10B981');
 
       const startTime =
         s.startTime ||
@@ -1058,7 +1065,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         seasonDisplayName: 'Season September 2026',
         totalSeconds: 0,
         activeDays: 0,
-        topSubject: 'General Study',
+        topSubject: 'General Focus',
         topSubjectSeconds: 0,
         subjectBreakdown: [],
         previousRank: null,
@@ -1282,7 +1289,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               if (!hasPreviousSeasonEvidence) {
                 try {
                   localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
-                } catch {}
+                } catch { }
                 if (isMounted) {
                   updateProfile({
                     rp: startingRP,
@@ -1328,7 +1335,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (!hasPreviousSeasonEvidence) {
           try {
             localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
-          } catch {}
+          } catch { }
           if (isMounted) {
             updateProfile({
               currentSeasonId: currentMonth,
@@ -1923,28 +1930,100 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
   }, [isStudying, isPaused, timerMode, pomodoroPhase, pomodoroWorkDuration, pomodoroBreakDuration, rearmTimerInterval]);
 
-  // On web tab close / unload (pagehide without bfcache), auto-pause the running local timer
-  // so it never continues running indefinitely after the Chrome tab is closed.
+  // On tab close / unload (pagehide without bfcache):
+  // - Native Android: keep TimerForegroundService running, only persist elapsed seconds.
+  // - Mobile web: auto-pause locally & send keepalive pause to server.
+  // - Desktop PC web: stop & save the session instead of leaving it paused.
   useEffect(() => {
     const handlePageHide = (event: PageTransitionEvent) => {
       if (event.persisted) return;
-      if (!isStudyingRef.current || isPausedRef.current) return;
+      if (!isStudyingRef.current) return;
 
       const serverNow = getServerNow();
       const actualElapsed =
-        startTimeRef.current !== null
+        !isPausedRef.current && startTimeRef.current !== null
           ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
           : accumulatedSecondsRef.current;
 
-      // Native Android uses TimerForegroundService; only persist elapsed seconds without pausing
-      if (Capacitor.isNativePlatform() || isRemoteSessionRef.current) {
-        try {
-          localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
-        } catch { }
+      // Native Android or remote observer tab: never stop/pause the active session
+      if (Capacitor.isNativePlatform() || isNativeAndroid() || isRemoteSessionRef.current) {
+        if (!isPausedRef.current) {
+          try {
+            localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
+          } catch { }
+        }
         return;
       }
 
-      // Web tab close: pause locally & send keepalive pause to server
+      const isPc = isDesktopPcBrowser({ isNative: Capacitor.isNativePlatform() || isNativeAndroid() });
+
+      if (isPc) {
+        const isBreak = timerMode === 'pomodoro' && pomodoroPhaseRef.current === 'shortBreak';
+        const activeSessionId = clientSessionIdRef.current || generateClientUuid();
+        const uid = user?.id || realtimeUserId || 'guest';
+
+        // Clear persisted running/paused timer keys so reopening the tab starts clean
+        clearPersistedTimerStorage(typeof localStorage !== 'undefined' ? localStorage : null);
+
+        if (!isBreak && actualElapsed > 0) {
+          const resolvedSub =
+            subjects.find((s) => s && s.id === selectedSubjectId) ||
+            resolveFallbackStudySubject({
+              userId: uid,
+              subjects,
+            });
+          const isValidDbSubId =
+            resolvedSub?.id &&
+            resolvedSub.id !== 'default-study-session' &&
+            !String(resolvedSub.id).startsWith('sub-general-focus-');
+
+          const startedIso = new Date(serverNow - actualElapsed * 1000).toISOString();
+          const endedIso = new Date(serverNow).toISOString();
+          const isOnline = typeof navigator !== 'undefined' && navigator.onLine;
+
+          if (clientSessionIdRef.current && isOnline) {
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (accessTokenRef.current) {
+              headers['Authorization'] = `Bearer ${accessTokenRef.current}`;
+            }
+            try {
+              void fetch('/api/timer/action', {
+                method: 'POST',
+                keepalive: true,
+                headers,
+                body: JSON.stringify({
+                  action: 'stop',
+                  session_id: clientSessionIdRef.current,
+                  event_id: `tab_close_stop_${clientSessionIdRef.current}_${Date.now()}`,
+                  client_ts: endedIso,
+                  device_id: getDeviceId(),
+                }),
+              }).catch(() => { });
+            } catch { }
+          } else if (uid && !uid.startsWith('user-scholar') && uid !== 'guest') {
+            void enqueueSyncEvent(
+              'session',
+              'create',
+              {
+                id: activeSessionId,
+                client_session_id: activeSessionId,
+                user_id: uid,
+                subject_id: isValidDbSubId ? resolvedSub.id : null,
+                duration_seconds: actualElapsed,
+                started_at: startedIso,
+                ended_at: endedIso,
+                mode: timerMode,
+              },
+              activeSessionId,
+              endedIso
+            ).catch(() => { });
+          }
+        }
+        return;
+      }
+
+      // Mobile web tab close (non-PC): keep existing pause-on-unload behavior
+      if (isPausedRef.current) return;
       try {
         localStorage.setItem('timer-is-active', 'false');
         localStorage.setItem('studyio_timer_is_active', 'false');
@@ -1981,7 +2060,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
-  }, [timerMode]);
+  }, [timerMode, user?.id, realtimeUserId, subjects, selectedSubjectId]);
 
   // Global app-wide Realtime Presence so Study Rooms see when a member is Online
   // or Focusing from anywhere in Study.io (even before they enter the room).
@@ -3283,11 +3362,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               .map((s: any): StudySession | null => {
                 const subjectList = Array.isArray(subjects) ? subjects : [];
                 const localSub = subjectList.find(sub => sub && sub.id === s.subject_id);
-                const resolvedName = localSub?.name || (!s.subject_id ? 'General Study' : 'Study Session');
+                const resolvedName = localSub?.name || (!s.subject_id ? 'General Focus' : 'Study Session');
                 if (isPlaceholderSubjectName(localSub?.name)) {
                   return null;
                 }
-                const resolvedColor = localSub?.color || '#10B981';
+                const resolvedColor = localSub?.color || (!s.subject_id ? '#5A6B6A' : '#10B981');
                 return {
                   id: s.id,
                   userId: s.user_id,

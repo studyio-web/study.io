@@ -684,9 +684,11 @@ export function AndroidPremiumView({
             </div>
 
             {/* Standard Profile Preview */}
-            <div className="flex flex-col items-center gap-1.5 opacity-60">
-              <div className="w-14 h-14 rounded-full border border-white/10 overflow-hidden bg-black/40 flex items-center justify-center">
-                <UserAvatar src={user?.avatarUrl} name={user?.name || 'Scholar'} size={56} />
+            <div className="flex flex-col items-center gap-2 opacity-60">
+              <div className="h-10 px-4 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center">
+                <span className="font-hud text-sm font-semibold text-white/80 tracking-wide">
+                  Scholar
+                </span>
               </div>
               <span className="text-[11px] font-mono text-zinc-400">Standard</span>
             </div>
@@ -695,12 +697,12 @@ export function AndroidPremiumView({
             <span className="text-white/20 font-mono text-sm">→</span>
 
             {/* Verified Scholar Preview */}
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="relative w-14 h-14 rounded-full ring-2 ring-[#E6C15A] ring-offset-2 ring-offset-[#0A0A0B] overflow-hidden bg-black shadow-[0_0_18px_rgba(230,193,90,0.35)] flex items-center justify-center">
-                <UserAvatar src={user?.avatarUrl} name={user?.name || 'Scholar'} size={56} />
-                <div className="absolute bottom-0 right-0 p-1 bg-[#141005] border border-[#E6C15A]/60 rounded-full shadow-md flex items-center justify-center">
-                  <FlairCrown frame="gold" size={12} className="-ml-0.5" />
-                </div>
+            <div className="flex flex-col items-center gap-2">
+              <div className="h-10 px-4 rounded-xl bg-[#E6C15A]/[0.08] border border-[#E6C15A]/35 flex items-center justify-center gap-1.5 shadow-[0_0_16px_rgba(230,193,90,0.15)]">
+                <span className="font-hud text-sm font-bold text-white tracking-wide">
+                  Scholar
+                </span>
+                <FlairCrown frame="gold" size={14} className="-ml-0.5" />
               </div>
               <span className="text-[11px] font-mono text-[#E6C15A] font-semibold">
                 Verified Scholar
