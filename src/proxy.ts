@@ -39,7 +39,7 @@ export async function proxy(request: NextRequest) {
     if (isNativeApp) {
       return NextResponse.redirect(new URL('/dashboard', request.url));
     }
-    return NextResponse.next();
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   // Intercept any OAuth redirect with code/tokens arriving at mobile browser outside native app
@@ -66,10 +66,10 @@ export async function proxy(request: NextRequest) {
   }
 
   // 3. Mobile web restriction check:
-  // Standard mobile web browsers without 'StudyIoNativeApp' can view the public landing page at / and /privacy,
-  // but direct navigation to app routes redirects to /mobile-restricted
+  // Standard mobile web browsers without 'StudyIoNativeApp' can view the shared landing page at / and /privacy,
+  // with Download APK only (no login option on mobile web). Direct navigation to app routes redirects to /.
   if (isMobile && !isNativeApp && pathname !== '/' && pathname !== '/privacy') {
-    return NextResponse.redirect(new URL('/mobile-restricted', request.url));
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   // 4. Allow client-side auth hydration on /dashboard, /premium, /recap, and /

@@ -845,17 +845,44 @@ export function StrictModeConfigModal({
         {/* Scrollable Content */}
         <div className="overflow-y-auto px-6 pt-1 pb-4 flex-1 relative z-10">
           {/* Header */}
-          <div className="pb-5">
-            <Shield className="w-8 h-8 text-[#C9A86A] mb-3" strokeWidth={1.5} aria-hidden="true" />
-            <h2
-              id="strict-config-title"
-              className="font-hud text-[28px] font-bold leading-tight tracking-tight text-white"
+          <div className="pb-5 flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div
+                className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 transition-colors duration-150 ${
+                  isUltraStrict
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
+                    : isStrictMode
+                      ? 'bg-[#C9A86A]/15 border-[#C9A86A]/40 text-[#C9A86A]'
+                      : 'bg-white/[0.04] border-white/[0.12] text-[#C9A86A]'
+                }`}
+                aria-hidden="true"
+              >
+                <Shield className="w-6 h-6" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="strict-config-title"
+                  className="font-hud text-[26px] font-bold leading-tight tracking-tight text-white"
+                >
+                  Strict Mode
+                </h2>
+                <p className="text-[14px] text-white/65 mt-0.5 leading-snug">
+                  Lock down distractions during focus sessions.
+                </p>
+              </div>
+            </div>
+
+            <span
+              className={`px-2.5 py-1 rounded-full text-[12px] font-semibold tracking-wide shrink-0 border ${
+                isUltraStrict
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  : isStrictMode
+                    ? 'bg-[#C9A86A]/15 border-[#C9A86A]/40 text-[#C9A86A]'
+                    : 'bg-white/[0.04] border-white/[0.1] text-white/50'
+              }`}
             >
-              Strict Mode
-            </h2>
-            <p className="text-[15px] text-white/65 mt-1.5 leading-relaxed">
-              Lock down distractions during focus sessions.
-            </p>
+              {isUltraStrict ? 'Ultra' : isStrictMode ? 'Active' : 'Off'}
+            </span>
           </div>
 
           {/* Active Session Lock Notice */}
@@ -870,20 +897,35 @@ export function StrictModeConfigModal({
             </div>
           )}
 
-          {/* Settings Rows (1px hairlines at 8% white) */}
-          <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
+          {/* Mode Cards (scannable visual hierarchy) */}
+          <div className="space-y-3">
             {/* 1. Strict Mode */}
-            <div className="py-4 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-[17px] font-semibold text-white leading-snug">Strict Mode</p>
-                <p className="text-[14px] text-white/65 mt-0.5 leading-snug">
-                  Block non-allowed apps when timer is active.
-                </p>
-                {isFocusing && (
-                  <p className="text-[13px] text-white/45 mt-1">
-                    Locked while timer is active
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between gap-4 transition-colors duration-150 ${
+                isStrictMode
+                  ? 'bg-[#C9A86A]/[0.08] border-[#C9A86A]/45'
+                  : 'bg-white/[0.03] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <Shield
+                  className={`w-5 h-5 shrink-0 mt-0.5 ${
+                    isStrictMode ? 'text-[#C9A86A]' : 'text-white/55'
+                  }`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-[16px] font-semibold text-white leading-snug">Strict Mode</p>
+                  <p className="text-[13px] text-white/65 mt-0.5 leading-snug">
+                    Block non-allowed apps when timer is active.
                   </p>
-                )}
+                  {isFocusing && (
+                    <p className="text-[12px] text-white/45 mt-1">
+                      Locked while timer is active
+                    </p>
+                  )}
+                </div>
               </div>
 
               <button
@@ -914,25 +956,46 @@ export function StrictModeConfigModal({
             </div>
 
             {/* 2. Ultra Strict */}
-            <div className="py-4 flex flex-col gap-3">
+            <div
+              className={`p-4 rounded-2xl border flex flex-col gap-3 transition-colors duration-150 ${
+                isUltraStrict
+                  ? 'bg-rose-500/[0.08] border-rose-500/45'
+                  : 'bg-white/[0.03] border-white/[0.08]'
+              }`}
+            >
               <div className="flex items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[17px] font-semibold text-white leading-snug">
-                      Ultra Strict
-                    </span>
-                    <span className="text-[12px] font-medium px-2.5 py-0.5 rounded-full bg-transparent text-[#C9A86A] border border-[#C9A86A]/40">
-                      Countdown only
-                    </span>
-                  </div>
-                  <p className="text-[14px] text-white/65 mt-1 leading-snug">
-                    No stop or save button. Blocked apps stay locked until timer ends.
-                  </p>
-                  {isFocusing && (
-                    <p className="text-[13px] text-white/45 mt-1">
-                      Locked while timer is active
+                <div className="flex items-start gap-3 min-w-0">
+                  <Lock
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      isUltraStrict ? 'text-rose-400' : 'text-[#C9A86A]'
+                    }`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[16px] font-semibold text-white leading-snug">
+                        Ultra Strict
+                      </span>
+                      <span
+                        className={`text-[12px] font-medium px-2 py-0.5 rounded-full border ${
+                          isUltraStrict
+                            ? 'text-rose-300 border-rose-400/40 bg-rose-500/10'
+                            : 'text-[#C9A86A] border-[#C9A86A]/40 bg-transparent'
+                        }`}
+                      >
+                        Countdown only
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-white/65 mt-1 leading-snug">
+                      No stop or save button. Blocked apps stay locked until timer ends.
                     </p>
-                  )}
+                    {isFocusing && (
+                      <p className="text-[12px] text-white/45 mt-1">
+                        Locked while timer is active
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <button
@@ -950,13 +1013,13 @@ export function StrictModeConfigModal({
                     isFocusing
                       ? 'opacity-40 cursor-not-allowed bg-white/[0.12]'
                       : isUltraStrict
-                        ? 'cursor-pointer bg-[#C9A86A]'
+                        ? 'cursor-pointer bg-rose-500'
                         : 'cursor-pointer bg-white/[0.12]'
                   }`}
                 >
                   <span
                     className={`pointer-events-none inline-block w-[22px] h-[22px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${
-                      isUltraStrict ? 'translate-x-[22px] bg-[#0B0B0C]' : 'translate-x-0 bg-white/75'
+                      isUltraStrict ? 'translate-x-[22px] bg-white' : 'translate-x-0 bg-white/75'
                     }`}
                   />
                 </button>
@@ -996,10 +1059,10 @@ export function StrictModeConfigModal({
             </div>
 
             {/* 3. Allowed apps */}
-            <div className="py-4 flex items-center justify-between gap-4">
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-[17px] font-semibold text-white leading-snug">Allowed apps</p>
-                <p className="text-[14px] text-white/65 mt-0.5 leading-snug">
+                <p className="text-[16px] font-semibold text-white leading-snug">Allowed apps</p>
+                <p className="text-[13px] text-white/65 mt-0.5 leading-snug">
                   {allowedAppsCount === 0
                     ? 'No apps permitted (all non-system apps blocked).'
                     : `${allowedAppsCount} app${allowedAppsCount === 1 ? '' : 's'} permitted during focus.`}
