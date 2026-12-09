@@ -502,7 +502,13 @@ export function Navbar({
   return (
     <>
       {!hideTopBar && (
-        <header className="sticky top-0 z-40 w-full border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-xl transition-colors header-edge-to-edge">
+        <header
+          className={`sticky top-0 z-40 w-full transition-colors header-edge-to-edge ${
+            activeTab === 'rooms' || activeTab === 'settings'
+              ? 'bg-[#0A0A0B]'
+              : 'bg-[var(--bg)]/95 backdrop-blur-xl'
+          }`}
+        >
           <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & Brand */}
           <div className="flex items-center gap-2.5 sm:gap-6">
