@@ -55,55 +55,104 @@ export function SettingsStudyModeSection() {
   };
 
   return (
-    <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
-      <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 min-h-[56px]">
-        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <Compass className="w-[18px] h-[18px] stroke-[1.75] text-white/65 shrink-0 mt-0.5 sm:mt-0" />
-          <div className="min-w-0">
-            <div className="text-[16px] font-medium text-white font-sans tracking-normal">
-              Study mode
+    <div className="p-5 rounded-2xl hud-surface border border-[var(--border)] shadow-sm flex flex-col gap-3.5">
+      {/* Section Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3.5">
+          <div
+            className="w-10 h-10 rounded-xl bg-fg/[0.04] border border-[var(--border)] flex items-center justify-center flex-shrink-0"
+            style={{ color: 'var(--accent)' }}
+          >
+            <Compass className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-hud font-bold tracking-wider text-[var(--text)] uppercase">
+              STUDY MODE CONFIGURATION
             </div>
-            <p className="text-[14px] text-white/65 mt-0.5 font-sans leading-snug">
-              {mode === 'focus'
-                ? 'Focus mode tracks total time with a single timer.'
-                : 'Subject mode tracks time by each subject.'}
-            </p>
-            {isSessionActive && (
-              <p className="inline-flex items-center gap-1.5 text-[13px] text-[#E8C46A] mt-1 font-sans">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Finish your current session to switch modes.</span>
-              </p>
-            )}
+            <div className="text-[11px] text-[var(--text-dim)] mt-0.5">
+              Switch between Focus mode (single timer) and Subject mode (subject tracking).
+            </div>
           </div>
         </div>
+      </div>
 
-        {/* Two-option Segmented Control */}
-        <div
-          role="radiogroup"
-          aria-label="Study mode"
-          className="inline-flex items-center p-1 rounded-xl bg-white/[0.04] border border-white/[0.08] self-start sm:self-auto shrink-0 ml-8 sm:ml-0"
-        >
-          {(['focus', 'subject'] as const).map((option) => {
-            const isSelected = mode === option;
-            return (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                disabled={isSessionActive}
-                onClick={() => handleSelectMode(option)}
-                className={`min-h-[36px] px-3.5 rounded-lg text-[14px] font-medium font-sans tracking-normal transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] ${
-                  isSelected
-                    ? 'bg-[#E8C46A]/15 text-[#E8C46A] border border-[#E8C46A]/40'
-                    : 'text-white/65 hover:text-white border border-transparent'
-                } ${isSessionActive ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
-              >
-                {option === 'focus' ? 'Focus' : 'Subject'}
-              </button>
-            );
-          })}
+      {/* Active Session Warning Banner */}
+      {isSessionActive && (
+        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>Finish your current session to switch modes.</span>
         </div>
+      )}
+
+      {/* Compact Radiogroup */}
+      <div
+        role="radiogroup"
+        aria-label="Study mode"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1"
+      >
+        {/* Option 1: Focus Mode */}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === 'focus'}
+          disabled={isSessionActive}
+          onClick={() => handleSelectMode('focus')}
+          className={`relative flex items-center justify-between p-3 rounded-xl border text-left transition-all duration-150 ${
+            mode === 'focus'
+              ? 'bg-[var(--surface)] border-[var(--accent)] ring-1 ring-[var(--accent)]/40 shadow-sm'
+              : 'bg-[var(--surface)]/60 hover:bg-[var(--surface)] border-[var(--border)] hover:border-white/20'
+          } ${isSessionActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+        >
+          <div className="min-w-0 pr-2">
+            <div className="text-xs font-hud font-bold tracking-wider text-[var(--text)] uppercase flex items-center gap-2">
+              <span>Focus mode</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-dim)] font-sans truncate mt-0.5">
+              Just press start. Total focus time only.
+            </div>
+          </div>
+          <div
+            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              mode === 'focus'
+                ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                : 'border border-[var(--border)] bg-transparent'
+            }`}
+          >
+            {mode === 'focus' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+          </div>
+        </button>
+
+        {/* Option 2: Subject Mode */}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === 'subject'}
+          disabled={isSessionActive}
+          onClick={() => handleSelectMode('subject')}
+          className={`relative flex items-center justify-between p-3 rounded-xl border text-left transition-all duration-150 ${
+            mode === 'subject'
+              ? 'bg-[var(--surface)] border-[var(--accent)] ring-1 ring-[var(--accent)]/40 shadow-sm'
+              : 'bg-[var(--surface)]/60 hover:bg-[var(--surface)] border-[var(--border)] hover:border-white/20'
+          } ${isSessionActive ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+        >
+          <div className="min-w-0 pr-2">
+            <div className="text-xs font-hud font-bold tracking-wider text-[var(--text)] uppercase flex items-center gap-2">
+              <span>Subject mode</span>
+            </div>
+            <div className="text-[11px] text-[var(--text-dim)] font-sans truncate mt-0.5">
+              Track each subject and category breakdown.
+            </div>
+          </div>
+          <div
+            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              mode === 'subject'
+                ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                : 'border border-[var(--border)] bg-transparent'
+            }`}
+          >
+            {mode === 'subject' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+          </div>
+        </button>
       </div>
 
       {/* Fullscreen Confirmation Dialog Modal (Portaled to document.body to break free of transformed containers) */}
@@ -118,26 +167,36 @@ export function SettingsStudyModeSection() {
           }}
           className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
         >
-          <div className="w-full max-w-sm sm:max-w-md p-6 rounded-3xl bg-[#0A0A0B] border border-white/15 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200 relative select-none">
+          <div className="w-full max-w-sm sm:max-w-md p-6 rounded-3xl bg-[#0c1017] border border-white/15 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200 relative select-none">
             <div className="flex items-center gap-3">
-              <Compass className="w-5 h-5 text-[#E8C46A] shrink-0" />
-              <h3 className="font-hud text-xl font-bold text-white">
-                Switch to {pendingMode === 'focus' ? 'Focus mode' : 'Subject mode'}?
-              </h3>
+              <div
+                className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0"
+                style={{ color: 'var(--accent)' }}
+              >
+                <Compass className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-hud font-bold tracking-wider uppercase text-white">
+                  Switch to {pendingMode === 'focus' ? 'Focus Mode' : 'Subject Mode'}?
+                </h3>
+                <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">
+                  Study Mode Configuration
+                </span>
+              </div>
             </div>
 
-            <p className="text-[14px] text-white/70 font-sans leading-relaxed">
+            <p className="text-xs sm:text-sm text-neutral-300 font-sans leading-relaxed">
               {pendingMode === 'focus'
                 ? 'Focus mode hides subjects and displays your total focus time in a clean, distraction-free view.'
                 : 'Subject mode brings back subjects and detailed study breakdowns. Sessions from Focus mode will appear under General Focus.'}
             </p>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10">
               <button
                 type="button"
                 disabled={isUpdating}
                 onClick={handleCancelSwitch}
-                className="min-h-[44px] px-4 rounded-xl border border-white/[0.1] text-[14px] font-medium font-sans text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl border border-white/10 text-xs font-hud font-bold tracking-wider uppercase text-neutral-300 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-50 active:scale-95"
               >
                 Cancel
               </button>
@@ -145,11 +204,11 @@ export function SettingsStudyModeSection() {
                 type="button"
                 disabled={isUpdating}
                 onClick={handleConfirmSwitch}
-                className="min-h-[44px] px-5 rounded-xl bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 text-[14px] font-medium font-sans transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2 rounded-xl bg-[var(--accent)] hover:opacity-95 text-[var(--accent-contrast)] text-xs font-hud font-bold tracking-wider uppercase transition-all flex items-center gap-1.5 cursor-pointer shadow-md active:scale-95 disabled:opacity-50"
               >
                 {isUpdating ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>Switching...</span>
                   </>
                 ) : (

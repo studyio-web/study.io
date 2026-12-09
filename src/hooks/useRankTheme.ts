@@ -25,11 +25,11 @@ export function useRankTheme(): {
     const root = document.documentElement;
 
     const syncThemeColors = () => {
-      let currentTheme = 'rank';
+      let currentTheme = 'graphite';
       try {
-        currentTheme = root.dataset.theme || localStorage.getItem('studyio-theme') || 'rank';
+        currentTheme = root.dataset.theme || localStorage.getItem('studyio-theme') || 'graphite';
       } catch {
-        currentTheme = 'rank';
+        currentTheme = 'graphite';
       }
 
       // ALWAYS set --tier-accent and tier variables from user's rank

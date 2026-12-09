@@ -168,8 +168,8 @@ export const THEMES: ThemeOption[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID = 'rank';
-export const DEFAULT_THEME = THEMES[0];
+export const DEFAULT_THEME_ID = 'graphite';
+export const DEFAULT_THEME = THEMES.find((t) => t.id === DEFAULT_THEME_ID) || THEMES[0];
 
 // Small serialized map (id -> { themeColor, scheme }) for the layout inline no-flash script
 export const THEME_META_MAP: Record<string, { themeColor: string; scheme: 'dark' | 'light' }> =

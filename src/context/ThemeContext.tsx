@@ -138,15 +138,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const targetId = targetTheme.id;
 
     if (typeof window !== 'undefined') {
-      // Smooth color transition unless prefers-reduced-motion
-      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (!prefersReducedMotion) {
-        document.documentElement.classList.add('theme-transitioning');
-        window.setTimeout(() => {
-          document.documentElement.classList.remove('theme-transitioning');
-        }, 300);
-      }
-
       document.documentElement.dataset.theme = targetId;
       if (targetTheme.scheme === 'light') {
         document.documentElement.classList.remove('dark');

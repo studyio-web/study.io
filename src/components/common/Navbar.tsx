@@ -504,7 +504,7 @@ export function Navbar({
       {!hideTopBar && (
         <header
           className={`sticky top-0 z-40 w-full transition-colors header-edge-to-edge ${
-            activeTab === 'rooms' || activeTab === 'settings'
+            activeTab === 'rooms'
               ? 'bg-[#0A0A0B]'
               : 'bg-[var(--bg)]/95 backdrop-blur-xl'
           }`}
@@ -667,7 +667,7 @@ export function Navbar({
         <div className="relative" ref={menuRef}>
           <button
             onClick={() => setShowPersonaMenu(!showPersonaMenu)}
-            className="flex items-center gap-2.5 p-1 rounded-2xl hover:bg-fg/5 border border-[var(--border)] shadow-card transition-all active:scale-[0.98]"
+            className="flex items-center gap-2.5 p-0 lg:p-1 rounded-full lg:rounded-2xl hover:bg-fg/5 lg:border lg:border-[var(--border)] lg:shadow-card transition-all active:scale-[0.98]"
             title={`Level ${effectiveLevel} (${effectiveTitle}) · ${gamification.totalXP} Total XP`}
           >
             {/* Avatar with SVG Circular XP Progress Ring */}

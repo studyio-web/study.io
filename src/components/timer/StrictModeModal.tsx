@@ -821,23 +821,13 @@ export function StrictModeConfigModal({
               ? 'none'
               : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
         }}
-        className="relative z-10 w-full max-w-[460px] max-h-[90dvh] flex flex-col rounded-t-[28px] bg-[#0A0A0B] text-white shadow-[0_-12px_48px_rgba(0,0,0,0.85)] overflow-hidden motion-reduce:transition-opacity motion-reduce:transform-none focus:outline-none"
+        className="relative z-10 w-full max-w-[460px] max-h-[90dvh] flex flex-col rounded-t-[28px] bg-[#0B0B0C] border-t border-white/[0.08] text-white overflow-hidden motion-reduce:transition-opacity motion-reduce:transform-none focus:outline-none"
       >
         {/* Subtle grain overlay */}
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.035] mix-blend-overlay"
           style={{
             backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E")`,
-          }}
-          aria-hidden="true"
-        />
-
-        {/* Soft gold glow along top edge */}
-        <div
-          className="pointer-events-none absolute top-0 inset-x-0 h-32"
-          style={{
-            background:
-              'radial-gradient(ellipse 70% 70% at 50% 0%, rgba(230, 193, 90, 0.16) 0%, transparent 72%)',
           }}
           aria-hidden="true"
         />
@@ -856,7 +846,7 @@ export function StrictModeConfigModal({
         <div className="overflow-y-auto px-6 pt-1 pb-4 flex-1 relative z-10">
           {/* Header */}
           <div className="pb-5">
-            <Shield className="w-8 h-8 text-[#E6C15A] mb-3" strokeWidth={1.5} aria-hidden="true" />
+            <Shield className="w-8 h-8 text-[#C9A86A] mb-3" strokeWidth={1.5} aria-hidden="true" />
             <h2
               id="strict-config-title"
               className="font-hud text-[28px] font-bold leading-tight tracking-tight text-white"
@@ -871,7 +861,7 @@ export function StrictModeConfigModal({
           {/* Active Session Lock Notice */}
           {isFocusing && (
             <div className="py-3 border-t border-white/[0.08] flex items-start gap-2.5 text-[13px] text-white/75">
-              <Lock className="w-4 h-4 text-[#E6C15A] shrink-0 mt-0.5" aria-hidden="true" />
+              <Lock className="w-4 h-4 text-[#C9A86A] shrink-0 mt-0.5" aria-hidden="true" />
               <p className="leading-snug">
                 {isUltraStrict
                   ? 'Ultra Strict lockdown is active. Settings are locked until your countdown reaches 00:00:00.'
@@ -907,17 +897,17 @@ export function StrictModeConfigModal({
                   triggerHaptic('light');
                   onToggleStrictMode();
                 }}
-                className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B] ${
+                className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C] ${
                   isFocusing
-                    ? 'opacity-40 cursor-not-allowed bg-white/[0.14]'
+                    ? 'opacity-40 cursor-not-allowed bg-white/[0.12]'
                     : isStrictMode
-                      ? 'cursor-pointer bg-[#E8C46A]'
-                      : 'cursor-pointer bg-white/[0.14]'
+                      ? 'cursor-pointer bg-[#C9A86A]'
+                      : 'cursor-pointer bg-white/[0.12]'
                 }`}
               >
                 <span
                   className={`pointer-events-none inline-block w-[22px] h-[22px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${
-                    isStrictMode ? 'translate-x-[22px] bg-[#0A0A0B]' : 'translate-x-0 bg-white'
+                    isStrictMode ? 'translate-x-[22px] bg-[#0B0B0C]' : 'translate-x-0 bg-white/75'
                   }`}
                 />
               </button>
@@ -931,7 +921,7 @@ export function StrictModeConfigModal({
                     <span className="text-[17px] font-semibold text-white leading-snug">
                       Ultra Strict
                     </span>
-                    <span className="text-[12px] font-medium px-2.5 py-0.5 rounded-full bg-[#E8C46A]/15 text-[#E8C46A] border border-[#E8C46A]/30">
+                    <span className="text-[12px] font-medium px-2.5 py-0.5 rounded-full bg-transparent text-[#C9A86A] border border-[#C9A86A]/40">
                       Countdown only
                     </span>
                   </div>
@@ -956,17 +946,17 @@ export function StrictModeConfigModal({
                     triggerHaptic('light');
                     onToggleUltraStrict?.();
                   }}
-                  className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B] ${
+                  className={`relative inline-flex items-center w-[52px] h-[30px] shrink-0 rounded-full p-1 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C] ${
                     isFocusing
-                      ? 'opacity-40 cursor-not-allowed bg-white/[0.14]'
+                      ? 'opacity-40 cursor-not-allowed bg-white/[0.12]'
                       : isUltraStrict
-                        ? 'cursor-pointer bg-[#E8C46A]'
-                        : 'cursor-pointer bg-white/[0.14]'
+                        ? 'cursor-pointer bg-[#C9A86A]'
+                        : 'cursor-pointer bg-white/[0.12]'
                   }`}
                 >
                   <span
                     className={`pointer-events-none inline-block w-[22px] h-[22px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${
-                      isUltraStrict ? 'translate-x-[22px] bg-[#0A0A0B]' : 'translate-x-0 bg-white'
+                      isUltraStrict ? 'translate-x-[22px] bg-[#0B0B0C]' : 'translate-x-0 bg-white/75'
                     }`}
                   />
                 </button>
@@ -991,13 +981,13 @@ export function StrictModeConfigModal({
                         triggerHaptic('light');
                         onRequestDeviceAdmin?.();
                       }}
-                      className="min-h-[44px] px-3.5 rounded-[10px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 text-[#E8C46A] text-[13px] font-medium cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                      className="min-h-[44px] px-3.5 rounded-[10px] bg-white/[0.04] hover:bg-[#C9A86A]/10 border border-[#C9A86A]/40 text-[#C9A86A] text-[13px] font-medium cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A]"
                     >
                       Activate
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-emerald-400 shrink-0">
-                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#6FBF8F] shrink-0">
+                      <Check className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
                       <span>Active</span>
                     </span>
                   )}
@@ -1029,7 +1019,7 @@ export function StrictModeConfigModal({
                     onOpenAllowedApps();
                   }}
                   aria-label="Manage allowed apps"
-                  className="min-h-[44px] pl-3 -mr-1 inline-flex items-center gap-0.5 text-[14px] font-semibold text-[#E8C46A] hover:opacity-80 cursor-pointer shrink-0 transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] rounded-lg"
+                  className="min-h-[44px] pl-3 -mr-1 inline-flex items-center gap-0.5 text-[14px] font-semibold text-[#C9A86A] hover:opacity-80 cursor-pointer shrink-0 transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A] rounded-lg"
                 >
                   <span>Manage</span>
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -1055,8 +1045,8 @@ export function StrictModeConfigModal({
                     </p>
                   </div>
                   {liveUsagePerm ? (
-                    <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-emerald-400 shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
-                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#6FBF8F] shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
+                      <Check className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
                       <span>Granted</span>
                     </span>
                   ) : (
@@ -1067,7 +1057,7 @@ export function StrictModeConfigModal({
                         onRequestUsagePermission();
                       }}
                       aria-label="Allow Usage access permission"
-                      className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 hover:border-[#E8C46A]/80 text-[#E8C46A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                      className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#C9A86A]/10 border border-[#C9A86A]/40 hover:border-[#C9A86A]/65 text-[#C9A86A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A]"
                     >
                       Allow
                     </button>
@@ -1088,8 +1078,8 @@ export function StrictModeConfigModal({
                   </p>
                 </div>
                 {liveOverlayPerm ? (
-                  <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-emerald-400 shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
-                    <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#6FBF8F] shrink-0 transition-opacity duration-150 motion-reduce:transition-none">
+                    <Check className="w-4 h-4 stroke-[1.75]" aria-hidden="true" />
                     <span>Granted</span>
                   </span>
                 ) : (
@@ -1097,7 +1087,7 @@ export function StrictModeConfigModal({
                     type="button"
                     onClick={onRequestOverlayPermission}
                     aria-label="Allow Display over apps permission"
-                    className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#E8C46A]/10 border border-[#E8C46A]/55 hover:border-[#E8C46A]/80 text-[#E8C46A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                    className="min-h-[44px] px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#C9A86A]/10 border border-[#C9A86A]/40 hover:border-[#C9A86A]/65 text-[#C9A86A] text-[14px] font-medium cursor-pointer shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A]"
                   >
                     Allow
                   </button>
@@ -1106,18 +1096,18 @@ export function StrictModeConfigModal({
             </div>
 
             <div className="pt-3 border-t border-white/[0.08] flex items-center gap-2 text-[13px] text-white/55">
-              <ShieldCheck className="w-4 h-4 text-[#E6C15A] shrink-0" aria-hidden="true" />
+              <ShieldCheck className="w-4 h-4 text-[#C9A86A] shrink-0" aria-hidden="true" />
               <span>Blocking runs on your device. Nothing leaves it.</span>
             </div>
           </div>
         </div>
 
         {/* Pinned Bottom Primary CTA */}
-        <div className="px-6 pt-3 pb-[max(24px,env(safe-area-inset-bottom))] shrink-0 relative z-10 bg-[#0A0A0B]">
+        <div className="px-6 pt-3 pb-[max(24px,env(safe-area-inset-bottom))] shrink-0 relative z-10 bg-[#0B0B0C]">
           <button
             type="button"
             onClick={onClose}
-            className="w-full h-[52px] rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 motion-reduce:transition-none shadow-[0_6px_20px_rgba(230,193,90,0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+            className="w-full h-[52px] rounded-[14px] bg-[#F2EFE8] hover:bg-[#EAE7DF] active:bg-[#E2DFD6] text-[#0B0B0C] text-[16px] font-medium flex items-center justify-center cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A86A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
           >
             Done
           </button>

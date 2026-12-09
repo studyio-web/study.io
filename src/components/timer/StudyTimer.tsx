@@ -2626,30 +2626,29 @@ export function StudyTimer() {
           </div>
         )}
 
-        {/* Timer Alarm Toggle Button (Mobile: shown only in Countdown/Pomodoro so Stopwatch keeps equal spacing around the dial) */}
-        {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase && (
-          <div className="flex sm:hidden items-center justify-center h-9 mb-1.5 z-10">
-            <button
-              type="button"
-              onClick={handleToggleAlarm}
-              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer select-none active:scale-95 ${isAlarmEnabled
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)]'
-                }`}
-              title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
-              aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
-            >
-              {isAlarmEnabled ? (
-                <Bell className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <BellOff className="w-4 h-4 text-[var(--text-dim)] shrink-0" />
-              )}
-            </button>
-          </div>
-        )}
-
         {/* 4. Primary Button Stack */}
-        <div className="w-full flex items-center justify-center mt-1.5 mb-2.5">
+        <div className="w-full flex items-center justify-center mt-1.5 mb-2.5 relative">
+          {/* Timer Alarm Toggle Button (Mobile: zero-height absolute overlay above Start so dial never shifts on Countdown/Pomodoro) */}
+          {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase && (
+            <div className="flex sm:hidden items-center justify-center absolute -top-11 left-1/2 -translate-x-1/2 z-10">
+              <button
+                type="button"
+                onClick={handleToggleAlarm}
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer select-none active:scale-95 ${isAlarmEnabled
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                  : 'border-fg/[0.08] bg-fg/[0.03] hover:bg-fg/[0.08] text-[var(--text-dim)] hover:text-[var(--text)]'
+                  }`}
+                title={isAlarmEnabled ? 'Timer Alarm: ON (Click to turn off)' : 'Timer Alarm: OFF (Click to turn on)'}
+                aria-label={isAlarmEnabled ? 'Timer Alarm: ON' : 'Timer Alarm: OFF'}
+              >
+                {isAlarmEnabled ? (
+                  <Bell className="w-4 h-4 text-amber-400 shrink-0" />
+                ) : (
+                  <BellOff className="w-4 h-4 text-[var(--text-dim)] shrink-0" />
+                )}
+              </button>
+            </div>
+          )}
           {isCountdownCompleted ? (
             <div className="flex flex-col items-center gap-2 w-full max-w-[360px] animate-in fade-in zoom-in-95 duration-200">
               <div className="flex items-center gap-2.5 w-full justify-center">

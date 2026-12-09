@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rajdhani, Chakra_Petch } from "next/font/google";
 import "./globals.css";
 import { Providers } from "../components/common/Providers";
-import { THEME_META_MAP, DEFAULT_THEME } from "../lib/themes";
+import { THEME_META_MAP, DEFAULT_THEME, DEFAULT_THEME_ID } from "../lib/themes";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -133,7 +133,7 @@ const websiteJsonLd = {
 
 const inlineSwScript = `if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(function(){return navigator.serviceWorker.ready;}).then(function(reg){try{var entries=(performance.getEntriesByType&&performance.getEntriesByType('resource'))||[];var urls=entries.map(function(e){return e.name;}).filter(function(u){return u.indexOf('/_next/static/')!==-1||u.indexOf('fonts.googleapis.com')!==-1||u.indexOf('fonts.gstatic.com')!==-1;});var sw=navigator.serviceWorker.controller||reg.active;if(sw)sw.postMessage({type:'CACHE_CURRENT_ASSETS',urls:urls,shellUrls:[location.pathname||'/','/','/dashboard']});}catch(e){}}).catch(function(){});}`;
 
-const inlineThemeScript = `(function(){try{var m=${JSON.stringify(THEME_META_MAP)};var t=localStorage.getItem('studyio-theme')||'rank';if(!m[t])t='rank';var e=m[t];document.documentElement.dataset.theme=t;if(e.scheme==='light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}else{document.documentElement.classList.remove('light');document.documentElement.classList.add('dark');}document.documentElement.style.backgroundColor=e.themeColor;var tc=document.getElementById('theme-color-meta');if(tc)tc.setAttribute('content',e.themeColor);var cs=document.getElementById('color-scheme-meta');if(cs)cs.setAttribute('content',e.scheme);var as=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(as)as.setAttribute('content',e.scheme==='light'?'default':'black-translucent');if(window.Capacitor&&((typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform())||window.Capacitor.isNative)&&((typeof window.Capacitor.getPlatform==='function'&&window.Capacitor.getPlatform()==='android')||window.Capacitor.platform==='android')){document.documentElement.classList.add('native-android');}}catch(e){document.documentElement.dataset.theme='rank';}})();`;
+const inlineThemeScript = `(function(){try{var m=${JSON.stringify(THEME_META_MAP)};var d=${JSON.stringify(DEFAULT_THEME_ID)};var t=localStorage.getItem('studyio-theme')||d;if(!m[t])t=d;var e=m[t];document.documentElement.dataset.theme=t;if(e.scheme==='light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}else{document.documentElement.classList.remove('light');document.documentElement.classList.add('dark');}document.documentElement.style.backgroundColor=e.themeColor;var tc=document.getElementById('theme-color-meta');if(tc)tc.setAttribute('content',e.themeColor);var cs=document.getElementById('color-scheme-meta');if(cs)cs.setAttribute('content',e.scheme);var as=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(as)as.setAttribute('content',e.scheme==='light'?'default':'black-translucent');if(window.Capacitor&&((typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform())||window.Capacitor.isNative)&&((typeof window.Capacitor.getPlatform==='function'&&window.Capacitor.getPlatform()==='android')||window.Capacitor.platform==='android')){document.documentElement.classList.add('native-android');}}catch(e){document.documentElement.dataset.theme=${JSON.stringify(DEFAULT_THEME_ID)};}})();`;
 
 export default function RootLayout({
   children,
@@ -147,7 +147,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${rajdhani.variable} ${chakraPetch.variable} dark antialiased`}
     >
       <head>
-        <meta name="theme-color" id="theme-color-meta" content="#050507" />
+        <meta name="theme-color" id="theme-color-meta" content={DEFAULT_THEME.themeColor} />
         <meta name="color-scheme" id="color-scheme-meta" content={DEFAULT_THEME.scheme} />
         <meta name="application-name" content="study.io" />
         <meta property="og:site_name" content="study.io" />

@@ -364,15 +364,15 @@ describe('Timer Alarm Specification (Countdown, Ultra Strict & Pomodoro)', () =>
     const topModeHeaderCode = topModeHeaderMatch[0];
     assert.ok(!topModeHeaderCode.includes('isAlarmEnabled'), 'Alarm toggle button must NOT be located in the top mode header');
 
-    // 3. Mobile alarm toggle button must be located between the dial and primary button stack (hidden on PC)
-    const betweenDialAndButtonMatch = studyTimerSource.match(/\{\/\* 3\. The Dial[\s\S]*?\{\/\* 4\. Primary Button Stack/);
-    assert.ok(betweenDialAndButtonMatch, 'Section between dial and primary button stack must exist');
+    // 3. Mobile alarm toggle button must be a zero-height absolute overlay above primary button stack (hidden on PC)
+    const betweenDialAndButtonMatch = studyTimerSource.match(/\{\/\* 4\. Primary Button Stack[\s\S]*?\{isCountdownCompleted \?/);
+    assert.ok(betweenDialAndButtonMatch, 'Primary button stack with mobile alarm toggle must exist');
     const betweenDialAndButtonCode = betweenDialAndButtonMatch[0];
 
     assert.ok(betweenDialAndButtonCode.includes('flex sm:hidden'), 'Middle alarm button must be hidden on PC and visible on mobile');
     assert.ok(betweenDialAndButtonCode.includes('isAlarmEnabled'), 'Mobile alarm toggle button must read isAlarmEnabled');
     assert.ok(betweenDialAndButtonCode.includes('timerMode === \'countdown\' || timerMode === \'pomodoro\''), 'Alarm button must appear for countdown and pomodoro modes');
     assert.ok(betweenDialAndButtonCode.includes('Bell') && betweenDialAndButtonCode.includes('BellOff'), 'Alarm button must switch between Bell and BellOff icons based on state');
-    assert.ok(betweenDialAndButtonCode.includes('h-9 mb-1.5'), 'Mobile alarm button container must have static height reservation to prevent dial vertical layout shift');
+    assert.ok(betweenDialAndButtonCode.includes('absolute -top-11'), 'Mobile alarm button container must use absolute positioning to prevent dial vertical layout shift');
   });
 });

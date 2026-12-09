@@ -543,14 +543,7 @@ html[data-theme="matcha"] {
   --gradient: linear-gradient(135deg, #4D7C0F 0%, #3F6212 100%);
 }
 
-/* Smooth color transition when user switches themes */
-html.theme-transitioning,
-html.theme-transitioning *,
-html.theme-transitioning *::before,
-html.theme-transitioning *::after {
-  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease !important;
-  transition-delay: 0s !important;
-}
+/* Instant theme switching (wildcard * transitions cause severe WebView lag) */
 
 /* Dynamic Card Texture Backgrounds Removed */
 .card, .sideCard {

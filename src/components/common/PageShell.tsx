@@ -23,15 +23,6 @@ export function PageFrame({ children, className = '' }: PageFrameProps) {
     <div
       className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-8 md:pt-9 pb-28 text-white relative ${className}`}
     >
-      {/* Soft gold radial glow behind page header */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[min(780px,100%)] h-[220px] opacity-60"
-        style={{
-          background:
-            'radial-gradient(ellipse 65% 60% at 50% 0%, rgba(230, 193, 90, 0.14), transparent 72%)',
-        }}
-      />
       <div className="w-full max-w-[960px] mx-auto flex flex-col gap-6 relative z-10">
         {children}
       </div>
