@@ -2626,9 +2626,9 @@ export function StudyTimer() {
           </div>
         )}
 
-        {/* Timer Alarm Toggle Button (Mobile: positioned between Dial and Primary Button Stack with static height reservation) */}
-        <div className="flex sm:hidden items-center justify-center h-9 mb-1.5 z-10">
-          {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase ? (
+        {/* Timer Alarm Toggle Button (Mobile: shown only in Countdown/Pomodoro so Stopwatch keeps equal spacing around the dial) */}
+        {(timerMode === 'countdown' || timerMode === 'pomodoro') && !isCountdownCompleted && !pomodoroCompletedPhase && (
+          <div className="flex sm:hidden items-center justify-center h-9 mb-1.5 z-10">
             <button
               type="button"
               onClick={handleToggleAlarm}
@@ -2645,10 +2645,8 @@ export function StudyTimer() {
                 <BellOff className="w-4 h-4 text-[var(--text-dim)] shrink-0" />
               )}
             </button>
-          ) : (
-            <div className="w-9 h-9 invisible pointer-events-none" aria-hidden="true" />
-          )}
-        </div>
+          </div>
+        )}
 
         {/* 4. Primary Button Stack */}
         <div className="w-full flex items-center justify-center mt-1.5 mb-2.5">

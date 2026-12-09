@@ -1201,17 +1201,17 @@ CREATE POLICY "Hosts can update their own study rooms"
   }
 
   return (
-    <div className="w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-5 lg:pt-[120px] pb-28 md:pb-28 text-white relative">
+    <div className="w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-8 md:pt-9 pb-28 md:pb-28 text-white relative">
       {/* Soft gold radial glow behind page header */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[min(780px,100%)] h-[260px] opacity-60"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[min(780px,100%)] h-[220px] opacity-60"
         style={{
-          background: 'radial-gradient(ellipse 65% 60% at 50% 10%, rgba(230, 193, 90, 0.14), transparent 72%)',
+          background: 'radial-gradient(ellipse 65% 60% at 50% 0%, rgba(230, 193, 90, 0.14), transparent 72%)',
         }}
       />
 
-      <div className="w-full max-w-[960px] mx-auto flex flex-col gap-7 relative z-10">
+      <div className="w-full max-w-[960px] mx-auto flex flex-col gap-6 relative z-10">
         {isExploreView ? (
           /* ══════════════════════════════════════════════════════════ */
           /* EXPLORE ROOMS SCREEN                                       */
@@ -1273,10 +1273,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                       setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
                       setIsCreateModalOpen(true);
                     }}
-                    className="w-full md:w-auto h-12 md:h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_20px_rgba(230,193,90,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                    className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
                     title="Create room"
                   >
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <Plus className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
                     <span>Create room</span>
                   </button>
                 </div>
@@ -1340,14 +1340,14 @@ CREATE POLICY "Hosts can update their own study rooms"
                           key={ft}
                           type="button"
                           onClick={() => setFilterType(ft)}
-                          className={`h-9 px-4 rounded-full text-[13px] font-medium shrink-0 inline-flex items-center gap-2 transition-[background-color,color,border-color,transform] duration-250 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
+                          className={`h-9 px-4 rounded-full text-[13px] font-medium shrink-0 inline-flex items-center gap-2 transition-[background-color,color,border-color,transform] duration-250 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] ${
                             isSelected
-                              ? 'bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] font-semibold'
+                              ? 'bg-white/[0.12] border border-white/[0.24] text-white font-semibold'
                               : 'bg-white/[0.04] border border-white/[0.1] text-white/70 hover:text-white hover:bg-white/[0.08]'
                           }`}
                         >
                           <span>{label}</span>
-                          <span className={`font-mono text-[12px] ${isSelected ? 'text-[#0A0A0B]/80' : 'text-white/50'}`}>
+                          <span className={`font-mono text-[12px] ${isSelected ? 'text-white/80' : 'text-white/50'}`}>
                             {count}
                           </span>
                         </button>
@@ -1394,15 +1394,15 @@ CREATE POLICY "Hosts can update their own study rooms"
                           setCreateRoomData({ name: '', description: '', password: '', max_capacity: 4 });
                           setIsCreateModalOpen(true);
                         }}
-                        className="h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[14px] font-semibold flex items-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150"
+                        className="h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.14] text-white text-[14px] font-medium flex items-center gap-2 cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
                       >
-                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                        <Plus className="w-4 h-4 shrink-0" strokeWidth={2} />
                         <span>Create room</span>
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="border-t border-white/[0.08] min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:gap-x-8">
+                  <div className="border-t border-white/[0.08]">
                     {filteredExplorerRooms.map((room, idx) => {
                       const isMember = myGroups.some((g) => g.id === room.id) || room.host_id === user?.id;
                       const isHost = room.host_id === user?.id;
@@ -1506,7 +1506,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 disabled
                                 aria-disabled="true"
                                 aria-label={`${room.name} is full, ${memberCount} of ${maxCapacity} members${room.is_private ? ', protected' : ''}`}
-                                className="h-10 min-w-[72px] px-4 rounded-[12px] bg-white/[0.04] border border-white/[0.08] text-[14px] font-medium text-white/40 cursor-not-allowed"
+                                className="h-[34px] min-w-[68px] px-4 rounded-full bg-white/[0.04] border border-white/[0.08] text-[14px] font-medium text-white/40 cursor-not-allowed"
                               >
                                 Full
                               </button>
@@ -1518,7 +1518,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                   handleJoinClick(room);
                                 }}
                                 aria-label={`Join ${room.name}, ${memberCount} of ${maxCapacity} members${room.is_private ? ', protected' : ''}`}
-                                className="h-10 min-w-[72px] px-4 rounded-[12px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[14px] font-semibold cursor-pointer group-hover:brightness-110 hover:brightness-110 active:scale-[0.97] transition-[filter,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                                className="h-[34px] min-w-[68px] px-4 rounded-full bg-transparent border border-white/[0.14] text-white text-[14px] font-medium cursor-pointer hover:border-[#E8C46A] hover:text-[#E8C46A] active:border-[#E8C46A] active:text-[#E8C46A] transition-[border-color,color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
                               >
                                 Join
                               </button>
@@ -1579,10 +1579,10 @@ CREATE POLICY "Hosts can update their own study rooms"
                       fetchExplorerRooms(explorerRooms.length === 0);
                       setIsExploreView(true);
                     }}
-                    className="w-full md:w-auto h-12 md:h-11 px-5 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_20px_rgba(230,193,90,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                    className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
                     title="Explore rooms"
                   >
-                    <Compass className="w-4 h-4 stroke-[2.25]" />
+                    <Compass className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
                     <span>Explore rooms</span>
                   </button>
                 </div>
@@ -1642,23 +1642,23 @@ CREATE POLICY "Hosts can update their own study rooms"
                     <p className="text-[15px] md:text-[16px] text-white/65 max-w-sm mt-2 leading-relaxed relative z-10">
                       You haven&apos;t joined or hosted any focus rooms yet. Explore active rooms or create your own.
                     </p>
-                    <div className="mt-7 w-full sm:w-auto relative z-10">
+                    <div className="mt-7 w-auto relative z-10">
                       <button
                         type="button"
                         onClick={() => {
                           fetchExplorerRooms(explorerRooms.length === 0);
                           setIsExploreView(true);
                         }}
-                        className="w-full sm:w-auto h-12 md:h-11 px-6 rounded-[14px] bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[15px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 active:scale-[0.98] transition-[filter,transform] duration-150 shadow-[0_6px_24px_rgba(230,193,90,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
+                        className="w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]"
                       >
-                        <Compass className="w-4 h-4 stroke-[2.25]" />
+                        <Compass className="w-4 h-4 text-[#E8C46A] shrink-0" strokeWidth={2} />
                         <span>Explore rooms</span>
                       </button>
                     </div>
                   </div>
                 ) : (
                   /* Borderless Hairline List */
-                  <div className="border-t border-white/[0.08] min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:gap-x-8">
+                  <div className="border-t border-white/[0.08]">
                     {myGroups.map((room, idx) => {
                       const isHost = room.host_id === user?.id;
                       const shortCode = room.short_code || room.id.slice(0, 6).toUpperCase();
