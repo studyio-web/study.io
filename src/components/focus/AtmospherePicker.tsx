@@ -1,12 +1,12 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import {
   Check,
-  X,
   Music,
   CloudRain,
   Flame,
   Headphones,
   Radio,
+  Volume2,
   VolumeX,
   Loader2,
 } from 'lucide-react';
@@ -24,7 +24,8 @@ export function AtmospherePicker({
   onClose,
   triggerButtonRef,
 }: AtmospherePickerProps) {
-  const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [anchorStyle, setAnchorStyle] = useState<React.CSSProperties>({});
 
   const {
     ambientSound,
@@ -37,19 +38,38 @@ export function AtmospherePicker({
     options,
   } = useAtmosphere();
 
-  // Warm up audio files when opened
+  // Warm up audio files and position drop-up above trigger button
   useEffect(() => {
-    if (isOpen) {
-      preloadAll();
-    }
-  }, [isOpen, preloadAll]);
+    if (!isOpen) return;
+    preloadAll();
 
-  // Return focus to trigger button when closed
+    const updateAnchor = () => {
+      const rect = triggerButtonRef?.current?.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const width = Math.min(248, vw - 24);
+      if (rect) {
+        const left = Math.max(12, Math.min(vw - width - 12, rect.left + rect.width / 2 - width / 2));
+        const bottom = Math.max(16, vh - rect.top + 10);
+        setAnchorStyle({ left: `${left}px`, bottom: `${bottom}px`, width: `${width}px` });
+      } else {
+        setAnchorStyle({
+          left: '50%',
+          bottom: '76px',
+          transform: 'translateX(-50%)',
+          width: `${width}px`,
+        });
+      }
+    };
+
+    updateAnchor();
+    window.addEventListener('resize', updateAnchor);
+    return () => window.removeEventListener('resize', updateAnchor);
+  }, [isOpen, preloadAll, triggerButtonRef]);
+
   const handleClose = useCallback(() => {
     onClose();
-    if (triggerButtonRef?.current) {
-      triggerButtonRef.current.focus();
-    }
+    triggerButtonRef?.current?.focus();
   }, [onClose, triggerButtonRef]);
 
   // Android Hardware Back Button dismissal
@@ -74,33 +94,29 @@ export function AtmospherePicker({
       }
 
       const activeElement = document.activeElement;
-      const currentIndex = cardRefs.current.findIndex((el) => el === activeElement);
+      const currentIndex = rowRefs.current.findIndex((el) => el === activeElement);
       if (currentIndex === -1) return;
 
       const total = options.length;
-      let nextIndex = -1;
-
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        nextIndex = (currentIndex + 1) % total;
+        e.stopPropagation();
+        rowRefs.current[(currentIndex + 1) % total]?.focus();
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        nextIndex = (currentIndex - 1 + total) % total;
-      }
-
-      if (nextIndex !== -1 && cardRefs.current[nextIndex]) {
-        cardRefs.current[nextIndex]?.focus();
+        e.stopPropagation();
+        rowRefs.current[(currentIndex - 1 + total) % total]?.focus();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, handleClose, options.length]);
 
   if (!isOpen) return null;
 
   const renderIcon = (id: AtmosphereSoundId, isSelected: boolean) => {
-    const iconClass = `w-[18px] h-[18px] stroke-[1.75] shrink-0 transition-colors duration-150 motion-reduce:transition-none ${
+    const iconClass = `w-4 h-4 shrink-0 transition-colors duration-150 ${
       isSelected ? 'text-[#E8C46A]' : 'text-white/55'
     }`;
 
@@ -125,96 +141,71 @@ export function AtmospherePicker({
 
   return (
     <>
-      {/* Plain dimmed scrim without blur */}
+      {/* Transparent outside-click catcher */}
+      <div className="fixed inset-0 z-40" onClick={handleClose} />
+
+      {/* Compact Drop-up List */}
       <div
-        className="fixed inset-0 z-50 bg-black/60 pointer-events-auto transition-opacity duration-150 motion-reduce:transition-none"
-        onClick={handleClose}
-      />
+        role="dialog"
+        aria-label="Atmosphere soundscapes"
+        style={anchorStyle}
+        className="fixed z-50 rounded-2xl bg-[#0E0E10] border border-white/[0.1] shadow-2xl p-2 text-white max-h-[min(70dvh,380px)] overflow-y-auto overscroll-contain animate-in fade-in slide-in-from-bottom-2 duration-150 motion-reduce:animate-none"
+      >
+        <div className="flex flex-col gap-0.5">
+          {options.map((opt: AtmosphereOption, index: number) => {
+            const isSelected = ambientSound === opt.id;
+            const isOptionLoading =
+              isAmbientLoading && (ambientLoadingSound === opt.id || (isSelected && !ambientLoadingSound));
 
-      {/* Panel: bottom sheet on phones, centered max-560px on desktop */}
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 pointer-events-none">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Atmosphere soundscapes"
-          className="pointer-events-auto relative w-full sm:max-w-[560px] max-h-[85dvh] sm:max-h-[min(88dvh,560px)] flex flex-col rounded-t-[24px] sm:rounded-[20px] bg-[#0E0E10] border border-white/[0.08] text-white overflow-hidden p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pb-6 animate-in fade-in slide-in-from-bottom-3 sm:slide-in-from-bottom-0 duration-150 motion-reduce:animate-none"
-        >
-          {/* Header */}
-          <div className="shrink-0 flex items-center justify-between pb-3 mb-4 border-b border-white/[0.08]">
-            <h3 className="text-[15px] font-sans font-medium text-[#E8C46A] tracking-normal">
-              Atmosphere
-            </h3>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="min-w-[44px] min-h-[44px] -mr-2 rounded-full text-white/55 hover:text-white hover:bg-white/[0.06] transition-colors duration-150 motion-reduce:transition-none flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-              aria-label="Close atmosphere picker"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+            return (
+              <button
+                key={opt.id}
+                ref={(el) => {
+                  rowRefs.current[index] = el;
+                }}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => selectAtmosphere(opt.id)}
+                className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] ${
+                  isSelected
+                    ? 'bg-white/[0.08] text-white font-medium'
+                    : 'text-white/75 hover:text-white hover:bg-white/[0.04]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {renderIcon(opt.id, isSelected)}
+                  <span className="text-[13px] font-sans truncate">{opt.label}</span>
+                </div>
 
-          {/* Hairline-separated sound list */}
-          <div className="flex-1 overflow-y-auto overscroll-contain pr-0.5">
-            <div className="border-t border-white/[0.08] divide-y divide-white/[0.08]">
-              {options.map((opt: AtmosphereOption, index: number) => {
-                const isSelected = ambientSound === opt.id;
-                const isOptionLoading =
-                  isAmbientLoading && (ambientLoadingSound === opt.id || (isSelected && !ambientLoadingSound));
-                const showVolume = isSelected && opt.id !== 'none';
-
-                return (
-                  <div key={opt.id} className="py-1">
-                    <button
-                      ref={(el) => {
-                        cardRefs.current[index] = el;
-                      }}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => selectAtmosphere(opt.id)}
-                      className="w-full min-h-[48px] py-2.5 px-1 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/[0.03] transition-colors duration-150 motion-reduce:transition-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {renderIcon(opt.id, isSelected)}
-                        <span
-                          className={`text-[15px] font-sans tracking-normal truncate ${
-                            isSelected ? 'text-[#E8C46A] font-medium' : 'text-white/90 font-normal'
-                          }`}
-                        >
-                          {opt.label}
-                        </span>
-                      </div>
-
-                      {isOptionLoading ? (
-                        <Loader2 className="w-4 h-4 text-[#E8C46A] animate-spin shrink-0" />
-                      ) : isSelected ? (
-                        <Check className="w-4 h-4 text-[#E8C46A] shrink-0" />
-                      ) : null}
-                    </button>
-
-                    {showVolume && (
-                      <div className="pb-3 pt-1 px-1 pl-8 flex items-center gap-3">
-                        <input
-                          type="range"
-                          min="0"
-                          max="1"
-                          step="0.01"
-                          value={ambientVolume}
-                          onChange={(e) => setVolume(parseFloat(e.target.value))}
-                          className="flex-1 h-1 bg-white/15 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[#E8C46A] [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[#E8C46A] [&::-moz-range-thumb]:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
-                          aria-label={`${opt.label} volume`}
-                        />
-                        <span className="font-mono tabular-nums text-[13px] text-white/60 w-10 text-right shrink-0">
-                          {Math.round(ambientVolume * 100)}%
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                {isOptionLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 text-[#E8C46A] animate-spin shrink-0" />
+                ) : isSelected ? (
+                  <Check className="w-3.5 h-3.5 text-[#E8C46A] shrink-0" />
+                ) : null}
+              </button>
+            );
+          })}
         </div>
+
+        {/* Volume Slider when a sound is active */}
+        {ambientSound !== 'none' && (
+          <div className="mt-2 pt-2.5 px-2 pb-1 border-t border-white/[0.08] flex items-center gap-2.5">
+            <Volume2 className="w-3.5 h-3.5 text-white/55 shrink-0" />
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={ambientVolume}
+              onChange={(e) => setVolume(parseFloat(e.target.value))}
+              className="flex-1 h-1 bg-white/15 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[#E8C46A] [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[#E8C46A] [&::-moz-range-thumb]:cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]"
+              aria-label="Atmosphere Volume"
+            />
+            <span className="font-mono tabular-nums text-[12px] text-white/60 w-9 text-right shrink-0">
+              {Math.round(ambientVolume * 100)}%
+            </span>
+          </div>
+        )}
       </div>
     </>
   );

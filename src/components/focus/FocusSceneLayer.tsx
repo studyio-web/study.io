@@ -48,6 +48,7 @@ function FocusSceneLayerComponent({
 }: FocusSceneLayerProps) {
   const [currentScene, setCurrentScene] = useState<string>(sceneId);
   const [previousScene, setPreviousScene] = useState<string | null>(null);
+  const currentSceneRef = React.useRef<string>(sceneId);
 
   // Pause animations when document tab is hidden to save 100% of GPU/battery
   const [isPageHidden, setIsPageHidden] = useState(false);
@@ -59,9 +60,12 @@ function FocusSceneLayerComponent({
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, []);
 
-  // Smoothly cross-fade when sceneId changes
+  // Smoothly cross-fade when sceneId changes (use ref so timer isn't cleared by currentScene update)
   useEffect(() => {
-    if (sceneId === currentScene) return;
+    if (sceneId === currentSceneRef.current) return;
+
+    const prev = currentSceneRef.current;
+    currentSceneRef.current = sceneId;
 
     if (!isAnimated) {
       setCurrentScene(sceneId);
@@ -69,7 +73,7 @@ function FocusSceneLayerComponent({
       return;
     }
 
-    setPreviousScene(currentScene);
+    setPreviousScene(prev);
     setCurrentScene(sceneId);
 
     const timer = setTimeout(() => {
@@ -77,7 +81,7 @@ function FocusSceneLayerComponent({
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [sceneId, currentScene, isAnimated]);
+  }, [sceneId, isAnimated]);
 
   // Clamp dim between 0 and 60
   const clampedDim = Math.max(0, Math.min(60, dim));
