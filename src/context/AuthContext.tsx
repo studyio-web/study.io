@@ -487,9 +487,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 (profile as any).onboarding_done ??
                 authUser.user_metadata?.onboarding_done ??
                 (profile.is_onboarded === true ||
-                  Boolean(profile.intro_completed_at) ||
-                  Boolean(profile.study_mode) ||
-                  (cleanHandle && cleanHandle.toLowerCase() !== 'scholar'))
+                  (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
               ),
               username_updated_at: profile.username_updated_at ?? (prev as any).username_updated_at,
               user_metadata: {
@@ -829,9 +827,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               prev.onboarding_done ??
               (prev.user_metadata as any)?.onboarding_done ??
               (data.is_onboarded === true ||
-                Boolean(data.intro_completed_at) ||
-                Boolean(data.study_mode) ||
-                (cleanHandle && cleanHandle.toLowerCase() !== 'scholar'))
+                (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
             ),
             username_updated_at: data.username_updated_at ?? (prev as any).username_updated_at,
             user_metadata: {
