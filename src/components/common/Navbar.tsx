@@ -745,11 +745,6 @@ export function Navbar({
                     </span>
                   )}
                 </div>
-                {scholarHandle && (
-                  <div className="text-[10px] text-[var(--text-dim)] font-mono truncate max-w-[80px]">
-                    @{scholarHandle}
-                  </div>
-                )}
               </div>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-[10px] font-extrabold font-mono leading-none text-[var(--text)]">

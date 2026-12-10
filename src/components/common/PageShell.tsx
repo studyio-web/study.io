@@ -21,7 +21,7 @@ interface PageFrameProps {
 export function PageFrame({ children, className = '' }: PageFrameProps) {
   return (
     <div
-      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-10 pt-3 md:pt-4 pb-28 text-white relative ${className}`}
+      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-10 pt-1 md:pt-2 pb-28 text-white relative ${className}`}
     >
       <div className="w-full max-w-[1280px] mx-auto flex flex-col gap-5 relative z-10">
         {children}
@@ -46,7 +46,7 @@ export function PageHeader({
   topSlot,
 }: PageHeaderProps) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-1.5">
       {topSlot}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div className="min-w-0">
