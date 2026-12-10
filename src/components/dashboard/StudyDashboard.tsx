@@ -16,6 +16,8 @@ import { SwipeTabContainer } from '../common/SwipeTabContainer';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { DevRankSwitcher } from '../common/DevRankSwitcher';
 import { useStudyMode } from '../../context/StudyModeContext';
+import { useIntro } from '../../context/IntroContext';
+import { OnboardingFlow } from '../onboarding/OnboardingFlow';
 import { setupNotificationListeners } from '../../lib/notifications';
 import { initPushNotifications } from '../../lib/pushNotifications';
 import { registerBackButtonHandler } from '../../lib/native-feel';
@@ -77,14 +79,10 @@ const RankSettlementModal = dynamic(
   { ssr: false }
 );
 
-const OnboardingFlow = dynamic(
-  () => import('../onboarding/OnboardingFlow').then((mod) => mod.OnboardingFlow),
-  { ssr: false }
-);
-
 export function StudyDashboard() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { needsOnboarding } = useStudyMode();
+  const { isOnboardingActive } = useIntro();
   useRankTheme(); // Hydrate CSS custom properties globally for current session
 
   // Seamlessly keep the URL aligned with /dashboard without triggering a router navigation delay on startup
@@ -355,10 +353,10 @@ export function StudyDashboard() {
         onDismiss={dismissXpNotification}
       />
 
-      {/* Full Dashboard Content (hidden during Focus Mode for zero background jank) */}
+      {/* Full Dashboard Content (hidden during Focus Mode or Onboarding for zero background flash) */}
       <div
         className="w-full flex flex-col items-center flex-1 min-h-0 overflow-hidden"
-        style={{ display: isFocusModeOpen ? 'none' : undefined }}
+        style={{ display: isFocusModeOpen || isOnboardingActive ? 'none' : undefined }}
       >
         {/* Top Navigation Bar (Hidden when inside an active study room) */}
         <Navbar
