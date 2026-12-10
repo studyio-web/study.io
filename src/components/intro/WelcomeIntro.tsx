@@ -154,14 +154,6 @@ export function WelcomeIntro({
           <Logo className="w-7 h-7 shrink-0" />
           <span className="text-base font-bold tracking-tight text-white">study.io</span>
         </div>
-
-        <button
-          type="button"
-          onClick={handleSkip}
-          className="min-w-[44px] min-h-[44px] px-3 inline-flex items-center justify-center text-sm font-semibold text-white/75 hover:text-white active:opacity-70 transition-opacity cursor-pointer"
-        >
-          Skip
-        </button>
       </header>
 
       {/* Center Slide Viewport */}
