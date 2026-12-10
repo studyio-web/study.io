@@ -51,6 +51,13 @@ export default function Home() {
     setIsMounted(true);
     try {
       (window as any).AndroidFullscreenBridge?.onPageLoaded?.();
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('auth') === '1') {
+        setIsAuthOpen(true);
+        params.delete('auth');
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
     } catch {}
   }, []);
 

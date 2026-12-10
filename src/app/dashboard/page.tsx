@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import nextDynamic from 'next/dynamic';
+import { Capacitor } from '@capacitor/core';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { Logo } from '../../components/Logo';
@@ -39,7 +40,15 @@ export default function DashboardPage() {
   useEffect(() => {
     // Only redirect once auth loading has settled and confirmed unauthenticated
     if (isMounted && !isLoading && !isAuthenticated && !hasCachedUser) {
-      router.replace('/login');
+      const isNative =
+        Capacitor.isNativePlatform() ||
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        Boolean(
+          navigator?.userAgent &&
+            (navigator.userAgent.includes('StudyIoNativeApp') ||
+              /StudyIoNativeApp/i.test(navigator.userAgent))
+        );
+      router.replace(isNative ? '/login' : '/');
     }
   }, [isMounted, isAuthenticated, isLoading, hasCachedUser, router]);
 

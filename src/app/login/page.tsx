@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../../context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { IntroductionAndLogin } from '../../components/common/IntroductionAndLogin';
@@ -11,9 +12,21 @@ export default function LoginPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
+  const [isNativeApp, setIsNativeApp] = useState(false);
 
   useEffect(() => {
     setIsMounted(true);
+    try {
+      const native =
+        Capacitor.isNativePlatform() ||
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        Boolean(
+          navigator?.userAgent &&
+            (navigator.userAgent.includes('StudyIoNativeApp') ||
+              /StudyIoNativeApp/i.test(navigator.userAgent))
+        );
+      setIsNativeApp(native);
+    } catch {}
   }, []);
 
   const hasCachedUser = hasValidCachedSession();
@@ -26,10 +39,15 @@ export default function LoginPage() {
   useEffect(() => {
     if (shouldRedirectToDashboard) {
       router.replace('/dashboard');
+      return;
     }
-  }, [shouldRedirectToDashboard, router]);
+    // On desktop/web browsers, never show the native /login screen; route to / with AuthModal
+    if (isMounted && !isNativeApp) {
+      router.replace('/?auth=1');
+    }
+  }, [shouldRedirectToDashboard, isMounted, isNativeApp, router]);
 
-  if (!isMounted || shouldRedirectToDashboard) {
+  if (!isMounted || shouldRedirectToDashboard || !isNativeApp) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
         <div className="flex flex-col items-center justify-center animate-pulse">

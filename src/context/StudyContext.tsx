@@ -816,7 +816,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const wasActive = localStorage.getItem('studyio_timer_is_active') === 'true' || localStorage.getItem('timer-is-active') === 'true';
         const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
         const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
-        return (wasActive && savedStart > 0) || (!isNaN(savedSec) && savedSec > 0);
+        const pausedZero = localStorage.getItem('studyio_timer_paused_zero') === 'true';
+        return (wasActive && savedStart > 0) || (!isNaN(savedSec) && savedSec > 0) || pausedZero;
       } catch { }
     }
     return false;
@@ -830,7 +831,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const wasActive = localStorage.getItem('studyio_timer_is_active') === 'true' || localStorage.getItem('timer-is-active') === 'true';
         const savedSec = parseInt(localStorage.getItem('studyio_timer_seconds') || '0', 10);
         const savedStart = parseInt(localStorage.getItem('studyio_timer_start_time') || '0', 10);
-        if (!wasActive && !isNaN(savedSec) && savedSec > 0) return true;
+        const pausedZero = localStorage.getItem('studyio_timer_paused_zero') === 'true';
+        if (!wasActive && ((!isNaN(savedSec) && savedSec > 0) || pausedZero)) return true;
         return false;
       } catch { }
     }
@@ -1607,6 +1609,21 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const lastTickTimeRef = useRef<number | null>(null);
   const clientSessionIdRef = useRef<string | null>(initialClientSessionId);
   const timerEngineRef = useRef<TimerSessionEngine>(new TimerSessionEngine());
+  const engineInitializedRef = useRef<boolean>(false);
+  if (!engineInitializedRef.current) {
+    engineInitializedRef.current = true;
+    if (initialStartTime !== null || initialAccumulated > 0 || (typeof window !== 'undefined' && localStorage.getItem('studyio_timer_paused_zero') === 'true')) {
+      timerEngineRef.current.restoreSession({
+        sessionId: initialClientSessionId || undefined,
+        mode: timerMode,
+        isStudying: true,
+        isPaused: initialStartTime === null,
+        startTime: initialStartTime,
+        accumulatedSeconds: initialAccumulated,
+        sessionCreatedAt: initialStartTime || Date.now(),
+      });
+    }
+  }
 
   const syncServerClockSafely = useCallback(async () => {
     const prevOffset = getServerClockOffset();
@@ -1968,8 +1985,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   // - Native Android, remote observer, or superseded tab: keep running session untouched.
   // - Web (desktop & mobile): auto-pause locally & send keepalive pause to server.
   useEffect(() => {
-    const handlePageHide = (event: PageTransitionEvent) => {
-      if (event.persisted) return;
+    const handlePageHide = (event: Event) => {
+      if ('persisted' in event && (event as PageTransitionEvent).persisted) return;
       if (!isStudyingRef.current) return;
 
       const serverNow = getServerNow();
@@ -1990,15 +2007,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       // Web tab close (desktop & mobile): auto-pause locally & send keepalive pause to server
       if (isPausedRef.current) return;
+      isPausedRef.current = true;
+      startTimeRef.current = null;
+      accumulatedSecondsRef.current = actualElapsed;
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
       try {
         localStorage.setItem('timer-is-active', 'false');
         localStorage.setItem('studyio_timer_is_active', 'false');
         localStorage.setItem('studyio_timer_seconds', String(actualElapsed));
         localStorage.setItem('studyio_timer_mode', timerMode);
         localStorage.removeItem('studyio_timer_start_time');
+        if (actualElapsed <= 0) {
+          localStorage.setItem('studyio_timer_paused_zero', 'true');
+        } else {
+          localStorage.removeItem('studyio_timer_paused_zero');
+        }
         if (clientSessionIdRef.current) {
           localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
+        localStorage.removeItem('studyio_timer_paused_zero');
       } catch { }
 
       if (clientSessionIdRef.current && typeof navigator !== 'undefined' && navigator.onLine) {
@@ -2014,7 +2044,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify({
               action: 'pause',
               session_id: clientSessionIdRef.current,
-              expected_version: sessionVersionRef.current || 1,
               event_id: `tab_close_pause_${clientSessionIdRef.current}_${Date.now()}`,
               client_ts: new Date(serverNow).toISOString(),
               device_id: getDeviceId(),
@@ -2025,7 +2054,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
 
     window.addEventListener('pagehide', handlePageHide);
-    return () => window.removeEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+    };
   }, [timerMode, user?.id, realtimeUserId, subjects, selectedSubjectId]);
 
   // Global app-wide Realtime Presence so Study Rooms see when a member is Online
@@ -2164,6 +2197,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('studyio_timer_start_time');
       localStorage.removeItem('studyio_timer_is_active');
       localStorage.removeItem('studyio_is_active');
+      localStorage.removeItem('studyio_timer_paused_zero');
     } catch (e) {
       console.warn('Failed to clear timer state from localStorage:', e);
     }
@@ -3452,6 +3486,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('studyio_timer_session_id', engineStart.sessionId);
         localStorage.removeItem('studyio_timer_is_remote');
         localStorage.removeItem('studyio_remote_ultra_active');
+        localStorage.removeItem('studyio_timer_paused_zero');
       } catch { }
     }
     soundFx.playStartChime();
@@ -3526,6 +3561,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (clientSessionIdRef.current) {
           localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
+        localStorage.removeItem('studyio_timer_paused_zero');
       } catch { }
     }
     soundFx.playStopChime();
@@ -3608,6 +3644,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         if (clientSessionIdRef.current) {
           localStorage.setItem('studyio_timer_session_id', clientSessionIdRef.current);
         }
+        localStorage.removeItem('studyio_timer_paused_zero');
       } catch { }
     }
     setPomodoroCompletedPhase(null);

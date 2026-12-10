@@ -583,14 +583,26 @@ export function Navbar({
 
             {/* Sign In Button (if not authenticated or account is not a verified real user) */}
             {!isAuthenticated || !isRealUserAccount(user?.id) ? (
-              <Link
-                href="/login"
-                className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-[var(--accent-contrast)] font-bold text-xs transition-all hover:scale-105 active:scale-95 flex-shrink-0 font-hud tracking-wider"
-                style={{ background: 'var(--accent)', boxShadow: `0 0 14px ${theme.glow}` }}
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>SIGN IN</span>
-              </Link>
+              onOpenAuth ? (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-[var(--accent-contrast)] font-bold text-xs transition-all hover:scale-105 active:scale-95 flex-shrink-0 font-hud tracking-wider cursor-pointer"
+                  style={{ background: 'var(--accent)', boxShadow: `0 0 14px ${theme.glow}` }}
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>SIGN IN</span>
+                </button>
+              ) : (
+                <Link
+                  href="/?auth=1"
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-[var(--accent-contrast)] font-bold text-xs transition-all hover:scale-105 active:scale-95 flex-shrink-0 font-hud tracking-wider"
+                  style={{ background: 'var(--accent)', boxShadow: `0 0 14px ${theme.glow}` }}
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>SIGN IN</span>
+                </Link>
+              )
             ) : (
               <div className="flex items-center gap-2">
                 {/* Streak Pill */}

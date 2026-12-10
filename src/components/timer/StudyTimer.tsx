@@ -1264,11 +1264,20 @@ export function StudyTimer() {
         splitCount: splitPayloads.length,
       });
 
-      // Pre-flight check: if this session or an identical session in this exact time window was already saved locally
+      // Pre-flight check: if this exact session or an untagged duplicate in this exact time window was already saved locally
       const isAlreadyRecorded =
         (currentClientSessionId && savedSessionKeysRef.current.has(currentClientSessionId)) ||
         (currentClientSessionId && sessions.some(s => s.client_session_id === currentClientSessionId)) ||
         sessions.some(s => {
+          // Never treat a session with a different explicit client_session_id as a duplicate
+          if (
+            s.client_session_id &&
+            currentClientSessionId &&
+            s.client_session_id !== currentClientSessionId &&
+            !s.client_session_id.startsWith(`${currentClientSessionId}:`)
+          ) {
+            return false;
+          }
           const sStart = new Date(s.startTime || (s as any).started_at || 0).getTime();
           const sSub = ((s.subjectId || '') + '::' + (s.subjectName || '')).trim().toLowerCase();
           const targetSub = ((selectedSub?.id || '') + '::' + (selectedSub?.name || '')).trim().toLowerCase();
