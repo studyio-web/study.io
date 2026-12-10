@@ -649,35 +649,6 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                     </>
                   )}
                 </Link>
-
-                <div className="inline-flex items-center p-1 bg-fg/[0.03] border border-fg/[0.07] rounded-xl gap-1 relative overflow-x-auto max-w-full shadow-card">
-                  {(
-                    [
-                      { label: 'This Month', value: 'month' },
-                      { label: 'Today', value: 'today' },
-                    ] as const
-                  ).map((tab) => {
-                    const isActive = timeframe === tab.value;
-                    return (
-                      <button
-                        key={tab.value}
-                        type="button"
-                        onClick={() => setTimeframe(tab.value)}
-                        className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer shrink-0 z-10 ${isActive ? 'text-[var(--text)] font-semibold' : 'text-[var(--text-dim)] hover:text-[var(--text)]'
-                          }`}
-                      >
-                        {isActive && (
-                          <motion.div
-                            layoutId="leaderboard-period-pill"
-                            className="absolute inset-0 bg-fg/[0.1] [[data-theme='paper']_&]:bg-[var(--surface)] border border-fg/[0.15] [[data-theme='paper']_&]:border-[var(--border-strong)] rounded-lg shadow-card -z-10"
-                            transition={{ type: 'tween', duration: 0.18, ease: 'easeOut' }}
-                          />
-                        )}
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             </div>
 
