@@ -2342,30 +2342,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     accumulatedSecondsRef.current = actualElapsed;
 
-    // 4-hour idle check
-    if (actualElapsed >= 14400 && !idleCheckFiredRef.current && timerMode !== 'pomodoro') {
-      idleCheckFiredRef.current = true;
-      if (actualElapsed > 14405) {
-        accumulatedSecondsRef.current = 14400;
-        actualElapsed = 14400;
-        setElapsedSeconds(14400);
-        startTimeRef.current = serverNow - (14400 * 1000);
-      }
-      setIsIdleCheckActive(true);
-      notify('idle_check');
-      if (pauseTimerRef.current) {
-        pauseTimerRef.current();
-      } else {
-        setIsPaused(true);
-        if (timerIntervalRef.current) {
-          clearInterval(timerIntervalRef.current);
-          timerIntervalRef.current = null;
-        }
-        startTimeRef.current = null;
-      }
-      return actualElapsed;
-    }
-
     // Pomodoro target check
     if (timerMode === 'pomodoro') {
       const target = pomodoroPhase === 'work' ? pomodoroWorkDuration : pomodoroBreakDuration;
