@@ -48,6 +48,8 @@ class TimerForegroundService : Service() {
             isUltra: Boolean = false,
             isUninstallShield: Boolean = false
         ) {
+            // Disabled: the BlockedAppActivity popup alone is sufficient without a heads-up notification.
+            return
             try {
                 val title = if (isUninstallShield) "Settings & Deletion Locked" else "Blocked by Study.io"
                 val text = when {
