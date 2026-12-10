@@ -45,8 +45,18 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
       }
     });
 
+    const handleOAuthError = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      setIsLoading(false);
+      if (detail?.message) {
+        setErrorMsg(String(detail.message));
+      }
+    };
+    window.addEventListener('studyio:oauth-error', handleOAuthError);
+
     return () => {
       subscription.unsubscribe();
+      window.removeEventListener('studyio:oauth-error', handleOAuthError);
     };
   }, [onSuccess, router]);
 
@@ -72,6 +82,11 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
           },
         },
       });
+
+      // Flush WebView cookies immediately on Android so PKCE code_verifier is persisted before Custom Tab opens
+      try {
+        (window as any).AndroidFullscreenBridge?.flushCookies?.();
+      } catch {}
 
       if (error) {
         console.error('Google sign-in error:', error.message);

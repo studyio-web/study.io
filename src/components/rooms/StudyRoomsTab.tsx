@@ -1218,18 +1218,16 @@ CREATE POLICY "Hosts can update their own study rooms"
             <PageHeader
               title="Explore Rooms"
               subtitle="Discover available focus halls to join, or launch a new room."
-              topSlot={
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setIsExploreView(false)}
-                    aria-label="Back to rooms"
-                    className="inline-flex items-center gap-1.5 h-8 px-2.5 -ml-2.5 rounded-xl text-[14px] font-medium text-white/70 hover:text-white hover:bg-white/[0.05] active:scale-[0.98] transition-[background-color,color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Rooms</span>
-                  </button>
-                </div>
+              titlePrefix={
+                <button
+                  type="button"
+                  onClick={() => setIsExploreView(false)}
+                  aria-label="Back to rooms"
+                  title="Back to rooms"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/75 hover:text-white active:scale-95 transition-[background-color,color,transform] duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
               }
               mobileAction={
                 <button

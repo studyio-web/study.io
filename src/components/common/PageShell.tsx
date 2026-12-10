@@ -36,6 +36,7 @@ interface PageHeaderProps {
   mobileAction?: React.ReactNode;
   actions?: React.ReactNode;
   topSlot?: React.ReactNode;
+  titlePrefix?: React.ReactNode;
 }
 
 export function PageHeader({
@@ -44,6 +45,7 @@ export function PageHeader({
   mobileAction,
   actions,
   topSlot,
+  titlePrefix,
 }: PageHeaderProps) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -51,9 +53,12 @@ export function PageHeader({
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-white">
-              {title}
-            </h1>
+            <div className="flex items-center gap-2.5 min-w-0">
+              {titlePrefix}
+              <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-white">
+                {title}
+              </h1>
+            </div>
             {mobileAction}
           </div>
           {subtitle && (

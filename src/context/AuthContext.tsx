@@ -708,6 +708,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               console.error('[Capacitor] Client exchangeCodeForSession error:', error.message);
               oauthInProgressRef.current = false;
               setIsLoading(false);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('studyio:oauth-error', { detail: { message: error.message } }));
+              }
               return;
             }
 
