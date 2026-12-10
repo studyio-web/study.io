@@ -407,19 +407,6 @@ export function FocusModeModal() {
           isolation: 'isolate',
         }}
       >
-        {/* Soft GPU-accelerated ambient glow layer behind clock (only for living scenes) */}
-        {activeSceneId !== 'default' && (
-          <div
-            className="absolute inset-0 -z-10 pointer-events-none scale-125 transition-colors duration-500 ease-out"
-            style={{
-              backgroundColor: sceneGlow,
-              maskImage: 'radial-gradient(ellipse 65% 45% at 50% 50%, black 0%, transparent 70%)',
-              WebkitMaskImage: 'radial-gradient(ellipse 65% 45% at 50% 50%, black 0%, transparent 70%)',
-              opacity: 0.45,
-            }}
-          />
-        )}
-
         {/* Mode Tag (Pomodoro / Countdown) positioned above without offsetting vertical center */}
         {isUltraStrict ? null : timerMode === 'pomodoro' ? (
           <div className="absolute bottom-full mb-3.5 landscape:mb-2 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-xs sm:text-sm font-bold text-white/90 tracking-[0.25em] uppercase shadow-md whitespace-nowrap left-1/2 -translate-x-1/2">
@@ -438,8 +425,6 @@ export function FocusModeModal() {
             fontFamily: "'Space Grotesk', var(--font-hud), sans-serif",
             fontSize: 'clamp(5rem, min(14.5vw, 25vh), 13.5rem)',
             letterSpacing: '-0.035em',
-            textShadow: '0 4px 24px rgba(0,0,0,0.95), 0 2px 8px rgba(0,0,0,0.9), 0 0 45px rgba(0,0,0,0.7)',
-            filter: 'drop-shadow(0 6px 18px rgba(0,0,0,0.75))',
             transition: 'font-size 0.3s ease',
           }}
         >
