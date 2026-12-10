@@ -5,6 +5,7 @@ import nextDynamic from 'next/dynamic';
 import { Capacitor } from '@capacitor/core';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { getSupabase } from '../../lib/supabase';
 import { Logo } from '../../components/Logo';
 import { hasValidCachedSession } from '../../lib/userCache';
 
@@ -38,8 +39,18 @@ export default function DashboardPage() {
   const hasCachedUser = isMounted && hasValidCachedSession();
 
   useEffect(() => {
-    // Only redirect once auth loading has settled and confirmed unauthenticated
-    if (isMounted && !isLoading && !isAuthenticated && !hasCachedUser) {
+    // Only redirect once auth loading has settled AND a direct getSession() check confirms no active session
+    if (!isMounted || isLoading || isAuthenticated || hasCachedUser) return;
+    let cancelled = false;
+    const verifyAndRedirect = async () => {
+      try {
+        const supabase = getSupabase();
+        if (supabase) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.user || cancelled) return;
+        }
+      } catch {}
+      if (cancelled) return;
       const isNative =
         Capacitor.isNativePlatform() ||
         Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
@@ -49,7 +60,14 @@ export default function DashboardPage() {
               /StudyIoNativeApp/i.test(navigator.userAgent))
         );
       router.replace(isNative ? '/login' : '/');
-    }
+    };
+    const timer = setTimeout(() => {
+      void verifyAndRedirect();
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [isMounted, isAuthenticated, isLoading, hasCachedUser, router]);
 
   // Show app splash during SSR/hydration or while verifying session without cache

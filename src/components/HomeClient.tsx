@@ -122,8 +122,9 @@ export function HomeClient({ initialIsNativeApp = false }: { initialIsNativeApp?
   }
 
   // Loading state while verifying stored session (skip when cached state exists)
+  const hasSbCookie = typeof document !== 'undefined' && document.cookie.includes('sb-');
   if (isLoading && !hasCachedUser) {
-    if (isNativeApp) {
+    if (isNativeApp || hasSbCookie) {
       return (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
           <div className="flex flex-col items-center justify-center animate-pulse">
