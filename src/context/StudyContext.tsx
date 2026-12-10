@@ -2547,8 +2547,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }).catch(() => { });
         }
 
-        fetchAuthoritativeServerTime().then(serverNow => {
-          syncTimerWithServerTime(serverNow);
+        syncServerClockSafely().then(() => {
+          void syncTimerWithServerTime();
         }).catch(() => { });
       }
     };
