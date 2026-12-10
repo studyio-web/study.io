@@ -80,18 +80,6 @@ export function StudyModeOnboarding() {
         paddingRight: 'max(env(safe-area-inset-right, 16px), 16px)',
       }}
     >
-      {/* Top Skip Bar */}
-      <header className="w-full max-w-2xl mx-auto flex items-center justify-end min-h-[44px] shrink-0">
-        <button
-          type="button"
-          onClick={handleSkip}
-          disabled={isSubmitting}
-          className="min-w-[44px] min-h-[44px] px-3 inline-flex items-center justify-center text-sm font-semibold text-white/75 hover:text-white active:opacity-70 transition-opacity cursor-pointer"
-        >
-          Skip
-        </button>
-      </header>
-
       <motion.div
         initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, transform: 'translateY(10px)' }}
         animate={{ opacity: 1, transform: 'translateY(0px)' }}
