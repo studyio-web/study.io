@@ -654,7 +654,7 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                   {(
                     [
                       { label: 'This Month', value: 'month' },
-                      { label: 'All Time', value: 'all' },
+                      { label: 'Today', value: 'today' },
                     ] as const
                   ).map((tab) => {
                     const isActive = timeframe === tab.value;
