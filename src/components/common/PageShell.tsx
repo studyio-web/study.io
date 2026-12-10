@@ -21,9 +21,9 @@ interface PageFrameProps {
 export function PageFrame({ children, className = '' }: PageFrameProps) {
   return (
     <div
-      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-8 pt-8 md:pt-9 pb-28 text-white relative ${className}`}
+      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-10 pt-3 md:pt-4 pb-28 text-white relative ${className}`}
     >
-      <div className="w-full max-w-[960px] mx-auto flex flex-col gap-6 relative z-10">
+      <div className="w-full max-w-[1280px] mx-auto flex flex-col gap-5 relative z-10">
         {children}
       </div>
     </div>

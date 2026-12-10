@@ -35,11 +35,13 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_IN') {
-        setIsLoading(false);
         if (onSuccess) {
           onSuccess();
         }
-        router.replace('/dashboard');
+        // When already on '/', HomeClient transitions directly into preloaded StudyDashboard with zero route flash
+        if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+          router.replace('/dashboard');
+        }
       }
     });
 

@@ -717,13 +717,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
-              await syncSupabaseProfile(supabase, data.session.user, {
+              oauthInProgressRef.current = false;
+              setIsLoading(false);
+              void syncSupabaseProfile(supabase, data.session.user, {
                 accessToken: data.session.access_token,
                 isFreshSignIn: true,
               });
-              oauthInProgressRef.current = false;
-              setIsLoading(false);
-              window.location.replace('/dashboard');
+              if (typeof window !== 'undefined' && window.location.pathname === '/') {
+                try {
+                  window.history.replaceState({}, '', '/dashboard');
+                } catch {}
+              }
               return;
             }
           }
@@ -752,13 +756,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
-              await syncSupabaseProfile(supabase, data.session.user, {
+              oauthInProgressRef.current = false;
+              setIsLoading(false);
+              void syncSupabaseProfile(supabase, data.session.user, {
                 accessToken: data.session.access_token,
                 isFreshSignIn: true,
               });
-              oauthInProgressRef.current = false;
-              setIsLoading(false);
-              window.location.replace('/dashboard');
+              if (typeof window !== 'undefined' && window.location.pathname === '/') {
+                try {
+                  window.history.replaceState({}, '', '/dashboard');
+                } catch {}
+              }
               return;
             }
             oauthInProgressRef.current = false;
