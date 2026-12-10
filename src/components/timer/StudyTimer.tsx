@@ -2901,8 +2901,8 @@ export function StudyTimer() {
           ) : isUltraStrict ? (
             /* Ultra Strict Session Running: No Stop, Pause, or Reset buttons until countdown completes */
             <div className="flex items-center justify-center w-[min(280px,85vw)] sm:w-[260px]">
-              <div className="w-full h-[52px] rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-hud text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 select-none shadow-[0_0_15px_rgba(16,185,129,0.15)]">
-                <Lock className="w-4 h-4 shrink-0 text-emerald-400 animate-pulse" />
+              <div className="w-full h-[52px] rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-400 font-hud text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 select-none shadow-[0_0_15px_rgba(244,63,94,0.18)]">
+                <Lock className="w-4 h-4 shrink-0 text-rose-400 animate-pulse" />
                 <span>Ultra Focus • Locked</span>
               </div>
             </div>
@@ -3129,7 +3129,7 @@ export function StudyTimer() {
                   : (isUltraStrict ? 'Ultra Strict Mode (Full Lockdown)' : 'Strict Mode')
               }
             >
-              <Shield className={`w-3.5 h-3.5 shrink-0 ${isStrictMode ? 'text-emerald-400' : 'text-[var(--text-dim)]'}`} />
+              <Shield className={`w-3.5 h-3.5 shrink-0 ${isStrictMode ? (isUltraStrict ? 'text-rose-400' : 'text-emerald-400') : 'text-[var(--text-dim)]'}`} />
               <span>
                 {isUltraStrict && isStrictMode
                   ? 'Ultra: ON'

@@ -954,7 +954,7 @@ export function AndroidPremiumView({
           {/* Button Text without any icons */}
           <span className="relative z-10">
             {isPremium
-              ? 'Active Scholar · Manage Plan'
+              ? "You're Premium"
               : `Start Pro · ${selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}`}
           </span>
         </button>
