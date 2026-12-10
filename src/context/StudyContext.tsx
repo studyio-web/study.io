@@ -1625,23 +1625,37 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const syncClockInFlightRef = useRef<Promise<number> | null>(null);
   const syncServerClockSafely = useCallback(async () => {
-    const prevOffset = getServerClockOffset();
-    const nextOffset = await syncServerClockOffset();
-    const deltaOffset = nextOffset - prevOffset;
-    if (deltaOffset !== 0) {
-      if (startTimeRef.current !== null) {
-        startTimeRef.current += deltaOffset;
-        try {
-          localStorage.setItem('studyio_timer_start_time', String(startTimeRef.current));
-        } catch { }
-      }
-      if (sessionStartTimeRef.current) {
-        sessionStartTimeRef.current = new Date(sessionStartTimeRef.current.getTime() + deltaOffset);
-      }
-      timerEngineRef.current.shiftClockOffset(deltaOffset);
+    if (syncClockInFlightRef.current) {
+      return syncClockInFlightRef.current;
     }
-    return nextOffset;
+    const run = (async () => {
+      const prevOffset = getServerClockOffset();
+      const nextOffset = await syncServerClockOffset();
+      const deltaOffset = nextOffset - prevOffset;
+      if (deltaOffset !== 0) {
+        if (startTimeRef.current !== null) {
+          startTimeRef.current += deltaOffset;
+          try {
+            localStorage.setItem('studyio_timer_start_time', String(startTimeRef.current));
+          } catch { }
+        }
+        if (sessionStartTimeRef.current) {
+          sessionStartTimeRef.current = new Date(sessionStartTimeRef.current.getTime() + deltaOffset);
+        }
+        timerEngineRef.current.shiftClockOffset(deltaOffset);
+      }
+      return nextOffset;
+    })();
+    syncClockInFlightRef.current = run;
+    try {
+      return await run;
+    } finally {
+      if (syncClockInFlightRef.current === run) {
+        syncClockInFlightRef.current = null;
+      }
+    }
   }, []);
   syncServerClockSafelyRef.current = syncServerClockSafely;
   const lastLocalActionRef = useRef<{ timestamp: number; status: string } | null>(null);
@@ -2547,9 +2561,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }).catch(() => { });
         }
 
-        syncServerClockSafely().then(() => {
-          void syncTimerWithServerTime();
-        }).catch(() => { });
+        if (isNativeAndroid()) {
+          syncServerClockSafely().then(() => {
+            void syncTimerWithServerTime();
+          }).catch(() => { });
+        }
       }
     };
 
