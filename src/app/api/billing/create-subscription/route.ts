@@ -65,10 +65,15 @@ export async function POST(req: NextRequest) {
       status: result.status,
     });
   } catch (error: any) {
-    console.error('Error creating subscription:', error?.message || error);
+    const errMsg =
+      error?.error?.description ||
+      error?.description ||
+      error?.message ||
+      'Internal server error creating subscription';
+    console.error('Error creating subscription:', errMsg, error);
     return NextResponse.json(
-      { error: error?.message || 'Internal server error creating subscription' },
-      { status: 500 }
+      { error: errMsg },
+      { status: error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500 }
     );
   }
 }
