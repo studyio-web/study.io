@@ -160,6 +160,8 @@ export function AndroidPremiumView({
   const yearlyFormatted = plans?.yearly?.formattedAmount || '₹999';
   const monthlyPriceRaw = monthlyFormatted.replace(/^₹\s*/, '');
   const yearlyPriceRaw = yearlyFormatted.replace(/^₹\s*/, '');
+  const yearlyAmount = plans?.yearly?.amount ? plans.yearly.amount / 100 : 999;
+  const yearlyMonthlyEquiv = Math.round(yearlyAmount / 12);
 
   // Current rank of user
   const effectiveUserRankTier = useMemo(() => {
@@ -922,33 +924,55 @@ export function AndroidPremiumView({
           </div>
 
           {/* Dynamic Price Display */}
-          <div className="flex flex-col items-center text-center gap-1 pt-1">
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-mono text-4xl font-extrabold text-white tracking-tight">
-                {selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}
-              </span>
-              <span className="text-sm font-mono text-white/60">
-                {selectedPlan === 'yearly' ? '/year' : '/month'}
-              </span>
-            </div>
-
-            {/* Subline note */}
-            {selectedPlan === 'yearly' ? (
-              <div className="text-xs font-mono text-[#E6C15A] font-medium">
-                ₹83/mo billed yearly <span className="text-white/30">·</span> Best value
+          {isTrialEligible ? (
+            <div className="flex flex-col items-center text-center gap-2 pt-1">
+              <div className="font-hud text-3xl font-extrabold text-white tracking-tight">
+                7 Days Free
               </div>
-            ) : (
-              <div className="text-xs font-mono text-zinc-400">
-                Billed monthly <span className="text-white/30">·</span> Cancel anytime
-              </div>
-            )}
-
-            {isTrialEligible && (
-              <p className="mt-2 text-xs text-white/65 leading-relaxed max-w-xs">
-                Free for 7 days, then ₹{selectedPlan === 'yearly' ? `${yearlyPriceRaw}/year` : `${monthlyPriceRaw}/month`}. Cancel anytime before {trialEndDateText} and you won&apos;t be charged. A ₹5 verification is refunded automatically.
+              <p className="text-xs text-white/75 leading-relaxed max-w-xs">
+                {selectedPlan === 'yearly'
+                  ? `Then ₹${yearlyPriceRaw}/year (just ₹${yearlyMonthlyEquiv}/mo) starting ${trialEndDateText}`
+                  : `Then ₹${monthlyPriceRaw}/month starting ${trialEndDateText}`}
               </p>
-            )}
-          </div>
+
+              <div className="w-full mt-2 rounded-xl bg-black/35 border border-[#E6C15A]/20 p-3.5 text-left space-y-1.5 text-[11px] text-white/75 leading-relaxed">
+                <div>
+                  <span className="font-semibold text-[#E6C15A]">Today:</span>{' '}
+                  Unlock all Pro features for ₹0 (₹5 Razorpay check is auto-refunded)
+                </div>
+                <div>
+                  <span className="font-semibold text-white">Anytime before {trialEndDateText}:</span>{' '}
+                  Cancel anytime inside Settings and pay nothing
+                </div>
+                <div>
+                  <span className="font-semibold text-white">On {trialEndDateText}:</span>{' '}
+                  Your plan starts automatically
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center text-center gap-1 pt-1">
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-mono text-4xl font-extrabold text-white tracking-tight">
+                  {selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}
+                </span>
+                <span className="text-sm font-mono text-white/60">
+                  {selectedPlan === 'yearly' ? '/year' : '/month'}
+                </span>
+              </div>
+
+              {/* Subline note */}
+              {selectedPlan === 'yearly' ? (
+                <div className="text-xs font-mono text-[#E6C15A] font-medium">
+                  ₹{yearlyMonthlyEquiv}/mo billed yearly <span className="text-white/30">·</span> Best value
+                </div>
+              ) : (
+                <div className="text-xs font-mono text-zinc-400">
+                  Billed monthly <span className="text-white/30">·</span> Cancel anytime
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* ═════════════════════════════════════════════════════════════════════
@@ -982,8 +1006,10 @@ export function AndroidPremiumView({
             {isPremium
               ? "You're Premium"
               : isTrialEligible
-              ? 'Start 7-day free trial'
-              : `Start Pro · ${selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}`}
+              ? 'TRY FREE FOR 7 DAYS'
+              : selectedPlan === 'yearly'
+              ? 'SUBSCRIBE YEARLY'
+              : 'SUBSCRIBE MONTHLY'}
           </span>
         </button>
       </div>

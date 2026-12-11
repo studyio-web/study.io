@@ -192,9 +192,34 @@ describe('Razorpay Monthly/Yearly Autopay & 7-Day Free Trial Suite', () => {
     assert.equal(res.subscriptionId, 'sub_trial_001');
     assert.equal(res.isTrial, true);
     assert.equal(res.status, 'created');
-    assert.equal(store.profiles.get('user-trial-1')?.trial_used, true);
-    // Client/create must NOT grant Pro
+    // Unpaid/abandoned 'created' must NOT burn trial_used or grant Pro
+    assert.equal(store.profiles.get('user-trial-1')?.trial_used, false);
     assert.equal(store.profiles.get('user-trial-1')?.is_pro, false);
+
+    // Syncing an unpaid 'created' subscription must ALSO keep trial_used = false
+    const { syncSubscriptionRecord } = await import('../src/lib/server/billing');
+    const syncCreated = await syncSubscriptionRecord({
+      userId: 'user-trial-1',
+      subscriptionId: 'sub_trial_001',
+      razorpayClient: {
+        subscriptions: {
+          create: async () => null,
+          cancel: async () => null,
+          fetch: async () => ({
+            id: 'sub_trial_001',
+            plan_id: 'plan_monthly_test',
+            status: 'created',
+            start_at: expectedStartAt,
+            paid_count: 0,
+            notes: { user_id: 'user-trial-1', plan: 'monthly', trial: 'true' },
+          }),
+        },
+      },
+      adminRunner: runner,
+    });
+    assert.equal(syncCreated.isPremium, false);
+    assert.equal(syncCreated.trialUsed, false);
+    assert.equal(store.profiles.get('user-trial-1')?.trial_used, false);
   });
 
   it('refuses a second trial when trial_used is true and returns existing active/trialing subscription instead of creating duplicate', async () => {

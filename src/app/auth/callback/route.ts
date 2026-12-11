@@ -25,8 +25,14 @@ export async function GET(request: Request) {
   }
 
   if (code) {
+    const requestUrl = new URL(request.url);
+    const isLocalhost =
+      requestUrl.hostname === 'localhost' || requestUrl.hostname === '127.0.0.1';
+    const redirectTarget = isLocalhost
+      ? `${requestUrl.origin}/dashboard`
+      : 'https://studyio-web.vercel.app/dashboard';
     const cookieStore = await cookies();
-    const response = NextResponse.redirect('https://studyio-web.vercel.app/dashboard');
+    const response = NextResponse.redirect(redirectTarget);
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey =

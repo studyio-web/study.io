@@ -76,7 +76,11 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: 'https://studyio-web.vercel.app/auth/callback',
+          redirectTo:
+            typeof window !== 'undefined' &&
+            (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+              ? `${window.location.origin}/auth/callback`
+              : 'https://studyio-web.vercel.app/auth/callback',
           queryParams: {
             prompt: 'select_account',
           },

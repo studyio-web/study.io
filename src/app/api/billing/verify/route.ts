@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
     const {
       razorpay_payment_id,
       razorpay_subscription_id,
+      razorpay_order_id,
       razorpay_signature,
     } = body;
 
@@ -40,15 +41,60 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Timing-safe HMAC SHA256 signature verification
-    const isValid = verifySubscriptionPaymentSignature({
+    // 3. Timing-safe HMAC SHA256 signature verification (supports subscription_id or order_id payload)
+    const isSubSigValid = verifySubscriptionPaymentSignature({
       paymentId: razorpay_payment_id,
       subscriptionId: razorpay_subscription_id,
       signature: razorpay_signature,
       secret,
     });
+    const isOrderSigValid = Boolean(
+      !isSubSigValid &&
+        razorpay_order_id &&
+        verifySubscriptionPaymentSignature({
+          paymentId: razorpay_payment_id,
+          subscriptionId: razorpay_order_id,
+          signature: razorpay_signature,
+          secret,
+        })
+    );
+    const isOrderFirstSigValid = Boolean(
+      !isSubSigValid &&
+        !isOrderSigValid &&
+        razorpay_order_id &&
+        verifySubscriptionPaymentSignature({
+          paymentId: razorpay_order_id,
+          subscriptionId: razorpay_payment_id,
+          signature: razorpay_signature,
+          secret,
+        })
+    );
 
-    if (!isValid) {
+    if (!isSubSigValid && !isOrderSigValid && !isOrderFirstSigValid) {
+      // Fallback: query Razorpay's API directly (server-authoritative, never trusts client)
+      // in case Razorpay Test Mode auth returned a non-standard checkout signature.
+      try {
+        const directSync = await syncSubscriptionRecord({
+          userId: user.id,
+          subscriptionId: razorpay_subscription_id,
+          verifyOwnership: true,
+        });
+        if (directSync.isPremium) {
+          return NextResponse.json({
+            success: true,
+            isPremium: directSync.isPremium,
+            status: directSync.status,
+            plan: directSync.plan,
+            premiumUntil: directSync.premiumUntil,
+            trialEndsAt: directSync.trialEndsAt,
+            currentPeriodEnd: directSync.currentPeriodEnd,
+            trialUsed: directSync.trialUsed,
+            autoRenew: directSync.autoRenew,
+            cancelAtPeriodEnd: directSync.cancelAtPeriodEnd,
+          });
+        }
+      } catch {}
+
       return NextResponse.json(
         { error: 'Invalid payment signature verification failed.' },
         { status: 400 }

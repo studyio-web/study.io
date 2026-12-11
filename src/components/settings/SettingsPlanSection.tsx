@@ -261,41 +261,52 @@ export function SettingsPlanSection() {
           </button>
 
           {/* Cancel Autopay Action */}
-          {canCancelAutopay && (
-            confirmCancel ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  id="confirm-cancel-autopay-btn"
-                  onClick={handleCancelAutopay}
-                  disabled={isCancelling}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 font-semibold transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>{isCancelling ? 'Cancelling...' : 'Confirm cancel'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmCancel(false)}
-                  disabled={isCancelling}
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] text-[var(--text-dim)] hover:text-[var(--text)] border border-[var(--border)] transition-colors cursor-pointer"
-                >
-                  Keep plan
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                id="cancel-autopay-btn"
-                onClick={() => setConfirmCancel(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent hover:bg-rose-500/10 text-[var(--text-dim)] hover:text-rose-300 border border-[var(--border)] hover:border-rose-500/30 transition-colors cursor-pointer"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>Cancel autopay</span>
-              </button>
-            )
+          {canCancelAutopay && !confirmCancel && (
+            <button
+              type="button"
+              id="cancel-autopay-btn"
+              onClick={() => setConfirmCancel(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent hover:bg-rose-500/10 text-[var(--text-dim)] hover:text-rose-300 border border-[var(--border)] hover:border-rose-500/30 transition-colors cursor-pointer"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Cancel autopay</span>
+            </button>
           )}
         </div>
+
+        {/* Cancel Autopay Confirmation Message */}
+        {canCancelAutopay && confirmCancel && (
+          <div className="p-4 rounded-xl bg-rose-500/[0.06] border border-rose-500/25 space-y-3 text-xs">
+            <div className="font-hud font-bold text-rose-200 tracking-wide">
+              {isTrialing ? 'Cancel your 7-day free trial?' : 'Cancel study.io Pro autopay?'}
+            </div>
+            <p className="text-[var(--text-dim)] leading-relaxed">
+              {isTrialing
+                ? `You won't be charged, and you'll keep Pro access until ${formattedDate || 'the end of your trial'}. After that, your account returns to the Free plan.`
+                : `Autopay will stop and you won't be billed again. You'll keep Pro access until ${formattedDate || 'the end of your current billing period'}.`}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmCancel(false)}
+                disabled={isCancelling}
+                className="px-3.5 py-2 rounded-lg bg-[#E6C15A] text-[#1A1405] font-hud font-bold tracking-wider uppercase hover:brightness-105 transition-all cursor-pointer disabled:opacity-60"
+              >
+                Keep Pro
+              </button>
+              <button
+                type="button"
+                id="confirm-cancel-autopay-btn"
+                onClick={handleCancelAutopay}
+                disabled={isCancelling}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>{isCancelling ? 'Cancelling...' : 'Yes, cancel autopay'}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

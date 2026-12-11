@@ -130,9 +130,8 @@ function BentoCard({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onClick={handleClick}
-      className={`group relative flex flex-col justify-between overflow-hidden rounded-3xl bg-white/[0.04] p-5 sm:p-6 transition-all duration-500 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] ${
-        isPremium && href ? 'cursor-pointer hover:border-[rgba(230,193,90,0.35)]' : ''
-      } ${className}`}
+      className={`group relative flex flex-col justify-between overflow-hidden rounded-3xl bg-white/[0.04] p-5 sm:p-6 transition-all duration-500 shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] ${isPremium && href ? 'cursor-pointer hover:border-[rgba(230,193,90,0.35)]' : ''
+        } ${className}`}
       style={{
         border: `1px solid ${PREMIUM_HAIRLINE}`,
         opacity: isVisible || shouldReduceMotion ? 1 : 0,
@@ -161,11 +160,10 @@ function BentoCard({
           Preview
         </span>
         <div
-          className={`flex h-6 w-6 items-center justify-center rounded-full border ${
-            isPremium
+          className={`flex h-6 w-6 items-center justify-center rounded-full border ${isPremium
               ? 'border-[#E6C15A]/40 bg-[#E6C15A]/15 text-[#E6C15A]'
               : 'border-white/10 bg-white/5 text-white/40'
-          }`}
+            }`}
           title={isPremium ? 'Unlocked' : 'Requires Premium'}
         >
           {isPremium ? (
@@ -295,11 +293,10 @@ function ThemesDemo({
               key={theme.id}
               type="button"
               onClick={() => handleManualTabClick(theme.id)}
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-hud uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-                isSelected
+              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-hud uppercase tracking-wider transition-all cursor-pointer shrink-0 ${isSelected
                   ? 'border shadow-sm scale-105 font-bold'
                   : 'border border-transparent text-white/40 hover:text-white/80 bg-white/[0.02]'
-              }`}
+                }`}
               style={{
                 backgroundColor: isSelected ? `${theme.accent}25` : undefined,
                 borderColor: isSelected ? theme.accent : 'transparent',
@@ -367,11 +364,10 @@ function TimeTravelDemo() {
             return (
               <div
                 key={idx}
-                className={`flex h-7 items-center justify-center rounded-lg transition-all duration-300 ${
-                  isTarget
+                className={`flex h-7 items-center justify-center rounded-lg transition-all duration-300 ${isTarget
                     ? 'border border-[#E6C15A] bg-[#E6C15A] font-bold text-[#141006] shadow-[0_0_12px_rgba(230,193,90,0.5)]'
                     : 'text-white/40 hover:text-white/70'
-                }`}
+                  }`}
               >
                 {d}
               </div>
@@ -550,18 +546,17 @@ function FocusScenesDemo() {
               type="button"
               key={scene.id}
               onClick={() => setActiveSceneId(scene.id)}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-hud uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-                isActive
+              className={`px-2.5 py-1 rounded-full text-[10px] font-hud uppercase tracking-wider transition-all cursor-pointer shrink-0 ${isActive
                   ? 'border shadow-xs scale-105 font-bold'
                   : 'text-white/40 border border-transparent hover:text-white/70 bg-white/[0.02]'
-              }`}
+                }`}
               style={
                 isActive
                   ? {
-                      backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                      borderColor: scene.accent,
-                      color: scene.accent,
-                    }
+                    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                    borderColor: scene.accent,
+                    color: scene.accent,
+                  }
                   : undefined
               }
             >
@@ -834,6 +829,7 @@ function WebPremiumView() {
   const yearlyPriceRaw = yearlyFormatted.replace(/^₹\s*/, '');
   const monthlyAmount = plans?.monthly?.amount ? plans.monthly.amount / 100 : 99;
   const yearlyAmount = plans?.yearly?.amount ? plans.yearly.amount / 100 : 999;
+  const yearlyMonthlyEquiv = Math.round(yearlyAmount / 12);
   const isTrialEligible = !isPremium && !trialUsed;
 
   useEffect(() => {
@@ -911,10 +907,10 @@ function WebPremiumView() {
 
   const formattedDate = premiumUntil
     ? new Date(premiumUntil).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
     : null;
 
   const currentTheme =
@@ -954,9 +950,8 @@ function WebPremiumView() {
 
       {/* Top Navigation Bar: transparent on desktop until scrolled 24px; borderless */}
       <header
-        className={`sticky top-0 z-40 w-full pt-[max(env(safe-area-inset-top,0px),10px)] lg:pt-4 pb-2.5 lg:pb-4 px-4 sm:px-6 transition-colors duration-250 border-b border-white/[0.08] bg-[#0C0A06]/95 backdrop-blur-xl lg:border-b-0 ${
-          scrolled24 ? 'lg:bg-[#0A0A0B]/80 lg:backdrop-blur-xl' : 'lg:bg-transparent lg:backdrop-blur-none'
-        }`}
+        className={`sticky top-0 z-40 w-full pt-[max(env(safe-area-inset-top,0px),10px)] lg:pt-4 pb-2.5 lg:pb-4 px-4 sm:px-6 transition-colors duration-250 border-b border-white/[0.08] bg-[#0C0A06]/95 backdrop-blur-xl lg:border-b-0 ${scrolled24 ? 'lg:bg-[#0A0A0B]/80 lg:backdrop-blur-xl' : 'lg:bg-transparent lg:backdrop-blur-none'
+          }`}
       >
         <div className="max-w-6xl lg:max-w-[1200px] mx-auto flex items-center justify-between">
           <Link
@@ -1338,7 +1333,7 @@ function WebPremiumView() {
                 </p>
               </div>
 
-              {/* Mobile & Tablet (<1024px) unchanged */}
+              {/* Mobile & Tablet (<1024px) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:hidden gap-5 text-left">
                 {/* Monthly Plan */}
                 <div
@@ -1349,31 +1344,50 @@ function WebPremiumView() {
                     <span className="font-hud text-xs font-bold uppercase text-white/60">
                       Monthly
                     </span>
-                    <div className="mt-2 text-3xl font-hud font-bold text-white">
-                      {monthlyFormatted}
-                      <span className="text-xs font-mono font-normal text-white/40">
-                        {' '}/ mo
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs text-white/50 leading-relaxed">
-                      {isTrialEligible
-                        ? `Free for 7 days, then ₹${monthlyPriceRaw}/month. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
-                        : 'Billed monthly. Cancel anytime.'}
-                    </p>
+                    {isTrialEligible ? (
+                      <>
+                        <div className="mt-2 text-3xl font-hud font-extrabold text-white">
+                          7 Days Free
+                        </div>
+                        <p className="mt-1.5 text-xs text-white/70 leading-relaxed">
+                          Then ₹{monthlyPriceRaw}/month starting {trialEndDateText}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="mt-2 text-3xl font-hud font-bold text-white">
+                          {monthlyFormatted}
+                          <span className="text-xs font-mono font-normal text-white/40">
+                            {' '}/ mo
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs text-white/50 leading-relaxed">
+                          Billed monthly. Cancel anytime.
+                        </p>
+                      </>
+                    )}
                   </div>
 
                   <button
                     type="button"
                     onClick={() => startCheckout('monthly')}
                     disabled={isProcessing || !PAYMENTS_ENABLED}
-                    className="mt-6 w-full py-2.5 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white/10 hover:bg-white/15 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="mt-5 w-full py-2.5 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white/10 hover:bg-white/15 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
                     {isProcessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <span>{isTrialEligible ? 'Start 7-day free trial' : 'Subscribe Monthly'}</span>
+                      <span>{isTrialEligible ? 'TRY FREE FOR 7 DAYS' : 'SUBSCRIBE MONTHLY'}</span>
                     )}
                   </button>
+
+                  {isTrialEligible && (
+                    <ul className="mt-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-1.5 text-[11px] text-white/70 leading-snug">
+                      <li><strong className="text-[#E6C15A]">Today:</strong> Unlock all Pro features for ₹0 (₹5 Razorpay check is auto-refunded)</li>
+                      <li><strong className="text-white">Anytime before {trialEndDateText}:</strong> Cancel anytime inside Settings and pay nothing</li>
+                      <li><strong className="text-white">On {trialEndDateText}:</strong> Your plan starts automatically</li>
+                    </ul>
+                  )}
                 </div>
 
                 {/* Yearly Plan (Highlighted) */}
@@ -1395,35 +1409,56 @@ function WebPremiumView() {
                     <span className="font-hud text-xs font-bold uppercase text-[#E6C15A]">
                       Yearly
                     </span>
-                    <div className="mt-2 text-3xl font-hud font-bold text-white">
-                      {yearlyFormatted}
-                      <span className="text-xs font-mono font-normal text-white/40">
-                        {' '}/ yr
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs text-white/50 leading-relaxed">
-                      {isTrialEligible
-                        ? `Free for 7 days, then ₹${yearlyPriceRaw}/year. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
-                        : 'Billed annually. Best value.'}
-                    </p>
+                    {isTrialEligible ? (
+                      <>
+                        <div className="mt-2 text-3xl font-hud font-extrabold text-white">
+                          7 Days Free
+                        </div>
+                        <p className="mt-1.5 text-xs text-white/70 leading-relaxed">
+                          Then ₹{yearlyPriceRaw}/year (just ₹{yearlyMonthlyEquiv}/mo) starting {trialEndDateText}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="mt-2 text-3xl font-hud font-bold text-white">
+                          {yearlyFormatted}
+                          <span className="text-xs font-mono font-normal text-white/40">
+                            {' '}/ yr
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs text-white/50 leading-relaxed">
+                          Billed annually. Best value.
+                        </p>
+                      </>
+                    )}
                   </div>
 
                   <button
                     type="button"
                     onClick={() => startCheckout('yearly')}
                     disabled={isProcessing || !PAYMENTS_ENABLED}
-                    className="mt-6 w-full py-3 rounded-xl text-xs font-hud font-bold uppercase tracking-wider text-[#1A1405] transition-all cursor-pointer hover:opacity-95 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-md"
+                    className="mt-5 w-full py-3 rounded-xl text-xs font-hud font-bold uppercase tracking-wider text-[#1A1405] transition-all cursor-pointer hover:opacity-95 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-md"
                     style={{ background: PREMIUM_GOLD_GRADIENT }}
                   >
                     {isProcessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isTrialEligible ? (
+                      <span>TRY FREE FOR 7 DAYS</span>
                     ) : (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>{isTrialEligible ? 'Start 7-day free trial' : 'Subscribe Yearly'}</span>
+                        <span>SUBSCRIBE YEARLY</span>
                       </>
                     )}
                   </button>
+
+                  {isTrialEligible && (
+                    <ul className="mt-4 rounded-2xl bg-white/[0.03] border border-[#E6C15A]/20 p-3 space-y-1.5 text-[11px] text-white/70 leading-snug">
+                      <li><strong className="text-[#E6C15A]">Today:</strong> Unlock all Pro features for ₹0 (₹5 Razorpay check is auto-refunded)</li>
+                      <li><strong className="text-white">Anytime before {trialEndDateText}:</strong> Cancel anytime inside Settings and pay nothing</li>
+                      <li><strong className="text-white">On {trialEndDateText}:</strong> Your plan starts automatically</li>
+                    </ul>
+                  )}
                 </div>
               </div>
 
@@ -1443,27 +1478,24 @@ function WebPremiumView() {
                   <button
                     type="button"
                     onClick={() => setSelectedPlan('monthly')}
-                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center cursor-pointer ${
-                      selectedPlan === 'monthly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
-                    }`}
+                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center cursor-pointer ${selectedPlan === 'monthly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
+                      }`}
                   >
                     Monthly
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedPlan('yearly')}
-                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
-                      selectedPlan === 'yearly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
-                    }`}
+                    className={`relative z-10 flex-1 h-full rounded-xl font-mono text-sm font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer ${selectedPlan === 'yearly' ? 'text-[#1A1405]' : 'text-white/65 hover:text-white'
+                      }`}
                   >
                     <span>Yearly</span>
                     {savingPercentage > 0 && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          selectedPlan === 'yearly'
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${selectedPlan === 'yearly'
                             ? 'bg-black/20 text-[#1A1405]'
                             : 'bg-[#E6C15A]/20 text-[#E6C15A]'
-                        }`}
+                          }`}
                       >
                         Save {savingPercentage}%
                       </span>
@@ -1471,27 +1503,34 @@ function WebPremiumView() {
                   </button>
                 </div>
 
-                <div className="flex flex-col items-center text-center gap-2">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-6xl font-extrabold text-white tracking-tight">
-                      {selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}
-                    </span>
-                    <span className="text-base font-mono text-white/60">
-                      {selectedPlan === 'yearly' ? '/ yr' : '/ mo'}
-                    </span>
+                {isTrialEligible ? (
+                  <div className="flex flex-col items-center text-center gap-2">
+                    <div className="font-hud text-5xl font-extrabold text-white tracking-tight">
+                      7 Days Free
+                    </div>
+                    <p className="text-sm text-white/75 max-w-md leading-relaxed">
+                      {selectedPlan === 'yearly'
+                        ? `Then ₹${yearlyPriceRaw}/year (just ₹${yearlyMonthlyEquiv}/mo) starting ${trialEndDateText}`
+                        : `Then ₹${monthlyPriceRaw}/month starting ${trialEndDateText}`}
+                    </p>
                   </div>
-                  <p className="text-sm text-white/60 max-w-md leading-relaxed">
-                    {isTrialEligible
-                      ? `Free for 7 days, then ₹${
-                          selectedPlan === 'yearly'
-                            ? `${yearlyPriceRaw}/year`
-                            : `${monthlyPriceRaw}/month`
-                        }. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
-                      : selectedPlan === 'yearly'
-                      ? 'Billed annually. Best value.'
-                      : 'Billed monthly. Cancel anytime.'}
-                  </p>
-                </div>
+                ) : (
+                  <div className="flex flex-col items-center text-center gap-2">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono text-6xl font-extrabold text-white tracking-tight">
+                        {selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}
+                      </span>
+                      <span className="text-base font-mono text-white/60">
+                        {selectedPlan === 'yearly' ? '/ yr' : '/ mo'}
+                      </span>
+                    </div>
+                    <p className="text-sm text-white/60 max-w-md leading-relaxed">
+                      {selectedPlan === 'yearly'
+                        ? 'Billed annually. Best value.'
+                        : 'Billed monthly. Cancel anytime.'}
+                    </p>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -1503,19 +1542,33 @@ function WebPremiumView() {
                   {isProcessing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isTrialEligible ? (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>Start 7-day free trial</span>
-                    </>
+                    <span>TRY FREE FOR 7 DAYS</span>
                   ) : selectedPlan === 'yearly' ? (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      <span>Subscribe Yearly</span>
+                      <span>SUBSCRIBE YEARLY</span>
                     </>
                   ) : (
-                    <span>Subscribe Monthly</span>
+                    <span>SUBSCRIBE MONTHLY</span>
                   )}
                 </button>
+
+                {isTrialEligible && (
+                  <div className="w-full rounded-2xl bg-white/[0.03] border border-[#E6C15A]/20 p-4 text-left space-y-2 text-xs text-white/75 leading-relaxed">
+                    <div>
+                      <span className="font-semibold text-[#E6C15A]">Today:</span>{' '}
+                      Unlock all Pro features for ₹0 (₹5 Razorpay check is auto-refunded)
+                    </div>
+                    <div>
+                      <span className="font-semibold text-white">Anytime before {trialEndDateText}:</span>{' '}
+                      Cancel anytime inside Settings and pay nothing
+                    </div>
+                    <div>
+                      <span className="font-semibold text-white">On {trialEndDateText}:</span>{' '}
+                      Your plan starts automatically
+                    </div>
+                  </div>
+                )}
 
                 <p className="text-xs text-white/40">
                   Billed via Razorpay • Cancel renewal anytime in Settings

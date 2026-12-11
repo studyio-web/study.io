@@ -278,6 +278,7 @@ export function useRazorpayCheckout() {
             const verifyPayload = {
               razorpay_subscription_id: response.razorpay_subscription_id || resolvedSubId,
               razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_order_id: response.razorpay_order_id,
               razorpay_signature: response.razorpay_signature,
             };
 

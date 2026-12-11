@@ -334,7 +334,7 @@ async function fetchExistingSubscriptionAndProfile(
   try {
     const { data, error } = await adminRunner(async (client) => {
       const sel = client.from('profiles').select(
-        'id, email, is_pro, trial_used, razorpay_subscription_id, subscription_status, trial_ends_at, current_period_end, auto_renew, cancel_at_period_end, premium_until'
+        'id, email, trial_used, razorpay_subscription_id, subscription_status, trial_ends_at, current_period_end, auto_renew, cancel_at_period_end'
       );
       if (typeof sel?.eq !== 'function') {
         return { data: null, error: null };
@@ -347,7 +347,7 @@ async function fetchExistingSubscriptionAndProfile(
       profile = data || null;
     } else if (isMissingColumnError(error)) {
       const fallback = await adminRunner(async (client) => {
-        const sel = client.from('profiles').select('id, email, is_pro');
+        const sel = client.from('profiles').select('id, email');
         if (typeof sel?.eq !== 'function') return { data: null, error: null };
         const res = await sel.eq('id', userId).maybeSingle();
         return { data: res.data, error: res.error };
@@ -421,8 +421,19 @@ export function deriveSubscriptionLifecycleState({
   );
 
   let effectiveStatus = status;
+  const isPaidOrAuthenticatedStatus =
+    effectiveStatus === 'trialing' ||
+    effectiveStatus === 'authenticated' ||
+    effectiveStatus === 'active' ||
+    effectiveStatus === 'pending' ||
+    effectiveStatus === 'halted' ||
+    effectiveStatus === 'completed';
+
   let trialEndsAtIso: string | null = existingSub?.trial_ends_at || null;
-  let trialUsed = Boolean(existingSub?.trial_used || noteIsTrial || startAtMs > 0);
+  let trialUsed = Boolean(
+    existingSub?.trial_used ||
+      (isPaidOrAuthenticatedStatus && (noteIsTrial || startAtMs > 0 || paidCount > 0))
+  );
   let periodEndDate: Date;
   let autoRenew = !Boolean(rzpSub.cancel_at_cycle_end);
   let cancelAtPeriodEnd = Boolean(rzpSub.cancel_at_cycle_end);
@@ -634,9 +645,11 @@ export async function createUserSubscription({
     };
   }
 
-  // Server-only trial eligibility check (profiles.trial_used)
+  // Server-only trial eligibility check (profiles.trial_used false/null/missing => eligible)
   const trialAlreadyUsed = Boolean(
-    existingProfile?.trial_used || existingSub?.trial_used
+    existingProfile?.trial_used ||
+      existingProfile?.has_used_trial ||
+      existingSub?.trial_used
   );
   const isTrial = !trialAlreadyUsed;
   const nowSec = Math.floor(nowMs / 1000);
@@ -678,7 +691,8 @@ export async function createUserSubscription({
   const createdStatus = String(subscription.status || 'created').toLowerCase();
   const nowIso = new Date(nowMs).toISOString();
 
-  // Persist created state & mark trial_used = true WITHOUT granting Pro yet
+  // Persist created state WITHOUT marking trial_used = true or granting Pro yet.
+  // trial_used is only marked true once subscription.authenticated or subscription.charged succeeds.
   const preservePro = Boolean(
     existingSub?.premium_until &&
       parseTimestampMs(existingSub.premium_until) > nowMs &&
@@ -694,7 +708,7 @@ export async function createUserSubscription({
     status: createdStatus,
     subscription_status: createdStatus,
     premium_until: preservePro ? existingSub?.premium_until : null,
-    trial_used: true,
+    trial_used: Boolean(trialAlreadyUsed),
     trial_ends_at: trialEndsAtIso,
     current_period_end: preservePro ? existingSub?.current_period_end : null,
     auto_renew: false,
@@ -710,7 +724,7 @@ export async function createUserSubscription({
     premiumUntilIso: preservePro ? existingSub?.premium_until : null,
     razorpaySubscriptionId: subscription.id,
     subscriptionStatus: createdStatus,
-    markTrialUsed: true,
+    markTrialUsed: false,
     trialEndsAtIso: trialEndsAtIso,
     autoRenew: false,
     cancelAtPeriodEnd: false,
