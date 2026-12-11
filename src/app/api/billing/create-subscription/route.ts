@@ -1,8 +1,10 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
-import { getRazorpayClient, getPlanIds } from '@/lib/server/razorpay';
-import { withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
-import { getAuthenticatedBillingUser } from '@/lib/server/billing';
+import { getPlanIds } from '@/lib/server/razorpay';
+import {
+  getAuthenticatedBillingUser,
+  createUserSubscription,
+} from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,7 +13,6 @@ export async function POST(req: NextRequest) {
   try {
     // 1. Authenticate user (Bearer token or SSR cookie)
     const user = await getAuthenticatedBillingUser(req);
-
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -27,10 +28,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Resolve Razorpay Plan ID
+    // 3. Validate Razorpay Plan ID configuration
     const planIds = getPlanIds();
     const planId = plan === 'yearly' ? planIds.yearly : planIds.monthly;
-
     if (!planId) {
       return NextResponse.json(
         {
@@ -40,51 +40,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const razorpay = getRazorpayClient();
-
-    // 4. Create subscription in Razorpay
-    // total_count: 120 cycles (10 years) for monthly, 10 cycles for yearly
-    const totalCount = plan === 'yearly' ? 10 : 120;
-
-    const subscription: any = await razorpay.subscriptions.create({
-      plan_id: planId,
-      total_count: totalCount,
-      quantity: 1,
-      customer_notify: 1,
-      notes: {
-        user_id: user.id,
-        userId: user.id,
-        ...(user.email ? { user_email: user.email } : {}),
-        plan,
-      },
+    // 4. Create (or return existing active/trialing) Razorpay subscription with server-enforced trial check
+    const result = await createUserSubscription({
+      userId: user.id,
+      userEmail: user.email,
+      plan,
+      planIds,
     });
 
-    if (!subscription || !subscription.id) {
-      return NextResponse.json(
-        { error: 'Failed to create subscription in Razorpay' },
-        { status: 502 }
-      );
-    }
-
-    // 5. Track subscription creation state in public.subscriptions
-    await withSupabaseAdminFallback(async (client) => {
-      const res = await client.from('subscriptions').upsert(
-        {
-          user_id: user.id,
-          provider: 'razorpay',
-          provider_subscription_id: subscription.id,
-          plan,
-          status: subscription.status || 'created',
-          cancel_at_cycle_end: false,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
-      return { data: res.data, error: res.error };
-    });
+    const keyId =
+      process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() ||
+      process.env.RAZORPAY_KEY_ID?.trim() ||
+      '';
 
     return NextResponse.json({
-      subscriptionId: subscription.id,
+      subscriptionId: result.subscriptionId,
+      subscription_id: result.subscriptionId,
+      keyId,
+      key_id: keyId,
+      plan: result.plan,
+      alreadyExists: result.alreadyExists,
+      isTrial: result.isTrial,
+      trialEndsAt: result.trialEndsAt,
+      status: result.status,
     });
   } catch (error: any) {
     console.error('Error creating subscription:', error?.message || error);

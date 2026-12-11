@@ -7,7 +7,7 @@ import { useRazorpayCheckout } from '../../hooks/useRazorpayCheckout';
 import { useRankTheme } from '../../hooks/useRankTheme';
 
 export default function PremiumNativePreviewPage() {
-  const { isPremium, premiumUntil, loading } = usePremium();
+  const { isPremium, premiumUntil, trialUsed, loading } = usePremium();
   const { plans, isProcessing, startCheckout } = useRazorpayCheckout();
   const { userRank } = useRankTheme();
 
@@ -15,6 +15,7 @@ export default function PremiumNativePreviewPage() {
     <AndroidPremiumView
       isPremium={isPremium}
       premiumUntil={premiumUntil}
+      trialUsed={trialUsed}
       loading={loading}
       plans={plans}
       isProcessing={isProcessing}

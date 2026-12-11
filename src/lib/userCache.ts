@@ -10,6 +10,10 @@ export interface CachedUserState {
   plan?: string | null;
   subscriptionStatus?: string;
   cancelAtCycleEnd?: boolean;
+  trialUsed?: boolean;
+  trialEndsAt?: string | null;
+  currentPeriodEnd?: string | null;
+  autoRenew?: boolean;
   streakCount: number;
   rankBadge: string;
   rankTitle?: string;

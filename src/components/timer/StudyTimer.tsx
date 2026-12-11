@@ -56,7 +56,6 @@ import {
 import { splitSessionAtMidnights, deriveSplitSessionId } from '../../lib/sessionSplitting';
 import { resolveFallbackStudySubject } from '../../lib/timerSyncGuards';
 import { TimerAlarmModal } from './TimerAlarmModal';
-import { StillStudyingModal } from './StillStudyingModal';
 import { AlarmSetupModal } from './AlarmSetupModal';
 import { BackgroundBatteryHintSheet } from './BackgroundBatteryHintSheet';
 import { ResetConfirmModal } from './ResetConfirmModal';
@@ -175,10 +174,6 @@ export function StudyTimer() {
     isUltraStrict,
     setIsUltraStrict,
     syncTimerMode,
-    isStillStudyingPromptOpen,
-    stillStudyingPromptTime,
-    confirmStillStudying,
-    closeStillStudyingPrompt,
     autoCloseNotice,
     dismissAutoCloseNotice,
   } = useStudy();
@@ -921,7 +916,7 @@ export function StudyTimer() {
               if (!alreadyPrompted) {
                 localStorage.setItem('studyio_battery_opt_prompted_v1', '1');
               }
-            } catch {}
+            } catch { }
             if (!alreadyPrompted) {
               await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
             }
@@ -980,7 +975,7 @@ export function StudyTimer() {
               if (!alreadyPrompted) {
                 localStorage.setItem('studyio_battery_opt_prompted_v1', '1');
               }
-            } catch {}
+            } catch { }
             if (!alreadyPrompted) {
               await TimerNotification.requestIgnoreBatteryOptimization().catch(() => { });
             }
@@ -1213,37 +1208,37 @@ export function StudyTimer() {
       const splitPayloads = (
         splits.length > 0
           ? splits.map((split, idx) => ({
-              client_session_id: deriveSplitSessionId(currentClientSessionId, idx),
+            client_session_id: deriveSplitSessionId(currentClientSessionId, idx),
+            user_id: currentUserId,
+            subject_id: subjectId,
+            fallback_subject_id: selectedSub?.id || null,
+            duration_seconds: split.durationSeconds,
+            started_at: split.startTime,
+            ended_at: split.endTime,
+            notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : null,
+            mode: currentMode || 'stopwatch',
+            insertedRecordId: null as string | null,
+            savedOnServer: false,
+            isDuplicateOrDiscarded: false,
+            discardReason: '' as string,
+          }))
+          : [
+            {
+              client_session_id: currentClientSessionId,
               user_id: currentUserId,
               subject_id: subjectId,
               fallback_subject_id: selectedSub?.id || null,
-              duration_seconds: split.durationSeconds,
-              started_at: split.startTime,
-              ended_at: split.endTime,
+              duration_seconds: Math.min(seconds, 43200),
+              started_at: startedAt,
+              ended_at: endedAt,
               notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : null,
               mode: currentMode || 'stopwatch',
               insertedRecordId: null as string | null,
               savedOnServer: false,
               isDuplicateOrDiscarded: false,
               discardReason: '' as string,
-            }))
-          : [
-              {
-                client_session_id: currentClientSessionId,
-                user_id: currentUserId,
-                subject_id: subjectId,
-                fallback_subject_id: selectedSub?.id || null,
-                duration_seconds: Math.min(seconds, 43200),
-                started_at: startedAt,
-                ended_at: endedAt,
-                notes: notesToSave && notesToSave.trim().length > 0 ? notesToSave.trim() : null,
-                mode: currentMode || 'stopwatch',
-                insertedRecordId: null as string | null,
-                savedOnServer: false,
-                isDuplicateOrDiscarded: false,
-                discardReason: '' as string,
-              },
-            ]
+            },
+          ]
       );
 
       const sessionPayload = {
@@ -3261,7 +3256,7 @@ export function StudyTimer() {
               localStorage.setItem('studyio_alarm_setup_checked', '1');
               localStorage.setItem('studyio_alarm_setup_v292', '1');
               localStorage.setItem('studyio_alarm_setup_v295', '1');
-            } catch {}
+            } catch { }
             setIsAlarmSetupOpen(false);
             const subId = pendingStartSubjectIdRef.current || selectedSubject?.id;
             if (subId) startTimer(subId);
@@ -3283,18 +3278,6 @@ export function StudyTimer() {
         onSave={handleSaveAndContinueFromAlarm}
         onStartBreak={alarmModalData?.mode === 'pomodoro' && alarmModalData?.phase === 'work' ? handleStartBreakFromAlarm : undefined}
         onStartFocus={alarmModalData?.mode === 'pomodoro' && alarmModalData?.phase === 'break' ? handleStartFocusFromAlarm : undefined}
-      />
-
-      {/* 12-Hour "Still Studying?" Prompt Modal (Stopwatch mode only) */}
-      <StillStudyingModal
-        isOpen={isStillStudyingPromptOpen && timerMode === 'stopwatch' && !isUltraStrict}
-        promptStartTime={stillStudyingPromptTime}
-        onConfirm={confirmStillStudying}
-        onDismiss={closeStillStudyingPrompt}
-        onStopAndSave={() => {
-          closeStillStudyingPrompt();
-          handleStopAndSave();
-        }}
       />
 
       {/* Reset Timer Confirmation Modal */}

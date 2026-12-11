@@ -58,9 +58,9 @@ describe('Mandatory App Update & Version Gate Specification', () => {
       assert.equal(response.status, 200);
 
       const data = await response.json();
-      assert.equal(data.version, '2.9.12');
-      assert.equal(data.minRequiredBuild, 18);
-      assert.equal(data.minRequiredVersion, '2.9.12');
+      assert.equal(data.version, '2.9.13');
+      assert.equal(data.minRequiredBuild, 19);
+      assert.equal(data.minRequiredVersion, '2.9.13');
       assert.equal(data.mandatory, true);
       assert.ok(data.downloadUrl.includes('studyio.apk'));
       assert.ok(data.apkSize.includes('MB'));
@@ -84,7 +84,8 @@ describe('Mandatory App Update & Version Gate Specification', () => {
       assert.equal(isOlderVersion('2.5', '2', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('1.0', '1', data.minRequiredVersion, data.minRequiredBuild), true);
       assert.equal(isOlderVersion('2.9.11', '17', data.minRequiredVersion, data.minRequiredBuild), true);
-      assert.equal(isOlderVersion('2.9.12', '18', data.minRequiredVersion, data.minRequiredBuild), false);
+      assert.equal(isOlderVersion('2.9.12', '18', data.minRequiredVersion, data.minRequiredBuild), true);
+      assert.equal(isOlderVersion('2.9.13', '19', data.minRequiredVersion, data.minRequiredBuild), false);
     });
   });
 });

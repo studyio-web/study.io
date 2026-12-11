@@ -60,7 +60,7 @@ export async function GET() {
           monthly: null,
           yearly: null,
           message:
-            'Razorpay Plan IDs not yet configured. Please set RAZORPAY_PLAN_ID_MONTHLY and RAZORPAY_PLAN_ID_YEARLY.',
+            'Razorpay Plan IDs not yet configured. Please set RAZORPAY_PLAN_MONTHLY and RAZORPAY_PLAN_YEARLY.',
         },
         { status: 200 }
       );

@@ -29,7 +29,7 @@ import { RankCrestBadge } from '../../components/common/RankCrestBadge';
 import { RankBadge } from '../../components/common/RankBadge';
 import { RankTierName, getRankBadgePath } from '../../lib/rankedSystem';
 import { useRazorpayCheckout } from '../../hooks/useRazorpayCheckout';
-import { PAYMENTS_ENABLED } from '../../config/billing';
+import { PAYMENTS_ENABLED, TRIAL_DAYS } from '../../config/billing';
 import { updateNativeStatusBar, registerBackButtonHandler, isNativeApp } from '../../lib/native-feel';
 import { ProAvatarRing } from '../../components/ui/ProAvatarRing';
 import { UserAvatar } from '../../components/common/UserAvatar';
@@ -818,19 +818,33 @@ function WebPremiumView() {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const { user } = useAuth();
-  const { isPremium, premiumUntil, loading: premiumLoading } = usePremium();
+  const { isPremium, premiumUntil, trialUsed, loading: premiumLoading } = usePremium();
   const { userRank } = useRankTheme();
   const [activeThemeId, setActiveThemeId] = useState<string>('goldleaf');
   const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly'>('yearly');
   const [scrolled24, setScrolled24] = useState(false);
+  const [trialEndDateText, setTrialEndDateText] = useState<string>('7 days from now');
 
   // Dynamic Razorpay checkout & live plan rates
   const { plans, isProcessing, startCheckout } = useRazorpayCheckout();
 
-  const monthlyFormatted = plans?.monthly?.formattedAmount || '₹499';
-  const yearlyFormatted = plans?.yearly?.formattedAmount || '₹4,999';
-  const monthlyAmount = plans?.monthly?.amount ? plans.monthly.amount / 100 : 499;
-  const yearlyAmount = plans?.yearly?.amount ? plans.yearly.amount / 100 : 4999;
+  const monthlyFormatted = plans?.monthly?.formattedAmount || '₹99';
+  const yearlyFormatted = plans?.yearly?.formattedAmount || '₹999';
+  const monthlyPriceRaw = monthlyFormatted.replace(/^₹\s*/, '');
+  const yearlyPriceRaw = yearlyFormatted.replace(/^₹\s*/, '');
+  const monthlyAmount = plans?.monthly?.amount ? plans.monthly.amount / 100 : 99;
+  const yearlyAmount = plans?.yearly?.amount ? plans.yearly.amount / 100 : 999;
+  const isTrialEligible = !isPremium && !trialUsed;
+
+  useEffect(() => {
+    setTrialEndDateText(
+      new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    );
+  }, []);
   const savingPercentage = Math.max(
     0,
     Math.round((1 - yearlyAmount / (monthlyAmount * 12)) * 100)
@@ -1341,8 +1355,10 @@ function WebPremiumView() {
                         {' '}/ mo
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-white/50">
-                      Billed monthly. Cancel anytime.
+                    <p className="mt-2 text-xs text-white/50 leading-relaxed">
+                      {isTrialEligible
+                        ? `Free for 7 days, then ₹${monthlyPriceRaw}/month. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
+                        : 'Billed monthly. Cancel anytime.'}
                     </p>
                   </div>
 
@@ -1355,7 +1371,7 @@ function WebPremiumView() {
                     {isProcessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <span>Subscribe Monthly</span>
+                      <span>{isTrialEligible ? 'Start 7-day free trial' : 'Subscribe Monthly'}</span>
                     )}
                   </button>
                 </div>
@@ -1385,8 +1401,10 @@ function WebPremiumView() {
                         {' '}/ yr
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-white/50">
-                      Billed annually. Best value.
+                    <p className="mt-2 text-xs text-white/50 leading-relaxed">
+                      {isTrialEligible
+                        ? `Free for 7 days, then ₹${yearlyPriceRaw}/year. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
+                        : 'Billed annually. Best value.'}
                     </p>
                   </div>
 
@@ -1402,7 +1420,7 @@ function WebPremiumView() {
                     ) : (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Subscribe Yearly</span>
+                        <span>{isTrialEligible ? 'Start 7-day free trial' : 'Subscribe Yearly'}</span>
                       </>
                     )}
                   </button>
@@ -1462,8 +1480,14 @@ function WebPremiumView() {
                       {selectedPlan === 'yearly' ? '/ yr' : '/ mo'}
                     </span>
                   </div>
-                  <p className="text-sm text-white/60">
-                    {selectedPlan === 'yearly'
+                  <p className="text-sm text-white/60 max-w-md leading-relaxed">
+                    {isTrialEligible
+                      ? `Free for 7 days, then ₹${
+                          selectedPlan === 'yearly'
+                            ? `${yearlyPriceRaw}/year`
+                            : `${monthlyPriceRaw}/month`
+                        }. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
+                      : selectedPlan === 'yearly'
                       ? 'Billed annually. Best value.'
                       : 'Billed monthly. Cancel anytime.'}
                   </p>
@@ -1478,6 +1502,11 @@ function WebPremiumView() {
                 >
                   {isProcessing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isTrialEligible ? (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>Start 7-day free trial</span>
+                    </>
                   ) : selectedPlan === 'yearly' ? (
                     <>
                       <Sparkles className="w-4 h-4" />
@@ -1546,7 +1575,7 @@ function WebPremiumView() {
    ANDROID PRO SHELL WRAPPER
    ═══════════════════════════════════════════════════════════════════════════ */
 function AndroidPremiumWrapper() {
-  const { isPremium, premiumUntil, loading: premiumLoading } = usePremium();
+  const { isPremium, premiumUntil, trialUsed, loading: premiumLoading } = usePremium();
   const { userRank } = useRankTheme();
   const { plans, isProcessing, startCheckout } = useRazorpayCheckout();
 
@@ -1554,6 +1583,7 @@ function AndroidPremiumWrapper() {
     <AndroidPremiumView
       isPremium={isPremium}
       premiumUntil={premiumUntil}
+      trialUsed={trialUsed}
       loading={premiumLoading}
       plans={plans}
       isProcessing={isProcessing}

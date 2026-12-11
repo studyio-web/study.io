@@ -5,8 +5,6 @@ import Link from 'next/link';
 import {
   CreditCard,
   RotateCw,
-  Calendar,
-  CheckCircle2,
   XCircle,
 } from 'lucide-react';
 import { ProCrown } from '../common/ProCrown';
@@ -21,46 +19,63 @@ export function SettingsPlanSection() {
     plan,
     status,
     cancelAtCycleEnd,
+    autoRenew,
+    trialEndsAt,
+    currentPeriodEnd,
     openPremiumModal,
     refresh,
   } = usePremium();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
-  const formattedDate = premiumUntil
-    ? new Date(premiumUntil).toLocaleDateString(undefined, {
+  const normalizedStatus = String(status || '').toLowerCase();
+  const isTrialing =
+    normalizedStatus === 'trialing' ||
+    (Boolean(trialEndsAt) &&
+      new Date(trialEndsAt as string).getTime() > Date.now() &&
+      normalizedStatus !== 'active' &&
+      normalizedStatus !== 'cancelled');
+
+  const rawDisplayDate = isTrialing
+    ? trialEndsAt || premiumUntil
+    : currentPeriodEnd || premiumUntil;
+
+  const formattedDate = rawDisplayDate
+    ? new Date(rawDisplayDate).toLocaleDateString(undefined, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
       })
     : null;
 
-  // Handle "Refresh status" action
+  const buildAuthHeaders = async (forceRefresh = false): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {};
+    try {
+      const supabase = getSupabase();
+      if (supabase) {
+        const { data: sess } = forceRefresh
+          ? await supabase.auth.refreshSession()
+          : await supabase.auth.getSession();
+        if (sess?.session?.access_token) {
+          headers['Authorization'] = `Bearer ${sess.session.access_token}`;
+        }
+      }
+    } catch {}
+    return headers;
+  };
+
+  // Handle "Refresh status" / "Restore purchase" action
   const handleRefreshStatus = async () => {
     setIsRefreshing(true);
     try {
-      const supabase = getSupabase();
-      const buildAuthHeaders = async (forceRefresh = false): Promise<Record<string, string>> => {
-        const headers: Record<string, string> = {};
-        try {
-          if (supabase) {
-            const { data: sess } = forceRefresh
-              ? await supabase.auth.refreshSession()
-              : await supabase.auth.getSession();
-            if (sess?.session?.access_token) {
-              headers['Authorization'] = `Bearer ${sess.session.access_token}`;
-            }
-          }
-        } catch {}
-        return headers;
-      };
-
       let res = await fetch('/api/billing/sync', {
         method: 'POST',
         headers: await buildAuthHeaders(false),
       });
 
-      if (res.status === 401 && supabase) {
+      if (res.status === 401) {
         res = await fetch('/api/billing/sync', {
           method: 'POST',
           headers: await buildAuthHeaders(true),
@@ -83,6 +98,45 @@ export function SettingsPlanSection() {
       setIsRefreshing(false);
     }
   };
+
+  // Handle "Cancel autopay" action
+  const handleCancelAutopay = async () => {
+    if (isCancelling) return;
+    setIsCancelling(true);
+    try {
+      let res = await fetch('/api/billing/cancel', {
+        method: 'POST',
+        headers: await buildAuthHeaders(false),
+      });
+
+      if (res.status === 401) {
+        res = await fetch('/api/billing/cancel', {
+          method: 'POST',
+          headers: await buildAuthHeaders(true),
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to cancel autopay');
+      }
+      setConfirmCancel(false);
+      await refresh();
+      toast.success(
+        data.message ||
+          (isTrialing
+            ? 'Free trial cancelled. You will not be charged.'
+            : 'Autopay cancelled. You keep Pro until the end of your billing period.')
+      );
+    } catch (err: any) {
+      console.error('Cancel autopay error:', err);
+      toast.error(err.message || 'Error cancelling autopay');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const canCancelAutopay =
+    isPremium && !cancelAtCycleEnd && (autoRenew || isTrialing);
 
   return (
     <div className="space-y-4">
@@ -122,7 +176,11 @@ export function SettingsPlanSection() {
                         : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                     }`}
                   >
-                    {cancelAtCycleEnd ? 'Cancels at cycle end' : 'Active'}
+                    {cancelAtCycleEnd
+                      ? 'Cancels at end'
+                      : isTrialing
+                      ? 'Free Trial'
+                      : 'Active'}
                   </span>
                 )}
               </div>
@@ -131,11 +189,24 @@ export function SettingsPlanSection() {
                 {isPremium ? (
                   cancelAtCycleEnd ? (
                     <span>
-                      Access active until <strong className="text-[var(--text)]">{formattedDate}</strong> (no further renewal)
+                      Access active until{' '}
+                      <strong className="text-[var(--text)]">{formattedDate || 'period end'}</strong>{' '}
+                      (no further charge)
+                    </span>
+                  ) : isTrialing ? (
+                    <span>
+                      Free trial until{' '}
+                      <strong className="text-[var(--text)]">{formattedDate || '7 days'}</strong>
+                    </span>
+                  ) : autoRenew ? (
+                    <span>
+                      Autopay is on, next charge{' '}
+                      <strong className="text-[var(--text)]">{formattedDate || 'on renewal'}</strong>
                     </span>
                   ) : (
                     <span>
-                      Renews on <strong className="text-[var(--text)]">{formattedDate}</strong>
+                      Active until{' '}
+                      <strong className="text-[var(--text)]">{formattedDate || 'period end'}</strong>
                     </span>
                   )
                 ) : (
@@ -170,7 +241,7 @@ export function SettingsPlanSection() {
         </div>
 
         {/* Subscription Management Controls */}
-        <div className="pt-3 border-t border-[var(--border)] flex items-center justify-start gap-3 text-xs">
+        <div className="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs">
           {/* Refresh / Restore Status Button */}
           <button
             type="button"
@@ -188,6 +259,42 @@ export function SettingsPlanSection() {
                 : 'Refresh / Restore purchase'}
             </span>
           </button>
+
+          {/* Cancel Autopay Action */}
+          {canCancelAutopay && (
+            confirmCancel ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  id="confirm-cancel-autopay-btn"
+                  onClick={handleCancelAutopay}
+                  disabled={isCancelling}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>{isCancelling ? 'Cancelling...' : 'Confirm cancel'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancel(false)}
+                  disabled={isCancelling}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] text-[var(--text-dim)] hover:text-[var(--text)] border border-[var(--border)] transition-colors cursor-pointer"
+                >
+                  Keep plan
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                id="cancel-autopay-btn"
+                onClick={() => setConfirmCancel(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent hover:bg-rose-500/10 text-[var(--text-dim)] hover:text-rose-300 border border-[var(--border)] hover:border-rose-500/30 transition-colors cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Cancel autopay</span>
+              </button>
+            )
+          )}
         </div>
       </div>
     </div>

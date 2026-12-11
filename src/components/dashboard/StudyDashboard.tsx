@@ -6,7 +6,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useStudy } from '../../context/StudyContext';
 import { Navbar, NavTabType } from '../common/Navbar';
 import { StudyTimer } from '../timer/StudyTimer';
-import { IdleCheckModal } from '../timer/IdleCheckModal';
 import { XpFloatingNotification } from '../gamification/XpFloatingNotification';
 import { SeasonRecapBanner } from '../gamification/SeasonRecapBanner';
 import { SeasonResetAlertModal } from '../gamification/SeasonResetAlertModal';
@@ -343,9 +342,6 @@ export function StudyDashboard() {
     <div className="w-full h-[100dvh] bg-[var(--bg)] bg-dot-grid text-[var(--text)] flex flex-col relative selection:bg-[var(--accent)]/30 selection:text-[var(--accent)] overflow-hidden">
       {/* Static Ambient HUD Grid Overlay (single non-fixed layer for smooth desktop zoom) */}
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none bg-hud-grid opacity-[0.03]" />
-
-      {/* 4-Hour Idle Alarm Check */}
-      <IdleCheckModal />
 
       {/* Floating XP Celebrations Toast */}
       <XpFloatingNotification

@@ -16,6 +16,7 @@ import {
 import { ProCrown } from '../common/ProCrown';
 import { usePremium } from '../../context/PremiumContext';
 import { useRazorpayCheckout } from '../../hooks/useRazorpayCheckout';
+import { TRIAL_DAYS } from '../../config/billing';
 import {
   PREMIUM_GOLD_GRADIENT,
   PREMIUM_GOLD_BORDER,
@@ -28,8 +29,21 @@ interface PremiumModalProps {
 
 export function PremiumModal({ isOpen, onClose }: PremiumModalProps) {
   const shouldReduceMotion = useReducedMotion();
-  const { isPremium, premiumUntil } = usePremium();
+  const { isPremium, premiumUntil, trialUsed } = usePremium();
   const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly'>('yearly');
+  const [trialEndDateText, setTrialEndDateText] = useState<string>('7 days from now');
+
+  useEffect(() => {
+    setTrialEndDateText(
+      new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    );
+  }, []);
+
+  const isTrialEligible = !isPremium && !trialUsed;
 
   const {
     plans,
@@ -69,6 +83,8 @@ export function PremiumModal({ isOpen, onClose }: PremiumModalProps) {
 
   const monthlyPrice = plans?.monthly?.formattedAmount || '₹99';
   const yearlyPrice = plans?.yearly?.formattedAmount || '₹999';
+  const monthlyPriceRaw = monthlyPrice.replace(/^₹\s*/, '');
+  const yearlyPriceRaw = yearlyPrice.replace(/^₹\s*/, '');
 
   const handlePayment = () => {
     startCheckout(selectedPlan, () => {
@@ -295,13 +311,21 @@ export function PremiumModal({ isOpen, onClose }: PremiumModalProps) {
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        <span>Continue to payment</span>
+                        <span>
+                          {isTrialEligible ? 'Start 7-day free trial' : 'Continue to payment'}
+                        </span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
                   </button>
-                  <p className="text-[11px] text-[var(--text-dim)] text-center mt-2.5">
-                    Secured by Razorpay • Instant activation • Cancel anytime
+                  <p className="text-[11px] text-[var(--text-dim)] text-center mt-2.5 leading-relaxed">
+                    {isTrialEligible
+                      ? `Free for 7 days, then ₹${
+                          selectedPlan === 'yearly'
+                            ? `${yearlyPriceRaw}/year`
+                            : `${monthlyPriceRaw}/month`
+                        }. Cancel anytime before ${trialEndDateText} and you won't be charged. A ₹5 verification is refunded automatically.`
+                      : 'Secured by Razorpay • Instant activation • Cancel anytime'}
                   </p>
                 </div>
               ) : null}

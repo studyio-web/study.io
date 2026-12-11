@@ -1,21 +1,19 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
-import { verifySubscriptionPaymentSignature, syncSubscriptionRecord } from '@/lib/server/billing';
+import {
+  verifySubscriptionPaymentSignature,
+  syncSubscriptionRecord,
+  getAuthenticatedBillingUser,
+} from '@/lib/server/billing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Authenticate user
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    // 1. Authenticate user (Bearer token or SSR cookie)
+    const user = await getAuthenticatedBillingUser(req);
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -34,7 +32,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const secret = process.env.RAZORPAY_KEY_SECRET;
+    const secret = process.env.RAZORPAY_KEY_SECRET?.trim();
     if (!secret) {
       return NextResponse.json(
         { error: 'Server configuration error: Razorpay secret not set.' },
@@ -57,10 +55,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Synchronize subscription record in database
+    // 4. Fetch authoritative state from Razorpay & synchronize DB (server-verified only)
     const syncResult = await syncSubscriptionRecord({
       userId: user.id,
       subscriptionId: razorpay_subscription_id,
+      verifyOwnership: true,
     });
 
     return NextResponse.json({
@@ -69,6 +68,11 @@ export async function POST(req: NextRequest) {
       status: syncResult.status,
       plan: syncResult.plan,
       premiumUntil: syncResult.premiumUntil,
+      trialEndsAt: syncResult.trialEndsAt,
+      currentPeriodEnd: syncResult.currentPeriodEnd,
+      trialUsed: syncResult.trialUsed,
+      autoRenew: syncResult.autoRenew,
+      cancelAtPeriodEnd: syncResult.cancelAtPeriodEnd,
     });
   } catch (error: any) {
     console.error('Error verifying subscription payment:', error?.message || error);

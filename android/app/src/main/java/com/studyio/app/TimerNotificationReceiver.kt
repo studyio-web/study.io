@@ -27,8 +27,7 @@ class TimerNotificationReceiver : BroadcastReceiver() {
 
         when (action) {
             ACTION_STILL_STUDYING_ALERT -> {
-                Log.d(TAG, "12-hour stopwatch check fired: displaying Still Studying prompt notification")
-                showStillStudyingNotification(context)
+                dismissStillStudyingNotification(context)
             }
             ACTION_CONFIRM_STILL_STUDYING -> {
                 Log.d(TAG, "User confirmed still studying from notification")

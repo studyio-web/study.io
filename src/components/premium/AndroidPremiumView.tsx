@@ -22,10 +22,13 @@ import { RestorePurchaseButton } from '../billing/RestorePurchaseButton';
 import { FlairCrown } from '../common/FlairBadge';
 import { ProAvatarRing } from '../ui/ProAvatarRing';
 import { getRankTier } from '../../lib/ranks';
+import { TRIAL_DAYS } from '../../config/billing';
+import { usePremium } from '../../context/PremiumContext';
 
 interface AndroidPremiumViewProps {
   isPremium: boolean;
   premiumUntil?: string | null;
+  trialUsed?: boolean;
   loading?: boolean;
   plans: any;
   isProcessing: boolean;
@@ -106,6 +109,7 @@ export const DEMO_PREMIUM_SCENES: DemoPremiumScene[] = [
 export function AndroidPremiumView({
   isPremium,
   premiumUntil,
+  trialUsed: trialUsedProp,
   loading: premiumLoading,
   plans,
   isProcessing,
@@ -114,7 +118,21 @@ export function AndroidPremiumView({
 }: AndroidPremiumViewProps) {
   const router = useRouter();
   const { user } = useAuth();
+  const { trialUsed: contextTrialUsed } = usePremium();
   const shouldReduceMotion = useReducedMotion();
+  const resolvedTrialUsed = trialUsedProp ?? contextTrialUsed;
+  const isTrialEligible = !isPremium && !resolvedTrialUsed;
+  const [trialEndDateText, setTrialEndDateText] = useState<string>('7 days from now');
+
+  useEffect(() => {
+    setTrialEndDateText(
+      new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    );
+  }, []);
 
   // Scroll header transparency state
   const [isScrolled, setIsScrolled] = useState(false);
@@ -140,6 +158,8 @@ export function AndroidPremiumView({
   // Real pricing from plans
   const monthlyFormatted = plans?.monthly?.formattedAmount || '₹99';
   const yearlyFormatted = plans?.yearly?.formattedAmount || '₹999';
+  const monthlyPriceRaw = monthlyFormatted.replace(/^₹\s*/, '');
+  const yearlyPriceRaw = yearlyFormatted.replace(/^₹\s*/, '');
 
   // Current rank of user
   const effectiveUserRankTier = useMemo(() => {
@@ -922,6 +942,12 @@ export function AndroidPremiumView({
                 Billed monthly <span className="text-white/30">·</span> Cancel anytime
               </div>
             )}
+
+            {isTrialEligible && (
+              <p className="mt-2 text-xs text-white/65 leading-relaxed max-w-xs">
+                Free for 7 days, then ₹{selectedPlan === 'yearly' ? `${yearlyPriceRaw}/year` : `${monthlyPriceRaw}/month`}. Cancel anytime before {trialEndDateText} and you won&apos;t be charged. A ₹5 verification is refunded automatically.
+              </p>
+            )}
           </div>
         </section>
 
@@ -955,6 +981,8 @@ export function AndroidPremiumView({
           <span className="relative z-10">
             {isPremium
               ? "You're Premium"
+              : isTrialEligible
+              ? 'Start 7-day free trial'
               : `Start Pro · ${selectedPlan === 'yearly' ? yearlyFormatted : monthlyFormatted}`}
           </span>
         </button>

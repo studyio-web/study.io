@@ -47,12 +47,14 @@ const DEFAULT_PLANS: BillingPlansData = {
 
 interface RazorpayResponse {
   razorpay_payment_id: string;
+  razorpay_subscription_id?: string;
   razorpay_order_id?: string;
   razorpay_signature: string;
 }
 
 interface RazorpayOptions {
   key?: string;
+  subscription_id?: string;
   order_id?: string;
   amount?: number;
   currency?: string;
@@ -108,13 +110,13 @@ declare global {
 
 export function useRazorpayCheckout() {
   const { user } = useAuth();
-  const { refresh, setImmediatePremium } = usePremium();
+  const { refresh } = usePremium();
   const [plans, setPlans] = useState<BillingPlansData>(DEFAULT_PLANS);
-  const [loadingPlans, setLoadingPlans] = useState<boolean>(false);
+  const [loadingPlans] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState<boolean>(false);
 
-  // Optional: load custom plans if available from server
+  // Load configured Razorpay plan prices from server
   useEffect(() => {
     let isMounted = true;
     async function loadPlans() {
@@ -126,7 +128,7 @@ export function useRazorpayCheckout() {
             setPlans(data);
           }
         }
-      } catch (err) {
+      } catch {
         // Fallback to DEFAULT_PLANS
       }
     }
@@ -160,7 +162,7 @@ export function useRazorpayCheckout() {
     });
   }, []);
 
-  // Trigger checkout modal using Standard Web Checkout (Orders API)
+  // Trigger checkout modal using Razorpay Subscriptions (with server-side 7-day trial check)
   const startCheckout = useCallback(
     async (plan: 'monthly' | 'yearly', onSuccessCallback?: () => void) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -177,7 +179,7 @@ export function useRazorpayCheckout() {
       setCheckoutSuccess(false);
 
       try {
-        // 1. Load Razorpay script
+        // 1. Load Razorpay Checkout script
         const isLoaded = await loadRazorpayScript();
         if (!isLoaded || !window.Razorpay) {
           toast.error('Unable to load payment gateway. Please check your network connection.');
@@ -185,52 +187,54 @@ export function useRazorpayCheckout() {
           return;
         }
 
-        // 2. Call /api/create-order (include Bearer token so Android WebView attaches verified user_id)
-        const createHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        // 2. Call authenticated /api/billing/create-subscription
+        const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
         try {
-          const { getSupabase } = await import('../lib/supabase');
           const supabase = getSupabase();
           if (supabase) {
             const { data } = await supabase.auth.getSession();
             if (data?.session?.access_token) {
-              createHeaders['Authorization'] = `Bearer ${data.session.access_token}`;
+              authHeaders['Authorization'] = `Bearer ${data.session.access_token}`;
             }
           }
         } catch {}
 
-        const createRes = await fetch('/api/create-order', {
+        const createRes = await fetch('/api/billing/create-subscription', {
           method: 'POST',
-          headers: createHeaders,
-          body: JSON.stringify({
-            plan,
-            userId: user.id,
-            email: user.email || '',
-            amount: plan === 'yearly' ? 99900 : 9900,
-            currency: 'INR',
-          }),
+          headers: authHeaders,
+          body: JSON.stringify({ plan }),
         });
 
         const createData = (await createRes.json()) as {
-          order_id?: string;
-          orderId?: string;
-          amount?: number;
-          currency?: string;
+          subscriptionId?: string;
+          subscription_id?: string;
           keyId?: string;
           key_id?: string;
           plan?: string;
+          alreadyExists?: boolean;
+          isTrial?: boolean;
+          trialEndsAt?: string | null;
           error?: string;
         };
 
-        const resolvedOrderId = createData.order_id || createData.orderId;
-        if (!createRes.ok || !resolvedOrderId) {
-          throw new Error(createData.error || 'Failed to initialize payment order');
+        const resolvedSubId = createData.subscriptionId || createData.subscription_id;
+        if (!createRes.ok || !resolvedSubId) {
+          throw new Error(createData.error || 'Failed to initialize subscription checkout');
+        }
+
+        if (createData.alreadyExists) {
+          await refresh().catch(() => {});
+          toast.success('Your subscription is already active.');
+          setIsProcessing(false);
+          if (onSuccessCallback) onSuccessCallback();
+          return;
         }
 
         const keyId =
-          createData.key_id ||
-          createData.keyId ||
           process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-          'rzp_test_TxMMb1eZs7gIB7';
+          createData.keyId ||
+          createData.key_id ||
+          '';
 
         // Resolve absolute brand logo URL for Razorpay checkout dialog
         const isLocalOrCapacitor =
@@ -243,17 +247,21 @@ export function useRazorpayCheckout() {
             ? `${window.location.origin}/logo.png`
             : 'https://studyio-web.vercel.app/logo.png';
 
-        // 3. Configure Razorpay Standard Checkout options with dark/gold theme
+        const selectedPrice =
+          plan === 'yearly'
+            ? plans?.yearly?.formattedAmount || '₹999'
+            : plans?.monthly?.formattedAmount || '₹99';
+
+        // 3. Configure Razorpay Standard Checkout options with subscription_id
         const options: RazorpayOptions = {
           key: keyId,
-          order_id: resolvedOrderId,
-          amount: createData.amount,
-          currency: createData.currency || 'INR',
+          subscription_id: resolvedSubId,
           name: 'study.io Pro',
-          description:
-            plan === 'yearly'
-              ? 'study.io Pro Yearly (₹999/yr)'
-              : 'study.io Pro Monthly (₹99/mo)',
+          description: createData.isTrial
+            ? `7-day free trial, then ${selectedPrice}/${plan === 'yearly' ? 'yr' : 'mo'}`
+            : plan === 'yearly'
+            ? `study.io Pro Yearly (${selectedPrice}/yr)`
+            : `study.io Pro Monthly (${selectedPrice}/mo)`,
           image: brandLogoUrl,
           prefill: {
             email: user.email || '',
@@ -261,54 +269,19 @@ export function useRazorpayCheckout() {
             contact: (user as any).phone || (user as any).user_metadata?.phone || '',
           },
           theme: {
-            color: '#E6C15A', // Gold accent
+            color: '#E6C15A',
             backdrop_color: 'rgba(0, 0, 0, 0.85)',
           },
-          method: {
-            upi: true,
-            card: true,
-            netbanking: true,
-            wallet: true,
-          },
-          config: {
-            display: {
-              blocks: {
-                upi: {
-                  name: 'Pay using UPI Apps',
-                  instruments: [
-                    {
-                      method: 'upi',
-                      flows: ['intent', 'qr', 'collect'],
-                    },
-                  ],
-                },
-              },
-              sequence: ['block.upi'],
-              preferences: {
-                show_default_blocks: true,
-              },
-            },
-          },
           handler: async function (response: RazorpayResponse) {
-            toast.loading('Verifying payment...', { id: 'billing-verify' });
+            toast.loading('Confirming subscription...', { id: 'billing-verify' });
 
             const verifyPayload = {
-              razorpay_order_id: response.razorpay_order_id || resolvedOrderId,
+              razorpay_subscription_id: response.razorpay_subscription_id || resolvedSubId,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              plan,
-              userId: user.id,
             };
 
             try {
-              localStorage.setItem(
-                'studyio_pending_payment_verify',
-                JSON.stringify({ ...verifyPayload, savedAt: Date.now() })
-              );
-            } catch {}
-
-            try {
-              // 4. Verify HMAC SHA256 signature on server
               const verifyHeaders: Record<string, string> = {
                 'Content-Type': 'application/json',
               };
@@ -320,7 +293,8 @@ export function useRazorpayCheckout() {
                 }
               } catch {}
 
-              const verifyRes = await fetch('/api/verify-payment', {
+              // Verify signature + pull authoritative status from Razorpay API (client never grants Pro)
+              const verifyRes = await fetch('/api/billing/verify', {
                 method: 'POST',
                 headers: verifyHeaders,
                 body: JSON.stringify(verifyPayload),
@@ -329,41 +303,31 @@ export function useRazorpayCheckout() {
               const verifyData = (await verifyRes.json()) as {
                 success?: boolean;
                 isPremium?: boolean;
-                databaseSynced?: boolean;
-                plan?: string;
-                premiumUntil?: string;
+                status?: string;
                 error?: string;
               };
 
-              if (!verifyRes.ok || !verifyData.success || verifyData.databaseSynced === false) {
-                throw new Error(
-                  verifyData.error || 'Payment signature verification failed'
-                );
+              if (!verifyRes.ok || !verifyData.success) {
+                throw new Error(verifyData.error || 'Subscription verification failed');
               }
 
-              try {
-                localStorage.removeItem('studyio_pending_payment_verify');
-              } catch {}
+              // Refresh entitlements from server DB (never grant Pro locally on client)
+              await refresh();
 
-              // 5. Instantly unlock Premium in UI without hard refresh
-              if (verifyData.premiumUntil) {
-                setImmediatePremium(plan, verifyData.premiumUntil);
-              }
-
-              // Trigger background database sync
-              refresh().catch(() => {});
-
-              toast.success('Welcome to study.io Premium', { id: 'billing-verify' });
+              toast.success(
+                verifyData.status === 'trialing'
+                  ? '7-day free trial started!'
+                  : 'Welcome to study.io Premium',
+                { id: 'billing-verify' }
+              );
               setCheckoutSuccess(true);
               setIsProcessing(false);
               if (onSuccessCallback) onSuccessCallback();
             } catch (err: unknown) {
               const message =
-                err instanceof Error ? err.message : 'Payment verification encountered an issue';
-              console.error('Verification error:', err);
-              toast.error(message, {
-                id: 'billing-verify',
-              });
+                err instanceof Error ? err.message : 'Subscription verification encountered an issue';
+              console.error('Subscription verification error:', err);
+              toast.error(message, { id: 'billing-verify' });
               setIsProcessing(false);
             }
           },
@@ -376,11 +340,10 @@ export function useRazorpayCheckout() {
 
         const razorpayInstance = new window.Razorpay(options);
 
-        // Handle payment failure event if available
         if (typeof razorpayInstance.on === 'function') {
           razorpayInstance.on('payment.failed', function (failResponse: any) {
-            console.error('Razorpay payment failed:', failResponse?.error);
-            const desc = failResponse?.error?.description || 'Payment failed or was declined.';
+            console.error('Razorpay checkout failed:', failResponse?.error);
+            const desc = failResponse?.error?.description || 'Authorization failed or was declined.';
             toast.error(desc, { id: 'billing-verify' });
             setIsProcessing(false);
           });
@@ -395,7 +358,7 @@ export function useRazorpayCheckout() {
         setIsProcessing(false);
       }
     },
-    [user, loadRazorpayScript, refresh, setImmediatePremium]
+    [user, loadRazorpayScript, refresh, plans]
   );
 
   return {

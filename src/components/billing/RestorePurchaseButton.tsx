@@ -7,7 +7,7 @@ import { getSupabase } from '@/lib/supabase';
 import { usePremium } from '@/context/PremiumContext';
 
 export function RestorePurchaseButton({ className = '' }: { className?: string }) {
-  const { refresh, setImmediatePremium } = usePremium();
+  const { refresh } = usePremium();
   const [isChecking, setIsChecking] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -47,11 +47,8 @@ export function RestorePurchaseButton({ className = '' }: { className?: string }
       }
 
       if (json?.isPremium) {
-        if (json.plan && json.premiumUntil) {
-          setImmediatePremium(json.plan, json.premiumUntil);
-        }
         await refresh();
-        setStatusMessage('Pro is active! Your purchase has been restored.');
+        setStatusMessage('Pro is active! Your subscription has been restored.');
         toast.success('Pro activated!');
       } else {
         const msg = 'No active payment found for this account yet. If you were charged, contact support with your Razorpay payment ID.';

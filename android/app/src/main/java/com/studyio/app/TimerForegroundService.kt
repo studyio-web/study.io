@@ -1736,35 +1736,8 @@ class TimerForegroundService : Service() {
         }
         val totalElapsedSeconds = baseElapsedSeconds + currentRunDeltaSeconds
 
-        // For Stopwatch: schedule native 12-hour "Still studying?" local notification
+        // Stopwatch mode no longer schedules a 12-hour "Still studying?" check notification
         if (mode == "stopwatch") {
-            val twelveHoursSec = 12 * 3600
-            val remainingSec = (twelveHoursSec - totalElapsedSeconds).coerceAtLeast(0)
-            val delayMs = remainingSec * 1000L
-
-            try {
-                val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-                val alertIntent = Intent(this, TimerNotificationReceiver::class.java).apply {
-                    action = TimerNotificationReceiver.ACTION_STILL_STUDYING_ALERT
-                }
-                val pendingIntent = PendingIntent.getBroadcast(
-                    this,
-                    889,
-                    alertIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val triggerAtMs = System.currentTimeMillis() + delayMs
-                alarmManager?.let {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        it.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-                    } else {
-                        it.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-                    }
-                }
-                Log.d("StudyAlarm", "TimerForegroundService: Scheduled 12h StillStudying check in ${remainingSec}s")
-            } catch (e: Exception) {
-                Log.w("StudyAlarm", "Failed to schedule 12h StillStudying check", e)
-            }
             return
         }
 

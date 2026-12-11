@@ -44,8 +44,6 @@ import { queryUserStudySessionsDetailed } from '../lib/studySessionQuery';
 import { fetchAuthoritativeServerTime, saveValidatedSession, getServerNow, getServerClockOffset, syncServerClockOffset, computeElapsedSessionSeconds } from '../lib/serverTime';
 import { TimerSessionEngine } from '../lib/timerEngine';
 import {
-  STILL_STUDYING_AFTER_HOURS,
-  CONFIRM_WINDOW_MINUTES,
   ABSOLUTE_MAX_SESSION_HOURS,
   PAUSED_SESSION_AUTO_CLOSE_HOURS,
   POLL_INTERVAL_VISIBLE_SECONDS,
@@ -1851,38 +1849,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
       accumulatedSecondsRef.current = actualElapsed;
 
-      // 12-hour "Still studying?" check and 24-hour absolute hard cap for Stopwatch mode
-      const twelveHoursSeconds = STILL_STUDYING_AFTER_HOURS * 3600;
-      const confirmWindowSeconds = CONFIRM_WINDOW_MINUTES * 60;
+      // 24-hour absolute hard cap for Stopwatch mode (no 12-hour "Still studying?" prompt)
       const maxSessionSeconds = ABSOLUTE_MAX_SESSION_HOURS * 3600;
 
       const activeMode = timerModeRef.current;
       if (activeMode === 'stopwatch') {
-        // At 12 hours: non-blocking "Still studying?" prompt with 30-minute countdown (does NOT pause)
-        if (actualElapsed >= twelveHoursSeconds && !stillStudyingPromptTriggeredRef.current) {
-          stillStudyingPromptTriggeredRef.current = true;
-          setIsStillStudyingPromptOpen(true);
-          setStillStudyingPromptTime(Date.now());
-          notify('idle_check');
-        }
-
-        // If unconfirmed after 30 minutes (12h 30m total): auto-close clipped to 12 hours
-        if (
-          stillStudyingPromptTriggeredRef.current &&
-          actualElapsed >= twelveHoursSeconds + confirmWindowSeconds
-        ) {
-          console.warn('[Timer Auto-Close]: 12h unconfirmed window expired. Auto-closing clipped to 12 hours.');
-          setIsStillStudyingPromptOpen(false);
-          if (timerIntervalRef.current) {
-            clearInterval(timerIntervalRef.current);
-            timerIntervalRef.current = null;
-          }
-          setAutoCloseNotice("Your session ended at 12 hours because it wasn't confirmed.");
-          stopTimerRef.current?.(twelveHoursSeconds, "Auto-closed after 12h unconfirmed");
-          return;
-        }
-
-        // Absolute 24-hour hard cap: Auto-close even if confirmed repeatedly
+        // Absolute 24-hour hard cap: Auto-close at 24 hours
         if (actualElapsed >= maxSessionSeconds) {
           console.warn('[Timer Auto-Close]: Absolute 24-hour limit reached. Auto-closing at 24 hours.');
           setIsStillStudyingPromptOpen(false);

@@ -25,6 +25,10 @@ export interface PremiumContextType {
   plan: string | null;
   status: string;
   cancelAtCycleEnd: boolean;
+  trialUsed: boolean;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  autoRenew: boolean;
   loading: boolean;
   refresh: () => Promise<void>;
   openPremiumModal: () => void;
@@ -44,6 +48,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
   const [plan, setPlan] = useState<string | null>(null);
   const [status, setStatus] = useState<string>('none');
   const [cancelAtCycleEnd, setCancelAtCycleEnd] = useState<boolean>(false);
+  const [trialUsed, setTrialUsed] = useState<boolean>(false);
+  const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
+  const [currentPeriodEnd, setCurrentPeriodEnd] = useState<string | null>(null);
+  const [autoRenew, setAutoRenew] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
@@ -116,6 +124,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         if (cached.plan !== undefined) setPlan(cached.plan);
         if (cached.subscriptionStatus) setStatus(cached.subscriptionStatus);
         if (typeof cached.cancelAtCycleEnd === 'boolean') setCancelAtCycleEnd(cached.cancelAtCycleEnd);
+        if (typeof cached.trialUsed === 'boolean') setTrialUsed(cached.trialUsed);
+        if (cached.trialEndsAt !== undefined) setTrialEndsAt(cached.trialEndsAt ?? null);
+        if (cached.currentPeriodEnd !== undefined) setCurrentPeriodEnd(cached.currentPeriodEnd ?? null);
+        if (typeof cached.autoRenew === 'boolean') setAutoRenew(cached.autoRenew);
         setLoading(false);
       }
     } catch {}
@@ -166,6 +178,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
             setPlan(null);
             setStatus('none');
             setCancelAtCycleEnd(false);
+            setTrialUsed(false);
+            setTrialEndsAt(null);
+            setCurrentPeriodEnd(null);
+            setAutoRenew(false);
             setLoading(false);
             hasLoadedEntitlementsRef.current = false;
             prevEntitlementRef.current = false;
@@ -190,46 +206,96 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
       let row = Array.isArray(data) ? data[0] : data;
       let resolvedError = error;
 
-      // Fallback to direct subscriptions table read if RPC failed or returned non-premium
-      if ((resolvedError || !row?.is_premium) && resolvedUid) {
+      let subDetails: Record<string, any> | null = null;
+      let profileDetails: Record<string, any> | null = null;
+
+      if (resolvedUid) {
         try {
-          const { data: subRow, error: subErr } = await supabase
-            .from('subscriptions')
-            .select('plan, status, premium_until, cancel_at_cycle_end')
-            .eq('user_id', resolvedUid)
-            .maybeSingle();
+          const [subRes, profRes] = await Promise.all([
+            supabase
+              .from('subscriptions')
+              .select(
+                'plan, status, subscription_status, premium_until, trial_used, trial_ends_at, current_period_end, auto_renew, cancel_at_cycle_end, cancel_at_period_end'
+              )
+              .eq('user_id', resolvedUid)
+              .maybeSingle(),
+            supabase
+              .from('profiles')
+              .select(
+                'trial_used, subscription_status, trial_ends_at, current_period_end, auto_renew, cancel_at_period_end'
+              )
+              .eq('id', resolvedUid)
+              .maybeSingle(),
+          ]);
 
-          if (!subErr && subRow) {
-            const subStatus = String(subRow.status || '').trim().toLowerCase();
-            const subUntil = subRow.premium_until ? new Date(subRow.premium_until) : null;
-            const subUntilValid = subUntil instanceof Date && !isNaN(subUntil.getTime());
-            const subUnexpired = subUntilValid ? subUntil.getTime() > Date.now() : false;
-            const activeStatuses = new Set(['active', 'authenticated', 'trialing', 'cancelled', 'canceled']);
-            const subIsPremium =
-              activeStatuses.has(subStatus) &&
-              (subUntilValid ? subUnexpired : subStatus === 'active' || subStatus === 'authenticated');
-
-            if (subIsPremium) {
-              row = {
-                is_premium: true,
-                plan: subRow.plan ?? row?.plan ?? null,
-                status: subRow.status ?? row?.status ?? 'active',
-                premium_until: subRow.premium_until ?? row?.premium_until ?? null,
-                cancel_at_cycle_end: Boolean(subRow.cancel_at_cycle_end),
-              };
-              resolvedError = null;
-            } else if (resolvedError) {
-              row = {
-                is_premium: false,
-                plan: subRow.plan ?? null,
-                status: subRow.status ?? 'none',
-                premium_until: subRow.premium_until ?? null,
-                cancel_at_cycle_end: Boolean(subRow.cancel_at_cycle_end),
-              };
-              resolvedError = null;
+          if (!subRes.error && subRes.data) {
+            subDetails = subRes.data;
+          } else if (subRes.error?.code === '42703') {
+            const legacySubRes = await supabase
+              .from('subscriptions')
+              .select('plan, status, premium_until, cancel_at_cycle_end')
+              .eq('user_id', resolvedUid)
+              .maybeSingle();
+            if (!legacySubRes.error && legacySubRes.data) {
+              subDetails = legacySubRes.data;
             }
           }
+
+          if (!profRes.error && profRes.data) {
+            profileDetails = profRes.data;
+          }
         } catch {}
+      }
+
+      // Fallback or status enrichment from subscriptions row (covers trialing / halted / cancelled unexpired windows)
+      if (subDetails && (resolvedError || !row?.is_premium)) {
+        const subStatus = String(
+          subDetails.subscription_status || subDetails.status || ''
+        )
+          .trim()
+          .toLowerCase();
+        const subUntil = subDetails.premium_until ? new Date(subDetails.premium_until) : null;
+        const subUntilValid = subUntil instanceof Date && !isNaN(subUntil.getTime());
+        const subUnexpired = subUntilValid ? subUntil.getTime() > Date.now() : false;
+        const unexpiredGraceStatuses = new Set([
+          'active',
+          'authenticated',
+          'trialing',
+          'pending',
+          'halted',
+          'cancelled',
+          'canceled',
+          'completed',
+        ]);
+        const subIsPremium =
+          unexpiredGraceStatuses.has(subStatus) &&
+          (subUntilValid
+            ? subUnexpired
+            : subStatus === 'active' || subStatus === 'authenticated');
+
+        if (subIsPremium) {
+          row = {
+            is_premium: true,
+            plan: subDetails.plan ?? row?.plan ?? null,
+            status: subDetails.subscription_status ?? subDetails.status ?? row?.status ?? 'active',
+            premium_until: subDetails.premium_until ?? row?.premium_until ?? null,
+            cancel_at_cycle_end: Boolean(
+              subDetails.cancel_at_period_end ?? subDetails.cancel_at_cycle_end
+            ),
+          };
+          resolvedError = null;
+        } else if (resolvedError) {
+          row = {
+            is_premium: false,
+            plan: subDetails.plan ?? null,
+            status: subDetails.subscription_status ?? subDetails.status ?? 'none',
+            premium_until: subDetails.premium_until ?? null,
+            cancel_at_cycle_end: Boolean(
+              subDetails.cancel_at_period_end ?? subDetails.cancel_at_cycle_end
+            ),
+          };
+          resolvedError = null;
+        }
       }
 
       if (resolvedError) {
@@ -256,9 +322,33 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         const serverIsPremium = Boolean(row?.is_premium);
         const parsedUntil = row?.premium_until ? new Date(row.premium_until) : null;
         const isValidDate = parsedUntil instanceof Date && !isNaN(parsedUntil.getTime());
-        const mappedPlan = row?.plan ?? null;
-        const mappedStatus = row?.status ?? 'none';
-        const mappedCancelAtCycleEnd = Boolean(row?.cancel_at_cycle_end);
+        const mappedPlan = subDetails?.plan ?? row?.plan ?? null;
+        const mappedStatus =
+          subDetails?.subscription_status ??
+          profileDetails?.subscription_status ??
+          row?.status ??
+          'none';
+        const mappedCancelAtCycleEnd = Boolean(
+          subDetails?.cancel_at_period_end ??
+            subDetails?.cancel_at_cycle_end ??
+            profileDetails?.cancel_at_period_end ??
+            row?.cancel_at_cycle_end
+        );
+        const mappedTrialUsed = Boolean(
+          profileDetails?.trial_used || subDetails?.trial_used
+        );
+        const mappedTrialEndsAt =
+          subDetails?.trial_ends_at ?? profileDetails?.trial_ends_at ?? null;
+        const mappedCurrentPeriodEnd =
+          subDetails?.current_period_end ??
+          profileDetails?.current_period_end ??
+          (isValidDate ? parsedUntil.toISOString() : null);
+        const mappedAutoRenew =
+          typeof subDetails?.auto_renew === 'boolean'
+            ? subDetails.auto_renew
+            : typeof profileDetails?.auto_renew === 'boolean'
+            ? profileDetails.auto_renew
+            : Boolean(row?.is_premium && !mappedCancelAtCycleEnd);
 
         // Trust the server's is_premium value.
         // The only local check allowed is: if premiumUntil is a VALID date (not NaN)
@@ -295,6 +385,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
           plan: mappedPlan,
           subscriptionStatus: mappedStatus,
           cancelAtCycleEnd: mappedCancelAtCycleEnd,
+          trialUsed: mappedTrialUsed,
+          trialEndsAt: mappedTrialEndsAt,
+          currentPeriodEnd: mappedCurrentPeriodEnd,
+          autoRenew: mappedAutoRenew,
         });
         if (!isPrem) {
           clearFlairCache(resolvedUid || undefined);
@@ -303,6 +397,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         setPlan(mappedPlan);
         setStatus(mappedStatus);
         setCancelAtCycleEnd(mappedCancelAtCycleEnd);
+        setTrialUsed(mappedTrialUsed);
+        setTrialEndsAt(mappedTrialEndsAt);
+        setCurrentPeriodEnd(mappedCurrentPeriodEnd);
+        setAutoRenew(mappedAutoRenew);
 
         // If Pro confirmed cleanly during an active session (transition from free -> Pro or while confirming), check Welcome eligibility
         if (
@@ -386,6 +484,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
         setPlan(null);
         setStatus('none');
         setCancelAtCycleEnd(false);
+        setTrialUsed(false);
+        setTrialEndsAt(null);
+        setCurrentPeriodEnd(null);
+        setAutoRenew(false);
         setLoading(false);
         hasLoadedEntitlementsRef.current = false;
         prevEntitlementRef.current = false;
@@ -547,6 +649,10 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     plan,
     status,
     cancelAtCycleEnd,
+    trialUsed,
+    trialEndsAt,
+    currentPeriodEnd,
+    autoRenew,
     loading,
     refresh,
     openPremiumModal,
@@ -587,6 +693,10 @@ export function usePremium(): PremiumContextType {
       plan: null,
       status: 'none',
       cancelAtCycleEnd: false,
+      trialUsed: false,
+      trialEndsAt: null,
+      currentPeriodEnd: null,
+      autoRenew: false,
       loading: false,
       refresh: async () => {},
       openPremiumModal: () => {},
