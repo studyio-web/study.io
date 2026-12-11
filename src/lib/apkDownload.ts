@@ -1,5 +1,5 @@
 export const LATEST_APK_CDN_URL =
-  'https://github.com/studyio-web/study.io/raw/main/public/studyio.apk';
+  'https://studyio-web.vercel.app/studyio.apk';
 
 /**
  * Triggers APK download in a robust, cross-platform manner:
