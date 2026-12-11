@@ -76,7 +76,7 @@ export default function DashboardPage() {
   }
 
   if (!isAuthenticated && !hasCachedUser) {
-    return null;
+    return <DashboardSplash />;
   }
 
   return <StudyDashboard />;
