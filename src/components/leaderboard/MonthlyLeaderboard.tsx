@@ -258,6 +258,7 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
   const { isPremium } = usePremium();
   const {
     leaderboard,
+    currentUserEntry: apiCurrentUserEntry,
     timeframe,
     setTimeframe,
     isLoading,
@@ -501,10 +502,10 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
     const resolvedTierConfig = sharedUserRank.tier;
 
     if (idx === -1) {
-      const { h, m } = parseTimeHoursMinutes(0);
+      const { h, m } = parseTimeHoursMinutes(apiCurrentUserEntry?.total_seconds || 0);
       return {
-        rank: contenders.length + 1,
-        row: {
+        rank: apiCurrentUserEntry?.rank ?? (contenders.length + 1),
+        row: apiCurrentUserEntry ?? {
           user_id: user?.id || 'me',
           name: user?.displayName || user?.name || 'You',
           display_name: user?.displayName || user?.name || 'You',

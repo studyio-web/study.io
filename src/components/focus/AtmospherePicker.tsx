@@ -9,9 +9,11 @@ import {
   Volume2,
   VolumeX,
   Loader2,
+  Lock,
 } from 'lucide-react';
 import { useAtmosphere, AtmosphereOption, AtmosphereSoundId } from './useAtmosphere';
 import { registerBackButtonHandler } from '@/lib/native-feel';
+import { usePremium } from '../../context/PremiumContext';
 
 interface AtmospherePickerProps {
   isOpen: boolean;
@@ -24,6 +26,7 @@ export function AtmospherePicker({
   onClose,
   triggerButtonRef,
 }: AtmospherePickerProps) {
+  const { isPremium, openPremiumModal } = usePremium();
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [anchorStyle, setAnchorStyle] = useState<React.CSSProperties>({});
 
@@ -157,6 +160,7 @@ export function AtmospherePicker({
             const isOptionLoading =
               isAmbientLoading && (ambientLoadingSound === opt.id || (isSelected && !ambientLoadingSound));
 
+            const isLocked = Boolean(opt.isPro && !isPremium);
             return (
               <button
                 key={opt.id}
@@ -165,7 +169,14 @@ export function AtmospherePicker({
                 }}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => selectAtmosphere(opt.id)}
+                onClick={() => {
+                  if (isLocked) {
+                    onClose();
+                    openPremiumModal();
+                    return;
+                  }
+                  selectAtmosphere(opt.id);
+                }}
                 className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] ${
                   isSelected
                     ? 'bg-white/[0.08] text-white font-medium'
@@ -177,7 +188,12 @@ export function AtmospherePicker({
                   <span className="text-[13px] font-sans truncate">{opt.label}</span>
                 </div>
 
-                {isOptionLoading ? (
+                {isLocked ? (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-hud font-bold tracking-wider uppercase text-amber-300 shrink-0">
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>PRO</span>
+                  </span>
+                ) : isOptionLoading ? (
                   <Loader2 className="w-3.5 h-3.5 text-[#E8C46A] animate-spin shrink-0" />
                 ) : isSelected ? (
                   <Check className="w-3.5 h-3.5 text-[#E8C46A] shrink-0" />

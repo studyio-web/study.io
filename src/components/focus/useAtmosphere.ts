@@ -10,6 +10,7 @@ export interface AtmosphereOption {
   label: string;
   description: string;
   category: 'nature' | 'noise' | 'music' | 'silent';
+  isPro?: boolean;
 }
 
 export const ATMOSPHERE_OPTIONS: AtmosphereOption[] = [
@@ -19,8 +20,8 @@ export const ATMOSPHERE_OPTIONS: AtmosphereOption[] = [
   { id: 'calmnoise', label: 'Calm Music', description: 'Peaceful ambient meditation music', category: 'music' },
   { id: 'starlitpiano', label: 'Starlit Piano', description: 'Warm reflective acoustic piano & soft pads', category: 'music' },
   { id: 'zensanctuary', label: 'Zen Sanctuary', description: 'Singing bowl resonance & ethereal harp', category: 'music' },
-  { id: 'brownnoise', label: 'Brown Noise', description: 'Deep low-frequency rumble', category: 'noise' },
-  { id: 'pinknoise', label: 'Pink Noise', description: 'Balanced soothing static', category: 'noise' },
+  { id: 'brownnoise', label: 'Brown Noise', description: 'Deep low-frequency rumble', category: 'noise', isPro: true },
+  { id: 'pinknoise', label: 'Pink Noise', description: 'Balanced soothing static', category: 'noise', isPro: true },
   { id: 'whitenoise', label: 'White Noise', description: 'Crisp masking frequency', category: 'noise' },
 ];
 

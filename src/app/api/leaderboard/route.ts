@@ -16,6 +16,9 @@ import { sessionToInterval, clipIntervalToRange } from '@/lib/nonOverlappingTime
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const LEADERBOARD_CACHE_TTL_MS = 30_000;
+const leaderboardCache = new Map<string, { ts: number; monthStart: string; entries: LeaderboardEntry[] }>();
+
 function getWeekStartUTC(d: Date): number {
   const day = d.getUTCDay();
   // Monday as start of week: day 0 is Sunday, so diff to Monday is (day === 0 ? -6 : 1 - day)
@@ -104,6 +107,23 @@ export async function GET(req: NextRequest) {
     const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
     const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, limitParam)) : 30;
     const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0;
+
+    // Fast path for "Load more" pagination: serve from 30s in-memory cache in <1ms
+    if (offset > 0) {
+      const cached = leaderboardCache.get(timeframe);
+      if (cached && Date.now() - cached.ts < LEADERBOARD_CACHE_TTL_MS) {
+        const pagedEntries = cached.entries.slice(offset, offset + limit);
+        return NextResponse.json({
+          success: true,
+          timeframe,
+          monthStart: cached.monthStart,
+          entries: pagedEntries,
+          totalCount: cached.entries.length,
+          hasMore: offset + pagedEntries.length < cached.entries.length,
+          currentUserEntry: null,
+        });
+      }
+    }
 
     const supabase = await createClient();
 
@@ -245,6 +265,13 @@ export async function GET(req: NextRequest) {
     // Assign rank numbers
     entries.forEach((e, i) => {
       e.rank = i + 1;
+    });
+
+    // Cache full ranked list for 30s so "Load more" pagination is instant
+    leaderboardCache.set(timeframe, {
+      ts: Date.now(),
+      monthStart: currentMonthStartISO,
+      entries: entries.map((e) => ({ ...e, is_current_user: false })),
     });
 
     const currentUserEntry = entries.find((e) => e.is_current_user) || null;
