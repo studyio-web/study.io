@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { soundFx, AmbientSoundType } from '../../lib/audio';
+import { usePremium } from '../../context/PremiumContext';
 
 export type AtmosphereSoundId = AmbientSoundType | 'none';
 
@@ -117,11 +118,22 @@ function getServerLoadingTypeSnapshot(): null {
 }
 
 export function useAtmosphere() {
+  const { isPremium, openPremiumModal } = usePremium();
   const currentSound = useSyncExternalStore(
     subscribeStorage,
     getSavedSoundSnapshot,
     getServerSoundSnapshot
   );
+
+  useEffect(() => {
+    if (!isPremium && (currentSound === 'brownnoise' || currentSound === 'pinknoise')) {
+      soundFx.stopAmbient();
+      try {
+        localStorage.setItem(STORAGE_SOUND_KEY, 'none');
+        notifyStorageChange();
+      } catch {}
+    }
+  }, [isPremium, currentSound]);
 
   const currentVolume = useSyncExternalStore(
     subscribeStorage,
@@ -142,6 +154,11 @@ export function useAtmosphere() {
   );
 
   const selectAtmosphere = useCallback((type: AtmosphereSoundId) => {
+    if (!isPremium && (type === 'brownnoise' || type === 'pinknoise')) {
+      openPremiumModal();
+      return;
+    }
+
     try {
       localStorage.setItem(STORAGE_SOUND_KEY, type);
       notifyStorageChange();
@@ -155,7 +172,7 @@ export function useAtmosphere() {
       const vol = getVolumeSnapshot();
       soundFx.startAmbient(type, vol);
     }
-  }, []);
+  }, [isPremium, openPremiumModal]);
 
   const setVolume = useCallback((vol: number) => {
     const clamped = Math.max(0, Math.min(1, vol));
