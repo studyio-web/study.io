@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.12');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.15');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'Study.io v2.9.12 introduces the redesigned onboarding with Focus/Subject mode selection, automatic Google sign-in return, sub-second profile saving, and stricter account verification.'
+    'This version is no longer available. Please download the latest version (v2.9.15) to continue using study.io.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -258,7 +258,7 @@ export function MandatoryUpdateGate() {
 
         {/* Title & Message */}
         <h1 id="update-title" className="text-xl font-bold tracking-tight text-white">
-          Update available
+          This version is no longer available
         </h1>
         <p className="mt-2 text-xs sm:text-sm text-slate-400 leading-relaxed">
           {updateMessage}
