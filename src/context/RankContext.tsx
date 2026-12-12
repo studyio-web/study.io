@@ -244,7 +244,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
           } catch {}
         }
 
-        const url = `/api/leaderboard?timeframe=${timeframe}${requestedUserId ? `&userId=${encodeURIComponent(requestedUserId)}` : ''}`;
+        const url = `/api/leaderboard?timeframe=${timeframe}&limit=30&offset=0${requestedUserId ? `&userId=${encodeURIComponent(requestedUserId)}` : ''}`;
         const res = await fetch(url, {
           cache: 'no-store',
           headers,

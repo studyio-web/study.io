@@ -270,6 +270,37 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
   const [hasSeenRecap, setHasSeenRecap] = useState<boolean | null>(null);
   const [isOpeningRecap, setIsOpeningRecap] = useState<boolean>(false);
   const [selectedScholar, setSelectedScholar] = useState<ScholarModalData | null>(null);
+  const [extraEntries, setExtraEntries] = useState<LeaderboardEntry[]>([]);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
+  useEffect(() => {
+    setExtraEntries([]);
+    setHasMore(leaderboard.length >= 30);
+  }, [timeframe, leaderboard.length]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (isLoadingMore) return;
+    setIsLoadingMore(true);
+    try {
+      const nextOffset = leaderboard.length + extraEntries.length;
+      const res = await fetch(
+        `/api/leaderboard?timeframe=${timeframe}&limit=30&offset=${nextOffset}${user?.id ? `&userId=${encodeURIComponent(user.id)}` : ''}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.entries)) {
+          setExtraEntries((prev) => [...prev, ...data.entries]);
+          setHasMore(Boolean(data.hasMore));
+        }
+      }
+    } catch {
+      // Ignore network errors on load more
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [isLoadingMore, leaderboard.length, extraEntries.length, timeframe, user?.id]);
 
   const checkIsUnlocked = useCallback(() => {
     if (typeof window === 'undefined') return true;
@@ -700,9 +731,9 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                   transition={{ type: 'tween', duration: 0.2, ease: 'easeOut' }}
                   className="divide-y divide-fg/[0.06]"
                 >
-                  {contenders.map((row, idx) => {
+                  {[...contenders, ...extraEntries].map((row, idx) => {
                     if (!row) return null;
-                    const actualRank = idx + 1;
+                    const actualRank = row.rank || idx + 1;
                     const isCurrentUser = checkIsCurrentUser(row);
                     const deltaInfo = deltaMap[row.user_id];
 
@@ -747,6 +778,20 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                     );
                   })}
                 </motion.div>
+
+                {hasMore && (
+                  <div className="p-4 flex justify-center border-t border-[var(--border)] bg-[var(--surface-2)]/50">
+                    <button
+                      type="button"
+                      onClick={handleLoadMore}
+                      disabled={isLoadingMore}
+                      className="px-5 py-2.5 rounded-xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] text-xs font-hud font-bold tracking-wider uppercase text-[var(--text)] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-2"
+                    >
+                      {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isLoadingMore ? 'Loading...' : 'Load more'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

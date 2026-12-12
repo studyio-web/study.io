@@ -100,6 +100,10 @@ export async function GET(req: NextRequest) {
       ? timeframeParam
       : 'month';
     const paramUserId = searchParams.get('userId');
+    const limitParam = parseInt(searchParams.get('limit') || '30', 10);
+    const offsetParam = parseInt(searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, limitParam)) : 30;
+    const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0;
 
     const supabase = await createClient();
 
@@ -244,12 +248,16 @@ export async function GET(req: NextRequest) {
     });
 
     const currentUserEntry = entries.find((e) => e.is_current_user) || null;
+    const pagedEntries = entries.slice(offset, offset + limit);
+    const hasMore = offset + pagedEntries.length < entries.length;
 
     return NextResponse.json({
       success: true,
       timeframe,
       monthStart: currentMonthStartISO,
-      entries,
+      entries: pagedEntries,
+      totalCount: entries.length,
+      hasMore,
       currentUserEntry,
     });
   } catch (err: any) {
