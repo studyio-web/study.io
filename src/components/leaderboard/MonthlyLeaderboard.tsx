@@ -695,14 +695,6 @@ export function MonthlyLeaderboard({ isEmbedded = false, isActiveTab = true }: M
                     · {currentUserEntry.h}h {currentUserEntry.m}m
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => myRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-                  className="rounded-xl px-3 py-1.5 font-hud-mono font-bold text-xs cursor-pointer transition-transform active:scale-95 shadow-sm shrink-0 flex items-center gap-1 hover:brightness-110"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                >
-                  <span>Jump to You ↓</span>
-                </button>
               </div>
             )}
 
