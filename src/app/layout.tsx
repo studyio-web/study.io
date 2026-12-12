@@ -162,16 +162,7 @@ export default function RootLayout({
         <link
           href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
           rel="stylesheet"
-          media="print"
-          // @ts-expect-error - Next.js inline onLoad for non-blocking fonts
-          onLoad="this.media='all'"
         />
-        <noscript>
-          <link
-            href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
-            rel="stylesheet"
-          />
-        </noscript>
         <script
           dangerouslySetInnerHTML={{
             __html: inlineThemeScript,

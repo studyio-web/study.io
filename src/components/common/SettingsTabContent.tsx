@@ -26,7 +26,7 @@ import { SettingsPlanSection } from '../settings/SettingsPlanSection';
 import { SettingsStudyModeSection } from '../settings/SettingsStudyModeSection';
 
 export function SettingsTabContent() {
-  const { user, deleteAccount } = useAuth();
+  const { user, resetFocusData } = useAuth();
   const { isPremium, refresh } = usePremium();
   const { theme, userRank, totalRP } = useRankTheme();
 
@@ -36,7 +36,7 @@ export function SettingsTabContent() {
   }, [refresh]);
 
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
-  const [typedEmail, setTypedEmail] = useState('');
+  const [typedConfirmation, setTypedConfirmation] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -62,19 +62,23 @@ export function SettingsTabContent() {
     }
   };
 
-  const targetEmail = (user.email || '').trim().toLowerCase();
-  const hasEmail = targetEmail.length > 0;
-  const targetString = hasEmail ? targetEmail : 'delete';
-  const canDelete = typedEmail.trim().toLowerCase() === targetString;
+  const REQUIRED_PHRASE = "I know what I'm doing";
+  const canDelete = typedConfirmation.trim() === REQUIRED_PHRASE;
 
-  const handleDeleteAccount = async () => {
+  const handleConfirmationChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputType = (e.nativeEvent as InputEvent)?.inputType;
+    if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') return;
+    setTypedConfirmation(e.target.value);
+  };
+
+  const handleResetFocusData = async () => {
     if (!canDelete) return;
     setIsDeleting(true);
     setDeleteError('');
     try {
-      await deleteAccount();
+      await resetFocusData();
     } catch {
-      setDeleteError('Account deletion encountered an issue. Please try again.');
+      setDeleteError('Failed to delete focus data. Please try again.');
     } finally {
       setIsDeleting(false);
     }
@@ -239,10 +243,10 @@ export function SettingsTabContent() {
             <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
             <div>
               <div className="text-xs font-hud font-bold text-rose-300 tracking-wider uppercase">
-                DANGER PROTOCOL
+                DELETE ALL FOCUS DATA
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Irreversible account deletion and profile data purge
+                Permanently delete all study sessions, RP, streaks, goals, and tasks. Your account stays active.
               </div>
             </div>
           </div>
@@ -254,7 +258,7 @@ export function SettingsTabContent() {
               className="px-3.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-hud font-bold tracking-wider transition-all active:scale-95 flex items-center gap-2 cursor-pointer self-start sm:self-auto"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>DELETE ACCOUNT</span>
+              <span>DELETE FOCUS DATA</span>
             </button>
           )}
         </div>
@@ -262,23 +266,24 @@ export function SettingsTabContent() {
         {showDeleteConfirmation && (
           <div className="pt-3 border-t border-rose-500/20 space-y-3">
             <p className="text-xs text-rose-200 font-medium">
-              {hasEmail ? (
-                <>Confirm by typing your email address <span className="font-mono text-white font-bold">{user.email}</span>:</>
-              ) : (
-                <>Confirm by typing <span className="font-mono text-white font-bold">DELETE</span>:</>
-              )}
+              Type <span className="font-mono text-white font-bold">{REQUIRED_PHRASE}</span> to confirm (pasting is disabled):
             </p>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
-                type={hasEmail ? "email" : "text"}
-                value={typedEmail}
-                onChange={(e) => setTypedEmail(e.target.value)}
-                placeholder={hasEmail ? user.email || '' : 'DELETE'}
+                type="text"
+                value={typedConfirmation}
+                onChange={handleConfirmationChange}
+                onPaste={(e) => e.preventDefault()}
+                onDrop={(e) => e.preventDefault()}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={REQUIRED_PHRASE}
                 className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-rose-500/30 text-white text-xs font-mono focus:outline-none focus:border-rose-400"
               />
               <button
                 type="button"
-                onClick={handleDeleteAccount}
+                onClick={handleResetFocusData}
                 disabled={!canDelete || isDeleting}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
               >
@@ -289,7 +294,7 @@ export function SettingsTabContent() {
                 type="button"
                 onClick={() => {
                   setShowDeleteConfirmation(false);
-                  setTypedEmail('');
+                  setTypedConfirmation('');
                 }}
                 className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 text-xs font-hud font-bold tracking-wider"
               >

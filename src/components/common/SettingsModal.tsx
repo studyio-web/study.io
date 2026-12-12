@@ -45,7 +45,7 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { user, deleteAccount, updateProfile } = useAuth();
+  const { user, resetFocusData, updateProfile } = useAuth();
   const { isPremium, refresh } = usePremium();
   const { canInstall, isInstalled, isPrompting, deferredPrompt, triggerInstall } = usePwaInstall();
   const { theme } = useRankTheme();
@@ -104,18 +104,24 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     }
   };
 
-  const targetEmail = (user.email || '').trim().toLowerCase();
-  const canDelete = targetEmail.length > 0 && typedEmail.trim().toLowerCase() === targetEmail;
+  const REQUIRED_PHRASE = "I know what I'm doing";
+  const canDelete = typedEmail.trim() === REQUIRED_PHRASE;
+
+  const handleConfirmationChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputType = (e.nativeEvent as InputEvent)?.inputType;
+    if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') return;
+    setTypedEmail(e.target.value);
+  };
 
   const handleDeleteAccount = async () => {
     if (!canDelete) return;
     setIsDeleting(true);
     setDeleteError('');
     try {
-      await deleteAccount();
+      await resetFocusData();
       onClose();
     } catch {
-      setDeleteError('Account deletion encountered an issue. Please try again.');
+      setDeleteError('Failed to delete focus data. Please try again.');
     } finally {
       setIsDeleting(false);
     }
@@ -570,14 +576,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </a>
           </div>
 
-          {/* Section 4: High-Security Danger Zone (Delete Account) */}
+          {/* Section 4: High-Security Danger Zone (Delete All Focus Data) */}
           <div className="p-4 rounded-xl bg-rose-500/[0.03] border border-rose-500/20 backdrop-blur-md space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0" />
                 <div>
-                  <div className="text-xs font-hud font-bold tracking-wider text-rose-400 uppercase">Danger Zone</div>
-                  <div className="text-[11px] text-[var(--text-dim)] font-mono">Permanent account and focus session data purge</div>
+                  <div className="text-xs font-hud font-bold tracking-wider text-rose-400 uppercase">Delete All Focus Data</div>
+                  <div className="text-[11px] text-[var(--text-dim)] font-mono">Permanently delete sessions, RP, streaks, goals, and tasks</div>
                 </div>
               </div>
 
@@ -588,7 +594,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-hud font-bold tracking-wider transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>DELETE ACCOUNT</span>
+                  <span>DELETE FOCUS DATA</span>
                 </button>
               )}
             </div>
@@ -596,19 +602,25 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             {showDeleteConfirmation && (
               <div className="pt-2 border-t border-rose-500/20 space-y-3 animate-in fade-in duration-150">
                 <p className="text-xs text-rose-300 leading-relaxed font-mono">
-                  This action is permanent and cannot be undone. All your study sessions, streaks, and rank standings will be purged.
+                  This action is permanent and cannot be undone. All your study sessions, streaks, goals, tasks, and rank standings will be purged. Your account stays active.
                 </p>
 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] text-[var(--text-dim)] font-mono">
-                    Type your email to confirm:{' '}
-                    <span className="font-mono text-xs text-[var(--text)] font-bold">{user.email}</span>
+                    Type{' '}
+                    <span className="font-mono text-xs text-[var(--text)] font-bold">{REQUIRED_PHRASE}</span>{' '}
+                    to confirm (pasting is disabled):
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     value={typedEmail}
-                    onChange={e => setTypedEmail(e.target.value)}
-                    placeholder={user.email || 'your@email.com'}
+                    onChange={handleConfirmationChange}
+                    onPaste={(e) => e.preventDefault()}
+                    onDrop={(e) => e.preventDefault()}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder={REQUIRED_PHRASE}
                     className="w-full px-3 py-2 bg-[var(--surface)] border border-rose-500/30 rounded-xl text-xs text-[var(--text)] placeholder-[var(--text-dim)] focus:outline-none focus:border-rose-500 transition-colors font-mono"
                   />
                 </div>
@@ -643,7 +655,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     ) : (
                       <>
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>PERMANENTLY PURGE ACCOUNT</span>
+                        <span>DELETE ALL FOCUS DATA</span>
                       </>
                     )}
                   </button>

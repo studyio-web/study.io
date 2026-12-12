@@ -7,23 +7,17 @@ import { Logo } from '../Logo';
 import { RankCrestBadge } from '../common/RankCrestBadge';
 import { RANK_TIERS } from '../../lib/rankedSystem';
 import { startApkDownload, LATEST_APK_CDN_URL } from '../../lib/apkDownload';
-import { ClimbBackground } from './ClimbBackground';
+import { ChronoAscentBackground } from './ChronoAscentBackground';
 import {
   ArrowRight,
   Download,
   ChevronDown,
-  ExternalLink,
-  Laptop,
-  Smartphone,
-  ShieldCheck,
   Flame,
   Volume2,
-  Users,
   Palette,
   CloudRain,
   Music,
   Waves,
-  RefreshCw,
 } from 'lucide-react';
 
 export interface LandingPageProps {
@@ -36,6 +30,7 @@ interface PhoneFrameProps {
   glowColor?: string;
   priority?: boolean;
   className?: string;
+  aspectClass?: string;
 }
 
 function PhoneFrame({
@@ -44,9 +39,10 @@ function PhoneFrame({
   glowColor = 'rgba(245, 158, 11, 0.25)',
   priority = false,
   className = '',
+  aspectClass = 'aspect-[390/844]',
 }: PhoneFrameProps) {
   return (
-    <div className={`relative mx-auto w-full max-w-[310px] sm:max-w-[340px] aspect-[390/844] ${className}`}>
+    <div className={`relative mx-auto w-full max-w-[310px] sm:max-w-[340px] ${aspectClass} ${className}`}>
       {/* Soft ambient radial glow */}
       <div
         aria-hidden="true"
@@ -259,7 +255,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
   return (
     <main className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
-      <ClimbBackground />
+      <ChronoAscentBackground />
 
       {/* ============================================================ */}
       {/* 1. MINIMAL STICKY NAVIGATION BAR                              */}
@@ -319,12 +315,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       <section
         className="relative pt-12 sm:pt-20 lg:pt-28 pb-20 sm:pb-32 px-4 sm:px-6 overflow-hidden"
       >
-        {/* Subtle center background radiant glow */}
-        <div
-          aria-hidden="true"
-          className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-amber-500/[0.07] rounded-full blur-[140px] pointer-events-none -z-10"
-        />
-
         <div className="relative z-10 max-w-5xl mx-auto text-center flex flex-col items-center">
           {/* Big Hero Display Headline (64-80px desktop, 40px mobile) */}
           <h1
@@ -498,12 +488,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       {/* 4. CROSS-PLATFORM (DESK & MOBILE SYNC - PRIMARY ADVANTAGE)   */}
       {/* ============================================================ */}
       <section className="relative py-20 sm:py-32 px-4 sm:px-6 max-w-6xl mx-auto overflow-hidden">
-        {/* Ambient radiant aura illuminating the devices */}
-        <div
-          aria-hidden="true"
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[500px] bg-gradient-to-tr from-emerald-500/[0.08] via-amber-500/[0.06] to-cyan-500/[0.08] rounded-full blur-[140px] pointer-events-none -z-10"
-        />
-
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16">
           <h2 className="font-hud font-bold text-3xl sm:text-5xl lg:text-6xl text-white tracking-tight leading-[1.08] mb-5">
             Seamless sync between desk and mobile
@@ -514,25 +498,13 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </p>
         </div>
 
-        {/* Eye-Catching Device Composition: Desktop Window + Overlapping Mobile Phone */}
+        {/* Device Composition: Desktop Frame + Foreground Android Frame */}
         <div className="relative mx-auto max-w-5xl mb-16 sm:mb-20">
-          {/* Main Desktop Browser Window Mockup */}
-          <div className="rounded-2xl sm:rounded-3xl border border-white/[0.12] bg-[#0E1017] shadow-[0_30px_100px_rgba(0,0,0,0.85)] overflow-hidden transition-all">
-            {/* Minimal Dark Browser Bar */}
-            <div className="h-10 sm:h-11 px-4 bg-[#141722] border-b border-white/[0.08] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-rose-500/70" />
-                <div className="w-3 h-3 rounded-full bg-amber-500/70" />
-                <div className="w-3 h-3 rounded-full bg-emerald-500/70" />
-              </div>
-              <div className="px-4 py-1 rounded-md bg-black/50 border border-white/[0.08] text-xs font-mono text-zinc-300 truncate max-w-xs sm:max-w-md flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span>https://studyio-web.vercel.app/dashboard</span>
-              </div>
-              <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
-                <Laptop className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Web App</span>
-              </div>
+          {/* Main Desktop Window */}
+          <div className="rounded-2xl sm:rounded-3xl border border-white/[0.1] bg-[#0B0D12] shadow-[0_30px_100px_rgba(0,0,0,0.85)] overflow-hidden">
+            <div className="h-9 sm:h-10 px-4 bg-[#101218] border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-500">
+              <span>study.io — Desktop</span>
+              <span>Synced Session</span>
             </div>
 
             {/* Desktop UI Screenshot */}
@@ -550,7 +522,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
           {/* Overlapping Phone Mockup (in the foreground) */}
           <div className="absolute -bottom-8 right-2 sm:-bottom-12 sm:right-6 lg:-bottom-14 lg:right-10 z-20 w-[140px] sm:w-[200px] lg:w-[240px] drop-shadow-[0_25px_60px_rgba(0,0,0,0.95)]">
-            <div className="relative aspect-[390/844] rounded-[24px] sm:rounded-[36px] p-1.5 sm:p-2 bg-[#1A1D28] border border-white/20 shadow-2xl overflow-hidden">
+            <div className="relative aspect-[390/844] rounded-[24px] sm:rounded-[36px] p-1.5 sm:p-2 bg-[#161922] border border-white/15 shadow-2xl overflow-hidden">
               <div className="relative w-full h-full rounded-[18px] sm:rounded-[28px] overflow-hidden bg-black">
                 <Image
                   src="/landing-shots/hero-timer.webp"
@@ -562,58 +534,43 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
                 />
               </div>
             </div>
-
-            {/* Overlapping Sync Badge */}
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-2.5 sm:px-3 py-1 rounded-full bg-[#0A0D14]/95 border border-emerald-500/40 shadow-lg flex items-center gap-1.5 whitespace-nowrap z-30">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[9px] sm:text-[10px] font-mono font-bold text-emerald-300 uppercase tracking-wider">
-                In-Sync
-              </span>
-            </div>
-          </div>
-
-          {/* Floating Cloud Sync Pill (Left/Center Top) */}
-          <div className="hidden sm:flex absolute -top-4 left-6 z-20 items-center gap-2.5 px-4 py-2 rounded-2xl bg-[#0D111A]/90 border border-white/[0.12] backdrop-blur-md shadow-xl text-xs font-mono text-zinc-300">
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-400 animate-[spin_8s_linear_infinite]" />
-            <span>Real-time cross-device sync</span>
-            <span className="text-emerald-400 font-semibold">&lt; 1s latency</span>
           </div>
         </div>
 
-        {/* 3 Key Advantage Callout Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-          <div className="p-5 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] hover:border-white/15 transition-all">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 mb-4">
-              <Laptop className="w-5 h-5" />
+        {/* 3 Editorial Columns */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-10 pt-4">
+          <div className="border-t border-white/[0.1] pt-5">
+            <div className="font-mono text-[11px] text-zinc-500 tracking-widest uppercase mb-2">
+              01 / Desktop
             </div>
             <h3 className="font-hud font-bold text-lg text-white mb-2">
               Full-Screen Desktop Focus
             </h3>
-            <p className="text-sm text-zinc-300 leading-relaxed font-sans">
+            <p className="text-sm text-zinc-400 leading-relaxed font-sans">
               Keep your monitor free of browser clutter. Clean dark HUD dial, custom keyboard shortcuts, and zero temptation from phone notifications.
             </p>
           </div>
 
-          <div className="p-5 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] hover:border-white/15 transition-all">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 mb-4">
-              <Smartphone className="w-5 h-5" />
+          <div className="border-t border-white/[0.1] pt-5">
+            <div className="font-mono text-[11px] text-zinc-500 tracking-widest uppercase mb-2">
+              02 / Android
             </div>
             <h3 className="font-hud font-bold text-lg text-white mb-2">
               On-Device Mobile Shield
             </h3>
-            <p className="text-sm text-zinc-300 leading-relaxed font-sans">
+            <p className="text-sm text-zinc-400 leading-relaxed font-sans">
               Take your study session to the library. On Android, Strict Mode and Device Admin guard system settings to lock away Instagram, YouTube Shorts, and doomscrolling.
             </p>
           </div>
 
-          <div className="p-5 sm:p-6 rounded-2xl bg-white/[0.02] border border-white/[0.08] hover:border-white/15 transition-all">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400 mb-4">
-              <ShieldCheck className="w-5 h-5" />
+          <div className="border-t border-white/[0.1] pt-5">
+            <div className="font-mono text-[11px] text-zinc-500 tracking-widest uppercase mb-2">
+              03 / Continuity
             </div>
             <h3 className="font-hud font-bold text-lg text-white mb-2">
               Instant Cloud Continuity
             </h3>
-            <p className="text-sm text-zinc-300 leading-relaxed font-sans">
+            <p className="text-sm text-zinc-400 leading-relaxed font-sans">
               Start at your desk, continue on your phone. Every hour of deep focus, daily task completion, and seasonal Rank Point streams across all devices in real time.
             </p>
           </div>
@@ -625,7 +582,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       {/* ============================================================ */}
       <section className="py-24 sm:py-36 px-4 sm:px-6">
         <div className="max-w-4xl mx-auto text-center flex flex-col items-center">
-          <div className="font-mono text-xs sm:text-sm uppercase tracking-[0.25em] text-red-400 font-semibold mb-4">
+          <div className="font-mono text-xs uppercase tracking-[0.25em] text-zinc-400 font-medium mb-4">
             RADICAL FOCUS
           </div>
           <h2 className="font-hud font-bold text-[40px] sm:text-6xl lg:text-7xl text-white tracking-tight leading-[1.05] text-balance">
@@ -652,7 +609,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         {/* BLOCK 1: STRICT MODE (Device Admin on-device blocking) */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           <div className="text-left lg:pr-6">
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-amber-500 font-semibold block mb-3">
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 font-medium block mb-3">
               ON-DEVICE BLOCKING
             </span>
             <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
@@ -674,7 +631,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         {/* BLOCK 2: TIMER ENGINE (Stopwatch, Countdown, Pomodoro) */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           <div className="text-left lg:pr-6">
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-emerald-400 font-semibold block mb-3">
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 font-medium block mb-3">
               PRECISION TIMERS
             </span>
             <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
@@ -703,7 +660,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
             />
           </div>
           <div className="text-left lg:pl-6">
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-violet-400 font-semibold block mb-3">
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 font-medium block mb-3">
               COMPETITIVE PROGRESSION
             </span>
             <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
@@ -718,7 +675,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         {/* BLOCK 5: STUDY ROOMS (Presence & silent accountability) */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
           <div className="text-left lg:pr-6">
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-blue-400 font-semibold block mb-3">
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 font-medium block mb-3">
               VIRTUAL LIBRARY
             </span>
             <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
@@ -733,6 +690,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
               src="/landing-shots/study-rooms.webp"
               alt="Live virtual study room with peer avatars and focused statuses"
               glowColor="rgba(59, 130, 246, 0.18)"
+              aspectClass="aspect-[756/1258]"
             />
           </div>
         </section>
@@ -740,7 +698,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         {/* BLOCK 6: THEMES & SOUNDSCAPES (18 themes, 8 soundscapes) */}
         <section className="max-w-2xl mx-auto text-center">
           <div>
-            <span className="font-mono text-xs uppercase tracking-[0.22em] text-amber-400 font-semibold block mb-3">
+            <span className="font-mono text-xs uppercase tracking-[0.22em] text-zinc-400 font-medium block mb-3">
               ATMOSPHERE
             </span>
             <h3 className="font-hud font-bold text-3xl sm:text-4xl lg:text-5xl text-white tracking-tight leading-[1.1] mb-5">
