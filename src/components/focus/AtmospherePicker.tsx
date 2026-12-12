@@ -189,10 +189,7 @@ export function AtmospherePicker({
                 </div>
 
                 {isLocked ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-hud font-bold tracking-wider uppercase text-amber-300 shrink-0">
-                    <ProCrown size={12} variant="gold" />
-                    <span>PRO</span>
-                  </span>
+                  <ProCrown size={14} variant="gold" />
                 ) : isOptionLoading ? (
                   <Loader2 className="w-3.5 h-3.5 text-[#E8C46A] animate-spin shrink-0" />
                 ) : isSelected ? (

@@ -21,7 +21,7 @@ export const FOCUS_SCENES: readonly FocusScene[] = [
     id: 'dusk',
     name: 'Dusk peaks',
     description: 'Sunset mountain ridges with warm glowing sky.',
-    premium: true,
+    premium: false,
     glow: 'rgba(255,170,120,.45)',
     thumbnail:
       'linear-gradient(180deg, #171040 0%, #4a2372 35%, #b9487c 62%, #f58a69 82%, #ffc47c 100%)',

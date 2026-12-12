@@ -78,6 +78,7 @@ import {
   StrictCountdownWarningModal,
 } from './StrictModeModal';
 import { soundFx, AmbientSoundType } from '../../lib/audio';
+import { ProCrown } from '../common/ProCrown';
 import { useAtmosphere } from '../focus/useAtmosphere';
 import confetti from 'canvas-confetti';
 import { CountdownEditor } from './CountdownEditor';
@@ -3001,7 +3002,7 @@ export function StudyTimer() {
             {isAmbientMenuOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setIsAmbientMenuOpen(false)} />
-                <div className="absolute bottom-full left-0 mb-2 z-50 bg-[var(--surface)] backdrop-blur-xl border border-[var(--border)] rounded-2xl p-2.5 shadow-card min-w-[220px] w-56 max-w-[calc(100vw-32px)] max-h-[340px] overflow-y-auto text-[var(--text)]">
+                <div className="absolute bottom-full left-0 mb-2 z-50 bg-[var(--surface)] backdrop-blur-xl border border-[var(--border)] rounded-2xl p-2.5 shadow-card min-w-[220px] w-56 max-w-[calc(100vw-32px)] max-h-[340px] overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden text-[var(--text)]">
                   <div className="flex flex-col gap-1">
                     {[
                       { id: 'none', label: 'Silent', icon: <span className="w-3.5 h-3.5 rounded-full bg-zinc-500 mx-0.5" /> },
@@ -3015,6 +3016,7 @@ export function StudyTimer() {
                       { id: 'whitenoise', label: 'White Noise', icon: <Radio className="w-4 h-4" /> },
                     ].map((option) => {
                       const isSelected = ambientSound === option.id;
+                      const isLocked = !isPremium && (option.id === 'brownnoise' || option.id === 'pinknoise');
                       const isOptionLoading = isAmbientLoading && (ambientLoadingSound === option.id || (isSelected && !ambientLoadingSound));
 
                       return (
@@ -3036,13 +3038,14 @@ export function StudyTimer() {
                             <span>{option.label}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            {isOptionLoading && (
+                            {isLocked && <ProCrown size={14} variant="gold" />}
+                            {!isLocked && isOptionLoading && (
                               <div className="flex items-center gap-1 text-[11px] font-mono text-[var(--accent)]">
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                 <span className="text-[10px]">Loading...</span>
                               </div>
                             )}
-                            {isSelected && !isOptionLoading && (
+                            {!isLocked && isSelected && !isOptionLoading && (
                               <Check className="w-3.5 h-3.5 text-[var(--text)]" />
                             )}
                           </div>
