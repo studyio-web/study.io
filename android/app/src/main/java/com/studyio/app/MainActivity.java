@@ -1,5 +1,6 @@
 package com.studyio.app;
 
+import android.app.DownloadManager;
 import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -14,6 +15,7 @@ import android.net.NetworkInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -563,6 +565,11 @@ public class MainActivity extends BridgeActivity {
 
                 @JavascriptInterface
                 public void openExternalUrl(String url) {
+                    if (url != null && url.toLowerCase(java.util.Locale.ROOT).contains(".apk")) {
+                        if (enqueueNativeApkDownload(url)) {
+                            return;
+                        }
+                    }
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                         intent.addCategory(Intent.CATEGORY_BROWSABLE);
@@ -630,8 +637,11 @@ public class MainActivity extends BridgeActivity {
                 }
             }, "AndroidFullscreenBridge");
 
-            // Native download listener: when any file/APK download URL is triggered, pass to Android's system Intent so DownloadManager handles it
+            // Native download listener: enqueue APK directly via DownloadManager (avoids App Links loop), else fallback to Intent
             getBridge().getWebView().setDownloadListener((downloadUrl, userAgent, contentDisposition, mimetype, contentLength) -> {
+                if (enqueueNativeApkDownload(downloadUrl)) {
+                    return;
+                }
                 try {
                     Intent downloadIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl));
                     startActivity(downloadIntent);
@@ -642,6 +652,34 @@ public class MainActivity extends BridgeActivity {
         }
 
         handleNotificationIntent(getIntent());
+    }
+
+    private boolean enqueueNativeApkDownload(String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm == null) return false;
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle("study.io Update");
+            req.setDescription("Downloading latest study.io APK...");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "studyio.apk");
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
+            dm.enqueue(req);
+            runOnUiThread(() ->
+                android.widget.Toast.makeText(
+                    MainActivity.this,
+                    "Downloading studyio.apk in notifications...",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            );
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Native DownloadManager failed, falling back to Intent", e);
+            return false;
+        }
     }
 
     public String getOrCreatePersistentDeviceId() {
