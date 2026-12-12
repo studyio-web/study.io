@@ -103,7 +103,10 @@ export async function POST(req: NextRequest) {
       season_rp: 0,
       season_base_rp: 0,
       carryover_rp: 0,
-      rank_title: 'Bronze I',
+      rank_title: 'BRONZE I',
+      current_rank: 'BRONZE I',
+      rank_badge: 'bronze-1',
+      last_season_rank: null,
       last_streak_bonus_date: null,
     };
 
@@ -135,7 +138,10 @@ export async function POST(req: NextRequest) {
         ['season_rp', 0],
         ['season_base_rp', 0],
         ['carryover_rp', 0],
-        ['rank_title', 'Bronze I'],
+        ['rank_title', 'BRONZE I'],
+        ['current_rank', 'BRONZE I'],
+        ['rank_badge', 'bronze-1'],
+        ['last_season_rank', null],
         ['last_streak_bonus_date', null],
       ];
       for (const [col, val] of optionalEntries) {
