@@ -9,11 +9,11 @@ import {
   Volume2,
   VolumeX,
   Loader2,
-  Lock,
 } from 'lucide-react';
 import { useAtmosphere, AtmosphereOption, AtmosphereSoundId } from './useAtmosphere';
 import { registerBackButtonHandler } from '@/lib/native-feel';
 import { usePremium } from '../../context/PremiumContext';
+import { ProCrown } from '../common/ProCrown';
 
 interface AtmospherePickerProps {
   isOpen: boolean;
@@ -190,7 +190,7 @@ export function AtmospherePicker({
 
                 {isLocked ? (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-hud font-bold tracking-wider uppercase text-amber-300 shrink-0">
-                    <Lock className="w-2.5 h-2.5" />
+                    <ProCrown size={12} variant="gold" />
                     <span>PRO</span>
                   </span>
                 ) : isOptionLoading ? (
