@@ -99,7 +99,7 @@ export function IntroProvider({ children }: { children: ReactNode }) {
     [isRealUser, isOnboardingDone, introCompleted, effectiveStudyMode, firstSubjectHandled]
   );
 
-  const needsIntro = activeStep === 'intro';
+  const needsIntro = false;
   const needsStudyMode = activeStep === 'study_mode';
   const needsFirstSubject = activeStep === 'first_subject';
   const needsMakeItYours = activeStep === 'make_it_yours';

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Volume2,
   ShieldCheck,
@@ -308,11 +309,11 @@ export function SettingsTabContent() {
         )}
       </div>
 
-      {showFinalDeleteModal && (
+      {showFinalDeleteModal && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
         >
           <div className="w-full max-w-md rounded-2xl bg-[#101218] border border-rose-500/30 p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
@@ -366,7 +367,8 @@ export function SettingsTabContent() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -1,9 +1,8 @@
 import { StudyMode } from '@/types';
 
-export type OnboardingStepId = 'intro' | 'study_mode' | 'first_subject' | 'make_it_yours';
+export type OnboardingStepId = 'study_mode' | 'first_subject' | 'make_it_yours';
 
 export const ONBOARDING_STEPS: readonly OnboardingStepId[] = [
-  'intro',
   'study_mode',
   'first_subject',
   'make_it_yours',
@@ -26,10 +25,6 @@ export function resolveActiveOnboardingStep(
 ): OnboardingStepId | null {
   if (!state.isRealUser || state.onboardingDone) {
     return null;
-  }
-
-  if (!state.introCompleted) {
-    return 'intro';
   }
 
   if (!state.studyModeChosen) {
