@@ -7,7 +7,7 @@ import { Logo } from '../Logo';
 import { RankCrestBadge } from '../common/RankCrestBadge';
 import { RANK_TIERS } from '../../lib/rankedSystem';
 import { startApkDownload, LATEST_APK_CDN_URL } from '../../lib/apkDownload';
-import { HeroForgeField } from './HeroForgeField';
+import { ClimbBackground } from './ClimbBackground';
 import {
   ArrowRight,
   Download,
@@ -241,9 +241,6 @@ function AtmosphereShowcase() {
 export function LandingPage({ onOpenAuth }: LandingPageProps) {
   const [scrolled, setScrolled] = useState(false);
 
-  const heroRef = useRef<HTMLElement | null>(null);
-  const headlineRef = useRef<HTMLHeadingElement | null>(null);
-
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 24);
@@ -262,6 +259,8 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
 
   return (
     <main className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
+      <ClimbBackground />
+
       {/* ============================================================ */}
       {/* 1. MINIMAL STICKY NAVIGATION BAR                              */}
       {/* ============================================================ */}
@@ -313,15 +312,13 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         </div>
       </header>
 
+      <div className="relative z-10">
       {/* ============================================================ */}
       {/* 2. HERO SECTION                                               */}
       {/* ============================================================ */}
       <section
-        ref={heroRef}
         className="relative pt-12 sm:pt-20 lg:pt-28 pb-20 sm:pb-32 px-4 sm:px-6 overflow-hidden"
       >
-        <HeroForgeField heroRef={heroRef} headlineRef={headlineRef} />
-
         {/* Subtle center background radiant glow */}
         <div
           aria-hidden="true"
@@ -331,15 +328,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         <div className="relative z-10 max-w-5xl mx-auto text-center flex flex-col items-center">
           {/* Big Hero Display Headline (64-80px desktop, 40px mobile) */}
           <h1
-            ref={headlineRef}
-            style={{
-              backgroundImage:
-                'radial-gradient(240px circle at var(--hx, 50%) var(--hy, 50%), rgba(255, 255, 255, calc(0.88 + 0.12 * var(--hl-op, 0))) 0%, rgba(255, 255, 255, 0.88) 70%)',
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              color: 'transparent',
-            }}
-            className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance"
+            className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] text-white tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance"
           >
             study.io — The focus app built for rank-chasing students
           </h1>
@@ -905,6 +894,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           </div>
         </footer>
       </section>
+      </div>
 
       {/* ============================================================ */}
       {/* 10. MOBILE STICKY BOTTOM BAR (UNDER 768PX)                     */}
