@@ -93,13 +93,16 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Reset profile focus stats while preserving account, username, avatar & Pro subscription
-    const fullResetPayload = {
+    const fullResetPayload: Record<string, unknown> = {
       total_study_seconds: 0,
       xp: 0,
+      lifetime_xp: 0,
       level: 1,
+      last_seen_level: 1,
       streak_days: 0,
       season_rp: 0,
       season_base_rp: 0,
+      carryover_rp: 0,
       rank_title: 'Bronze I',
       last_streak_bonus_date: null,
     };
@@ -110,7 +113,8 @@ export async function POST(req: NextRequest) {
       .eq('id', userId);
 
     if (updateErr) {
-      // Fallback if optional columns don't exist in this environment
+      // Fallback: update core columns first, then each optional column individually
+      // so one missing schema column never blocks resetting level / lifetime_xp.
       const { error: coreErr } = await admin
         .from('profiles')
         .update({
@@ -123,6 +127,19 @@ export async function POST(req: NextRequest) {
 
       if (coreErr) {
         throw coreErr;
+      }
+
+      const optionalEntries: [string, unknown][] = [
+        ['lifetime_xp', 0],
+        ['last_seen_level', 1],
+        ['season_rp', 0],
+        ['season_base_rp', 0],
+        ['carryover_rp', 0],
+        ['rank_title', 'Bronze I'],
+        ['last_streak_bonus_date', null],
+      ];
+      for (const [col, val] of optionalEntries) {
+        await admin.from('profiles').update({ [col]: val }).eq('id', userId);
       }
     }
 

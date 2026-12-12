@@ -1943,6 +1943,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearRankCache(user?.id);
       clearRankCache();
       clearCachedStreak(user?.id);
+      clearCachedUserState(user?.id);
+      clearCachedUserState();
 
       if (typeof window !== 'undefined') {
         const keysToRemove: string[] = [];
@@ -2027,6 +2029,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearRankCache(user?.id);
       clearRankCache();
       clearCachedStreak(user?.id);
+      clearCachedUserState(user?.id);
+      clearCachedUserState();
       clearPushTokenOnLogout(user?.id);
       localStorage.clear();
       sessionStorage.clear();
