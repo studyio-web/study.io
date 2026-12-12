@@ -36,6 +36,7 @@ export function SettingsTabContent() {
   }, [refresh]);
 
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
+  const [showFinalDeleteModal, setShowFinalDeleteModal] = useState(false);
   const [typedConfirmation, setTypedConfirmation] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -77,6 +78,7 @@ export function SettingsTabContent() {
     setDeleteError('');
     try {
       await resetFocusData();
+      setShowFinalDeleteModal(false);
     } catch {
       setDeleteError('Failed to delete focus data. Please try again.');
     } finally {
@@ -243,10 +245,10 @@ export function SettingsTabContent() {
             <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
             <div>
               <div className="text-xs font-hud font-bold text-rose-300 tracking-wider uppercase">
-                DELETE ALL FOCUS DATA
+                DANGER PROTOCOL
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                Permanently delete all study sessions, RP, streaks, goals, and tasks. Your account stays active.
+                Irreversible deletion of all study data, RP, level, and streaks
               </div>
             </div>
           </div>
@@ -258,7 +260,7 @@ export function SettingsTabContent() {
               className="px-3.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-hud font-bold tracking-wider transition-all active:scale-95 flex items-center gap-2 cursor-pointer self-start sm:self-auto"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>DELETE FOCUS DATA</span>
+              <span>DELETE ACCOUNT</span>
             </button>
           )}
         </div>
@@ -283,11 +285,11 @@ export function SettingsTabContent() {
               />
               <button
                 type="button"
-                onClick={handleResetFocusData}
+                onClick={() => setShowFinalDeleteModal(true)}
                 disabled={!canDelete || isDeleting}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
               >
-                {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>CONFIRM DELETE</span>
               </button>
               <button
@@ -305,6 +307,67 @@ export function SettingsTabContent() {
           </div>
         )}
       </div>
+
+      {showFinalDeleteModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#101218] border border-rose-500/30 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-hud font-bold text-base text-white tracking-wide uppercase">
+                  Confirm Permanent Deletion
+                </h3>
+                <p className="text-xs text-slate-400">
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-rose-500/[0.07] border border-rose-500/20 p-3.5 space-y-1.5 text-xs text-rose-200">
+              <div className="font-semibold text-rose-300">What will be permanently deleted:</div>
+              <ul className="list-disc pl-4 space-y-1 text-slate-300">
+                <li>All recorded study sessions and focus history</li>
+                <li>Seasonal Rank Points (RP) and rank progress (reset to Bronze I)</li>
+                <li>Lifetime XP, Scholar Level (reset to Lv. 1), and streaks</li>
+                <li>All focus goals and tasks</li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 p-3.5 text-xs text-emerald-200">
+              <span className="font-semibold text-emerald-300">Premium subscription:</span>{' '}
+              Your study.io Pro / Premium subscription and billing status will remain active.
+            </div>
+
+            {deleteError && <div className="text-xs text-rose-400 font-medium">{deleteError}</div>}
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setShowFinalDeleteModal(false)}
+                className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 text-xs font-hud font-bold tracking-wider cursor-pointer"
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleResetFocusData}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+              >
+                {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isDeleting ? 'DELETING...' : 'DELETE EVERYTHING'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
