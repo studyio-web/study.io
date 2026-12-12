@@ -311,7 +311,7 @@ export function PremiumModal({ isOpen, onClose }: PremiumModalProps) {
                       </>
                     ) : (
                       <>
-                        <Crown className="w-4 h-4 fill-current" />
+                        <ProCrown size={16} variant="mono" />
                         <span>
                           {isTrialEligible ? 'Start 7-day free trial' : 'Continue to payment'}
                         </span>

@@ -1379,7 +1379,7 @@ function WebPremiumView() {
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <>
-                        <Crown className="w-3.5 h-3.5 fill-current" />
+                        <ProCrown size={14} variant="mono" />
                         <span>{isTrialEligible ? 'TRY FREE FOR 7 DAYS' : 'SUBSCRIBE MONTHLY'}</span>
                       </>
                     )}
@@ -1448,12 +1448,12 @@ function WebPremiumView() {
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : isTrialEligible ? (
                       <>
-                        <Crown className="w-3.5 h-3.5 fill-current" />
+                        <ProCrown size={14} variant="mono" />
                         <span>TRY FREE FOR 7 DAYS</span>
                       </>
                     ) : (
                       <>
-                        <Crown className="w-3.5 h-3.5 fill-current" />
+                        <ProCrown size={14} variant="mono" />
                         <span>SUBSCRIBE YEARLY</span>
                       </>
                     )}
@@ -1550,17 +1550,17 @@ function WebPremiumView() {
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isTrialEligible ? (
                     <>
-                      <Crown className="w-4 h-4 fill-current" />
+                      <ProCrown size={16} variant="mono" />
                       <span>TRY FREE FOR 7 DAYS</span>
                     </>
                   ) : selectedPlan === 'yearly' ? (
                     <>
-                      <Crown className="w-4 h-4 fill-current" />
+                      <ProCrown size={16} variant="mono" />
                       <span>SUBSCRIBE YEARLY</span>
                     </>
                   ) : (
                     <>
-                      <Crown className="w-4 h-4 fill-current" />
+                      <ProCrown size={16} variant="mono" />
                       <span>SUBSCRIBE MONTHLY</span>
                     </>
                   )}

@@ -1002,8 +1002,8 @@ export function AndroidPremiumView({
           {/* Initial Slow Shimmer */}
           <div className="cta-shimmer-sweep absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/35 to-transparent pointer-events-none" />
 
-          <Crown className="relative z-10 w-4 h-4 fill-current" />
-          <span className="relative z-10">
+          <span className="relative z-10 inline-flex items-center gap-2">
+            <ProCrown size={16} variant="mono" />
             {isPremium
               ? "You're Premium"
               : isTrialEligible
