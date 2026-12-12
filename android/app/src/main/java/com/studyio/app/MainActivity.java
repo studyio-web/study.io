@@ -47,8 +47,33 @@ public class MainActivity extends BridgeActivity {
     private boolean isImmersiveFullscreen = false;
     private volatile boolean isWebLoaded = false;
     private volatile boolean serveNativeShellSnapshot = false;
+    private volatile boolean isShowingOfflineFallback = false;
     private String pendingAlarmScript = null;
     private long appLaunchTime = 0;
+
+    private static final String OFFLINE_FALLBACK_HTML =
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">" +
+        "<style>" +
+        "*{box-sizing:border-box;margin:0;padding:0}" +
+        "body{min-height:100vh;background:#0A0A0B;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;" +
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center}" +
+        ".badge{width:56px;height:56px;border-radius:16px;background:rgba(230,193,90,0.12);border:1px solid rgba(230,193,90,0.3);" +
+        "display:flex;align-items:center;justify-content:center;margin-bottom:20px}" +
+        "h1{font-size:22px;font-weight:700;letter-spacing:-0.01em;margin-bottom:8px}" +
+        "p{font-size:14px;color:rgba(255,255,255,0.6);max-width:280px;line-height:1.5;margin-bottom:28px}" +
+        "button{height:48px;padding:0 28px;border-radius:14px;border:none;background:linear-gradient(135deg,#F5E6A8,#E6C15A,#B8892B);" +
+        "color:#141005;font-size:14px;font-weight:700;cursor:pointer}" +
+        "button:active{transform:scale(0.97)}" +
+        "</style></head><body>" +
+        "<div class=\"badge\"><svg width=\"26\" height=\"26\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#E6C15A\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">" +
+        "<line x1=\"1\" y1=\"1\" x2=\"23\" y2=\"23\"/><path d=\"M16.72 11.06A10.94 10.94 0 0 1 19 12.55\"/>" +
+        "<path d=\"M5 12.55a10.94 10.94 0 0 1 5.17-2.39\"/><path d=\"M10.71 5.05A16 16 0 0 1 22.58 9\"/>" +
+        "<path d=\"M1.42 9a15.91 15.91 0 0 1 4.7-2.88\"/><path d=\"M8.53 16.11a6 6 0 0 1 6.95 0\"/><line x1=\"12\" y1=\"20\" x2=\"12.01\" y2=\"20\"/></svg></div>" +
+        "<h1>You're offline</h1>" +
+        "<p>Connect to Wi-Fi or mobile data to open study.io and sync your sessions.</p>" +
+        "<button onclick=\"window.location.href='https://studyio-web.vercel.app/dashboard'\">Try again</button>" +
+        "</body></html>";
 
     private boolean isNetworkAvailable() {
         try {
@@ -239,11 +264,17 @@ public class MainActivity extends BridgeActivity {
                             @Override
                             public void onAvailable(Network network) {
                                 serveNativeShellSnapshot = false;
+                                final boolean shouldReloadFromOffline = isShowingOfflineFallback;
+                                isShowingOfflineFallback = false;
                                 runOnUiThread(() -> {
                                     if (getBridge() != null && getBridge().getWebView() != null) {
                                         WebView wv = getBridge().getWebView();
                                         wv.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
-                                        wv.evaluateJavascript("window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('studyio:network-restored'));", null);
+                                        if (shouldReloadFromOffline) {
+                                            wv.loadUrl("https://studyio-web.vercel.app/dashboard");
+                                        } else {
+                                            wv.evaluateJavascript("window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('studyio:network-restored'));", null);
+                                        }
                                     }
                                 });
                             }
@@ -410,13 +441,26 @@ public class MainActivity extends BridgeActivity {
                         serveNativeShellSnapshot = true;
                         view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
                         view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/");
+                        return;
                     }
+                    // Final fallback: never show Android's "Webpage not available" error page
+                    offlineRetryStage = 4;
+                    serveNativeShellSnapshot = false;
+                    isShowingOfflineFallback = true;
+                    isWebLoaded = true;
+                    view.loadDataWithBaseURL(
+                        "https://studyio-web.vercel.app/",
+                        OFFLINE_FALLBACK_HTML,
+                        "text/html",
+                        "UTF-8",
+                        null
+                    );
                 }
 
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
-                    if (url != null && !url.startsWith("data:text/html") && isNetworkAvailable()) {
+                    if (url != null && !url.startsWith("data:text/html") && !isShowingOfflineFallback && isNetworkAvailable()) {
                         offlineRetryStage = 0;
                         serveNativeShellSnapshot = false;
                     }
