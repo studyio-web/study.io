@@ -137,11 +137,10 @@ function AtmosphereShowcase() {
                 key={theme.id}
                 type="button"
                 onClick={() => setActiveThemeId(theme.id)}
-                className={`group relative p-2 rounded-xl border text-left transition-all cursor-pointer ${
-                  isSelected
+                className={`group relative p-2 rounded-xl border text-left transition-all cursor-pointer ${isSelected
                     ? 'bg-white/[0.08] border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.1)]'
                     : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] hover:border-white/15'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-1 mb-1.5">
                   <span
@@ -267,11 +266,10 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       {/* 1. MINIMAL STICKY NAVIGATION BAR                              */}
       {/* ============================================================ */}
       <header
-        className={`sticky top-0 z-50 transition-all duration-300 ${
-          scrolled
+        className={`sticky top-0 z-50 transition-all duration-300 ${scrolled
             ? 'bg-[#0A0A0B]/85 backdrop-blur-md border-b border-white/[0.08] shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)]'
             : 'bg-transparent border-b border-transparent'
-        }`}
+          }`}
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between">
           {/* Brand Logo & Name */}
@@ -428,39 +426,77 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
       {/* ============================================================ */}
       {/* 3. RANK STRIP (23 TIERS LOOPING HORIZONTALLY)                  */}
       {/* ============================================================ */}
-      <section className="py-12 sm:py-16 border-y border-white/[0.06] bg-[#070709] overflow-hidden">
-        <div className="max-w-6xl mx-auto px-4 mb-6 text-center">
-          <p className="font-hud font-bold uppercase tracking-[0.22em] text-xs sm:text-sm text-zinc-300">
+      <section className="relative py-14 sm:py-20 border-y border-white/[0.06] bg-[#070709] overflow-hidden">
+        {/* Subtle ambient center glow */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-32 max-w-3xl mx-auto bg-gradient-to-r from-amber-500/[0.04] via-purple-500/[0.05] to-cyan-500/[0.04] blur-3xl pointer-events-none"
+        />
+
+        <div className="relative max-w-6xl mx-auto px-4 mb-8 text-center">
+          <p className="font-hud font-bold uppercase tracking-[0.26em] text-[11px] sm:text-xs text-zinc-400">
             Climb 23 ranks. Season by season.
           </p>
         </div>
 
         {/* Looping Row with all 23 real tiers from RANK_TIERS */}
-        <div className="relative w-full overflow-hidden mask-gradient-x">
-          <div className="flex gap-6 sm:gap-8 w-max animate-landing-marquee hover:[animation-play-state:paused]">
+        <div className="relative w-full overflow-hidden">
+          {/* Smooth horizontal edge fades */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-16 sm:w-32 bg-gradient-to-r from-[#070709] via-[#070709]/80 to-transparent z-10"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-16 sm:w-32 bg-gradient-to-l from-[#070709] via-[#070709]/80 to-transparent z-10"
+          />
+
+          <div className="flex gap-4 sm:gap-5 w-max py-2 animate-landing-marquee hover:[animation-play-state:paused]">
             {/* Render 2 duplicates of the 23-tier list for a seamless loop */}
             {[...RANK_TIERS, ...RANK_TIERS].map((tier, idx) => (
               <div
                 key={`${tier.fullTitle}-${idx}`}
-                className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] shrink-0"
+                className="group relative flex items-center gap-3.5 px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl bg-gradient-to-b from-white/[0.045] to-white/[0.015] border border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5 transition-all duration-300 shrink-0 backdrop-blur-sm overflow-hidden"
               >
-                <div className="w-8 h-8 flex items-center justify-center shrink-0">
+                {/* Subtle tier-colored top hairline */}
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-4 top-0 h-px opacity-60 group-hover:opacity-100 transition-opacity"
+                  style={{
+                    background: `linear-gradient(90deg, transparent, ${tier.badgeAccent}80, transparent)`,
+                  }}
+                />
+
+                {/* Crest with soft tier radial glow */}
+                <div className="relative w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full blur-md opacity-55 group-hover:opacity-85 transition-opacity"
+                    style={{
+                      background: `radial-gradient(circle, ${tier.glowColor} 0%, transparent 70%)`,
+                    }}
+                  />
                   <Image
                     src={`/images/ranks/${(tier.imagePath || 'bronze-1.png').replace('/images/ranks/', '').replace(/\.png$/, '.webp')}`}
                     alt={tier.fullTitle}
-                    width={32}
-                    height={32}
+                    width={44}
+                    height={44}
                     unoptimized
                     loading="lazy"
-                    className="w-8 h-8 object-contain select-none pointer-events-none"
+                    className="relative w-10 h-10 sm:w-11 sm:h-11 object-contain select-none pointer-events-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]"
                   />
                 </div>
-                <div className="text-left">
-                  <div className="font-hud font-bold text-xs sm:text-sm text-white tracking-wider">
+
+                <div className="text-left pr-1">
+                  <div className="font-hud font-bold text-xs sm:text-sm text-white tracking-wider leading-tight">
                     {tier.fullTitle}
                   </div>
-                  <div className="font-mono text-[11px] text-zinc-400">
-                    {tier.minRP.toLocaleString()} RP
+                  <div className="flex items-center gap-1.5 mt-1 font-mono text-[11px] text-zinc-400">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: tier.badgeAccent }}
+                    />
+                    <span>{tier.minRP.toLocaleString()} RP</span>
                   </div>
                 </div>
               </div>
@@ -480,12 +516,6 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         />
 
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16">
-          {/* Eye-catching glowing pill */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/[0.08] border border-emerald-500/25 text-emerald-400 text-xs font-mono tracking-wider uppercase mb-5 sm:mb-6 shadow-[0_0_24px_rgba(16,185,129,0.18)]">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>THE CROSS-PLATFORM ADVANTAGE</span>
-          </div>
-
           <h2 className="font-hud font-bold text-3xl sm:text-5xl lg:text-6xl text-white tracking-tight leading-[1.08] mb-5">
             Seamless sync between desk and mobile
           </h2>
@@ -719,11 +749,8 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         </section>
 
         {/* BLOCK 6: THEMES & SOUNDSCAPES (18 themes, 8 soundscapes) */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
-          <div className="order-last lg:order-first">
-            <AtmosphereShowcase />
-          </div>
-          <div className="text-left lg:pl-6">
+        <section className="max-w-2xl mx-auto text-center">
+          <div>
             <span className="font-mono text-xs uppercase tracking-[0.22em] text-amber-400 font-semibold block mb-3">
               ATMOSPHERE
             </span>
