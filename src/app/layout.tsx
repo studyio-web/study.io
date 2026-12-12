@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Geist, Geist_Mono, Rajdhani, Chakra_Petch } from "next/font/google";
 import "./globals.css";
 import { Providers } from "../components/common/Providers";
@@ -163,16 +164,12 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
           rel="stylesheet"
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: inlineThemeScript,
-          }}
-        />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: inlineSwScript,
-          }}
-        />
+        <Script id="inline-theme-script" strategy="beforeInteractive">
+          {inlineThemeScript}
+        </Script>
+        <Script id="inline-sw-script" strategy="afterInteractive">
+          {inlineSwScript}
+        </Script>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

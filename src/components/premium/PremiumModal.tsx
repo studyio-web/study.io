@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Loader2,
   Check,
+  Crown,
 } from 'lucide-react';
 import { ProCrown } from '../common/ProCrown';
 import { usePremium } from '../../context/PremiumContext';
@@ -310,7 +311,7 @@ export function PremiumModal({ isOpen, onClose }: PremiumModalProps) {
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4" />
+                        <Crown className="w-4 h-4 fill-current" />
                         <span>
                           {isTrialEligible ? 'Start 7-day free trial' : 'Continue to payment'}
                         </span>

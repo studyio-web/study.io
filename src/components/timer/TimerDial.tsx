@@ -41,7 +41,7 @@ const Bezel = React.memo(function Bezel({ litCount }: { litCount: number }) {
             y1={tick.y1}
             x2={tick.x2}
             y2={tick.y2}
-            stroke={isLit ? 'var(--accent)' : tick.isMajor ? 'rgb(var(--fg) / 0.45)' : 'rgb(var(--fg) / 0.28)'}
+            stroke={isLit ? 'var(--accent)' : tick.isMajor ? 'rgb(var(--fg) / var(--dial-tick-major, 0.45))' : 'rgb(var(--fg) / var(--dial-tick-minor, 0.28))'}
             strokeWidth={tick.isMajor ? 1.75 : 1}
             strokeLinecap="round"
             className="transition-colors duration-200"
@@ -131,13 +131,13 @@ export const TimerDial = React.memo(function TimerDial({
         {/* 60-tick watch bezel */}
         <Bezel litCount={litCount} />
 
-        {/* 2px Faint Background Track (fg at 14%) */}
+        {/* 2px Faint Background Track (fg at 14% dark, 55% Paper) */}
         <circle
           cx="150"
           cy="150"
           r={RADIUS}
           fill="none"
-          stroke="rgb(var(--fg) / 0.14)"
+          stroke="rgb(var(--fg) / var(--dial-ring-alpha, 0.14))"
           strokeWidth="2"
         />
 

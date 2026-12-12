@@ -60,6 +60,21 @@ export function updateBrowserChrome(themeColor: string, scheme: 'dark' | 'light'
 
   // 4. Set document.documentElement.style.backgroundColor so overscroll and first paint match
   document.documentElement.style.backgroundColor = themeColor;
+
+  // 5. Sync native Android Capacitor StatusBar icons & background color when running natively
+  try {
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+    if (cap?.isNativePlatform?.()) {
+      import('@capacitor/status-bar')
+        .then(({ StatusBar, Style }) => {
+          StatusBar.setStyle({ style: scheme === 'light' ? Style.Light : Style.Dark }).catch(() => {});
+          StatusBar.setBackgroundColor({ color: themeColor }).catch(() => {});
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // Ignore on web
+  }
 }
 
 /**

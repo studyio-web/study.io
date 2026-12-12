@@ -34,7 +34,7 @@ export function Logo({
       )}
       <path
         d="M32 20C27 16 19 16.5 16 18V44C19 42.5 27 42 32 46C37 42 45 42.5 48 44V18C45 16.5 37 16 32 20Z"
-        stroke={showContainer ? "#94A3B8" : "#F1F5F9"}
+        stroke={showContainer ? "#94A3B8" : "currentColor"}
         strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -44,11 +44,11 @@ export function Logo({
         y1="20"
         x2="32"
         y2="46"
-        stroke="#10B981"
+        stroke="var(--success, #10B981)"
         strokeWidth="3.2"
         strokeLinecap="round"
       />
-      <circle cx="32" cy="14" r="3.5" fill="#10B981" />
+      <circle cx="32" cy="14" r="3.5" fill="var(--success, #10B981)" />
     </svg>
   );
 }

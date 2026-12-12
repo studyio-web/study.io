@@ -9,6 +9,7 @@ import {
   Check,
   Sparkles,
   Calendar,
+  Crown,
 } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { triggerHaptic, registerBackButtonHandler, updateNativeStatusBar } from '../../lib/native-feel';
@@ -995,13 +996,13 @@ export function AndroidPremiumView({
           type="button"
           onClick={handleCtaClick}
           disabled={isProcessing}
-          className="relative w-full max-w-md mx-auto h-[54px] rounded-2xl font-mono font-bold text-base text-[#141005] shadow-xl flex items-center justify-center overflow-hidden active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-50"
+          className="relative w-full max-w-md mx-auto h-[54px] rounded-2xl font-mono font-bold text-base text-[#141005] shadow-xl flex items-center justify-center gap-2 overflow-hidden active:scale-[0.98] transition-transform cursor-pointer disabled:opacity-50"
           style={{ background: PREMIUM_GOLD_GRADIENT }}
         >
           {/* Initial Slow Shimmer */}
           <div className="cta-shimmer-sweep absolute inset-y-0 w-24 bg-gradient-to-r from-transparent via-white/35 to-transparent pointer-events-none" />
 
-          {/* Button Text without any icons */}
+          <Crown className="relative z-10 w-4 h-4 fill-current" />
           <span className="relative z-10">
             {isPremium
               ? "You're Premium"

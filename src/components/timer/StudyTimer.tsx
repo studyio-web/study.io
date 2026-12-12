@@ -2812,7 +2812,7 @@ export function StudyTimer() {
                   handleStartSession();
                 }}
                 disabled={isSaving || isRemoteTransitioning}
-                className="w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
+                className="btn-primary-action w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
               >
                 <Flame className="w-4 h-4 fill-current" />
                 <span>Start focus session</span>
@@ -2848,7 +2848,7 @@ export function StudyTimer() {
                   type="button"
                   onClick={handleStartSession}
                   disabled={isSaving || isRemoteTransitioning}
-                  className="w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] shadow-sm hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="btn-primary-action w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] shadow-sm hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>Start focus</span>
@@ -2873,7 +2873,7 @@ export function StudyTimer() {
                   type="button"
                   onClick={handleStartSession}
                   disabled={isSaving || isRemoteTransitioning}
-                  className="w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] shadow-sm hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="btn-primary-action w-[min(280px,85vw)] sm:w-[240px] h-[52px] rounded-full font-semibold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] shadow-sm hover:brightness-105 active:scale-[0.98] transition-transform duration-120 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>Start session</span>

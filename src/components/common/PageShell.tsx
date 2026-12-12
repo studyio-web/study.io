@@ -3,15 +3,15 @@
 import React from 'react';
 
 export const GOLD_OUTLINE_BTN_CLASS =
-  'w-auto h-11 md:h-10 px-5 rounded-[12px] bg-white/[0.04] border border-[#E8C46A]/55 text-[#E8C46A] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E8C46A]/10 hover:border-[#E8C46A]/80 active:bg-[#E8C46A]/10 active:border-[#E8C46A]/80 transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0B]';
+  'w-auto h-11 md:h-10 px-5 rounded-[12px] bg-[var(--surface)] border border-[var(--accent)]/60 text-[var(--accent)] text-[14px] font-medium font-sans tracking-normal normal-case inline-flex items-center justify-center gap-2 cursor-pointer hover:bg-[var(--accent-soft)] hover:border-[var(--accent)] active:bg-[var(--accent-soft)] transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]';
 
 export const GHOST_ICON_BTN_CLASS =
-  'w-11 h-11 shrink-0 rounded-[14px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-white/70 hover:text-white transition-colors duration-150 motion-reduce:transition-none cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C46A]';
+  'w-11 h-11 shrink-0 rounded-[14px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors duration-150 motion-reduce:transition-none cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 
-export const HAIRLINE_LIST_CLASS = 'border-t border-white/[0.08] divide-y divide-white/[0.08]';
+export const HAIRLINE_LIST_CLASS = 'border-t border-[var(--border)] divide-y divide-[var(--border)]';
 
 export const HAIRLINE_ROW_CLASS =
-  'hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors duration-150 motion-reduce:transition-none';
+  'hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)] transition-colors duration-150 motion-reduce:transition-none';
 
 interface PageFrameProps {
   children: React.ReactNode;
@@ -21,7 +21,7 @@ interface PageFrameProps {
 export function PageFrame({ children, className = '' }: PageFrameProps) {
   return (
     <div
-      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-[#0A0A0B] px-6 md:px-10 pt-1 md:pt-2 pb-28 text-white relative ${className}`}
+      className={`w-full h-full flex-1 min-h-0 overflow-y-auto bg-transparent px-6 md:px-10 pt-1 md:pt-2 pb-28 text-[var(--text)] relative ${className}`}
     >
       <div className="w-full max-w-[1280px] mx-auto flex flex-col gap-5 relative z-10">
         {children}
@@ -55,14 +55,14 @@ export function PageHeader({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {titlePrefix}
-              <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-white">
+              <h1 className="font-hud text-[34px] sm:text-[48px] lg:text-[52px] font-bold leading-[1.08] tracking-tight text-[var(--text)]">
                 {title}
               </h1>
             </div>
             {mobileAction}
           </div>
           {subtitle && (
-            <p className="text-[15px] md:text-[16px] text-white/65 mt-2 leading-relaxed font-sans tracking-normal">
+            <p className="text-[15px] md:text-[16px] text-[var(--text-muted)] mt-2 leading-relaxed font-sans tracking-normal">
               {subtitle}
             </p>
           )}
@@ -96,11 +96,11 @@ export function PageEmptyState({
             'radial-gradient(circle, rgba(230, 193, 90, 0.16) 0%, transparent 70%)',
         }}
       />
-      <div className="relative z-10 mb-5 text-[#E6C15A]">{icon}</div>
-      <h2 className="font-hud text-[24px] md:text-[28px] font-bold text-white relative z-10">
+      <div className="relative z-10 mb-5 text-[var(--accent)]">{icon}</div>
+      <h2 className="font-hud text-[24px] md:text-[28px] font-bold text-[var(--text)] relative z-10">
         {title}
       </h2>
-      <p className="text-[15px] md:text-[16px] text-white/65 max-w-sm mt-2 leading-relaxed relative z-10 font-sans">
+      <p className="text-[15px] md:text-[16px] text-[var(--text-muted)] max-w-sm mt-2 leading-relaxed relative z-10 font-sans">
         {description}
       </p>
       {action && <div className="mt-7 w-auto relative z-10">{action}</div>}

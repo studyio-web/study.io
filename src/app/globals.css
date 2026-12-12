@@ -154,8 +154,11 @@ html[data-theme="rank"] {
   --text: #FFFFFF;
   --foreground: var(--text);
   --text-dim: #94A3B8;
+  --text-muted: #94A3B8;
   --text-faint: #64748B;
   --accent-contrast: #08090C;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  --focus-ring: 0 0 0 2px #07090e, 0 0 0 4px var(--accent);
   --grid-dot: rgba(255, 255, 255, 0.06);
   --gradient: var(--tier-gradient);
 }
@@ -317,27 +320,36 @@ html[data-theme="graphite"] {
 /* 9. Paper (Light) */
 html[data-theme="paper"] {
   color-scheme: light;
-  --fg: 27 26 24;
-  --bg: #F5F2EC;
-  --background: #F5F2EC;
-  --surface: #FFFFFF;
-  --surface-2: #FAF8F4;
-  --border: rgba(40, 30, 20, 0.12);
-  --border-strong: rgba(40, 30, 20, 0.20);
-  --text: #1B1A18;
-  --foreground: #1B1A18;
-  --text-dim: #57524B;
-  --text-faint: #716B62;
-  --accent: #B45309;
-  --accent-contrast: #FFFFFF;
-  --accent-soft: rgba(180, 83, 9, 0.10);
-  --glow: rgba(180, 83, 9, 0); /* No coloured glow in Paper */
+  --fg: 31 26 20;
+  --bg: #F4EFE6;
+  --background: #F4EFE6;
+  --surface: #FBF8F2;
+  --surface-2: #F0E9DD;
+  --border: rgba(60, 40, 10, 0.10);
+  --border-strong: rgba(60, 40, 10, 0.18);
+  --text: #1F1A14;
+  --foreground: #1F1A14;
+  --text-dim: #6B6256;
+  --text-muted: #6B6256;
+  --text-faint: #8C8274;
+  --accent: #9A6B1F;
+  --accent-hover: #B8862B;
+  --accent-contrast: #FBF8F2;
+  --accent-soft: rgba(154, 107, 31, 0.10);
+  --success: #2F7D4F;
+  --danger: #B3382C;
+  --glow: rgba(154, 107, 31, 0); /* No coloured glow in Paper */
   --accent-glow: none;
   --dial-glow-display: none;
-  --grid-dot: rgba(40, 30, 20, 0.08);
-  --shadow-card: 0 1px 2px rgba(40, 30, 20, 0.06), 0 8px 24px rgba(40, 30, 20, 0.06);
+  --dial-ring-alpha: 0.55;
+  --dial-tick-major: 0.60;
+  --dial-tick-minor: 0.35;
+  --grid-dot: rgba(60, 40, 10, 0.04);
+  --shadow: 0 1px 2px rgba(60, 40, 10, 0.06), 0 8px 24px rgba(60, 40, 10, 0.06);
+  --shadow-card: var(--shadow);
+  --focus-ring: 0 0 0 2px #F4EFE6, 0 0 0 4px #9A6B1F;
   --tier-accent-text: color-mix(in srgb, var(--tier-accent) 55%, black);
-  --gradient: linear-gradient(135deg, #B45309 0%, #92400E 100%);
+  --gradient: linear-gradient(135deg, #9A6B1F 0%, #B8862B 100%);
 }
 
 /* 10. Gold Leaf (Premium) */
@@ -892,10 +904,10 @@ html.light,
 /* Canvas background & main layout */
 html.light body,
 [data-theme="light"] body,
-html.light .min-h-screen,
-[data-theme="light"] .min-h-screen {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
+html.light .min-h-screen:not([data-dark-only="true"]),
+[data-theme="light"] .min-h-screen:not([data-dark-only="true"]) {
+  background-color: var(--bg, #F4EFE6) !important;
+  color: var(--text, #1F1A14) !important;
 }
 
 /* Light Mode Dot Grid */
@@ -905,24 +917,24 @@ html.light body,
 [data-theme="light"] body,
 html.light [class*="bg-[radial-gradient(#ffffff0a"],
 [data-theme="light"] [class*="bg-[radial-gradient(#ffffff0a"] {
-  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.08) 1px, transparent 1px) !important;
+  background-image: radial-gradient(circle, var(--grid-dot, rgba(60, 40, 10, 0.04)) 1px, transparent 1px) !important;
   background-size: 24px 24px !important;
 }
 
 /* Light Mode Scrollbars */
 html.light ::-webkit-scrollbar-track,
 [data-theme="light"] ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: var(--surface-2, #F0E9DD);
 }
 
 html.light ::-webkit-scrollbar-thumb,
 [data-theme="light"] ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: rgba(60, 40, 10, 0.18);
 }
 
 html.light ::-webkit-scrollbar-thumb:hover,
 [data-theme="light"] ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: rgba(60, 40, 10, 0.28);
 }
 
 /* Header & Top Bar Navigation in Light Mode */
@@ -930,16 +942,51 @@ html.light header.sticky,
 html.light header.w-full,
 [data-theme="light"] header.sticky,
 [data-theme="light"] header.w-full {
-  background-color: rgba(255, 255, 255, 0.88) !important;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.95) !important;
-  backdrop-filter: blur(16px) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  background-color: color-mix(in srgb, var(--bg, #F4EFE6) 92%, transparent) !important;
+  border-bottom: 1px solid var(--border, rgba(60, 40, 10, 0.10)) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: none !important;
 }
 
 html.light header .text-white,
 [data-theme="light"] header .text-white {
-  color: #0f172a !important;
+  color: var(--text, #1F1A14) !important;
+}
+
+/* Selected nav tab: soft raised surface pill with accent text */
+html.light .nav-tab-active {
+  background-color: var(--surface, #FBF8F2) !important;
+  color: var(--accent, #9A6B1F) !important;
+  box-shadow: 0 1px 2px rgba(60, 40, 10, 0.08), inset 0 0 0 1px var(--border, rgba(60, 40, 10, 0.10)) !important;
+}
+
+/* Primary action buttons in Paper light mode: warm ivory surface with antique gold outline & text */
+html.light .btn-primary-action {
+  background-color: var(--surface, #FBF8F2) !important;
+  color: var(--accent, #9A6B1F) !important;
+  border: 1.5px solid var(--accent, #9A6B1F) !important;
+  box-shadow: 0 2px 8px rgba(154, 107, 31, 0.12) !important;
+}
+html.light .btn-primary-action:hover {
+  background-color: var(--accent-soft, rgba(154, 107, 31, 0.10)) !important;
+}
+
+/* Toggles in light mode */
+html.light .theme-toggle[data-checked="true"] {
+  background-color: var(--accent, #9A6B1F) !important;
+}
+html.light .theme-toggle[data-checked="false"] {
+  background-color: rgba(60, 40, 10, 0.15) !important;
+}
+html.light .theme-toggle-knob {
+  background-color: #FBF8F2 !important;
+}
+
+/* Soft 12px rank shadow at 25% instead of heavy outer glow */
+html.light .rank-badge-wrap,
+html.light [data-rank-badge="true"] {
+  filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--tier-accent, #9A6B1F) 25%, transparent)) !important;
 }
 
 /* Navigation Tabs Pill Bar */
@@ -1045,60 +1092,88 @@ html.light button[class*="bg-neutral-900"],
 [data-theme="light"] form[class*="bg-black/"],
 [data-theme="light"] button[class*="bg-black/"],
 [data-theme="light"] button[class*="bg-neutral-900"] {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-  color: #0f172a !important;
+  background-color: var(--surface-2, #F0E9DD) !important;
+  border-color: var(--border, rgba(60, 40, 10, 0.10)) !important;
+  color: var(--text, #1F1A14) !important;
 }
 
 /* Study Timer inner dial in light mode */
 html.light .rounded-full.bg-black\/60,
 [data-theme="light"] .rounded-full.bg-black\/60 {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+  background-color: var(--surface, #FBF8F2) !important;
+  border-color: var(--border, rgba(60, 40, 10, 0.10)) !important;
+  box-shadow: inset 0 2px 8px rgba(60, 40, 10, 0.06) !important;
 }
 
-/* Typography transformation in light mode */
+/* Typography transformation in light mode (high-contrast warm ink) */
 html.light .text-white,
+html.light .text-white\/95,
+html.light .text-white\/90,
+html.light .text-white\/85,
+html.light .text-white\/80,
 html.light [class*="text-violet-100"],
 html.light [class*="text-amber-100"],
 [data-theme="light"] .text-white,
+[data-theme="light"] .text-white\/95,
+[data-theme="light"] .text-white\/90,
+[data-theme="light"] .text-white\/85,
+[data-theme="light"] .text-white\/80,
 [data-theme="light"] [class*="text-violet-100"],
 [data-theme="light"] [class*="text-amber-100"] {
-  color: #0f172a !important;
+  color: var(--text, #1F1A14) !important;
+}
+
+html.light [class*="text-white/"],
+[data-theme="light"] [class*="text-white/"] {
+  color: var(--text-muted, #6B6256) !important;
+}
+
+html.light [class*="border-white/"],
+[data-theme="light"] [class*="border-white/"] {
+  border-color: var(--border, rgba(60, 40, 10, 0.12)) !important;
 }
 
 html.light .text-slate-100,
 html.light .text-slate-200,
+html.light .text-zinc-100,
+html.light .text-zinc-200,
 html.light [class*="text-violet-200"],
 [data-theme="light"] .text-slate-100,
 [data-theme="light"] .text-slate-200,
+[data-theme="light"] .text-zinc-100,
+[data-theme="light"] .text-zinc-200,
 [data-theme="light"] [class*="text-violet-200"] {
-  color: #1e293b !important;
+  color: var(--text, #1F1A14) !important;
 }
 
 html.light .text-slate-300,
 html.light .text-neutral-300,
+html.light .text-zinc-300,
 [data-theme="light"] .text-slate-300,
-[data-theme="light"] .text-neutral-300 {
-  color: #334155 !important;
+[data-theme="light"] .text-neutral-300,
+[data-theme="light"] .text-zinc-300 {
+  color: #3D352B !important;
 }
 
 /* Subtitles, labels, dates and secondary text */
 html.light .text-slate-400,
 html.light .text-neutral-400,
+html.light .text-zinc-400,
 html.light [class*="text-violet-300"],
 [data-theme="light"] .text-slate-400,
 [data-theme="light"] .text-neutral-400,
+[data-theme="light"] .text-zinc-400,
 [data-theme="light"] [class*="text-violet-300"] {
-  color: #475569 !important;
+  color: var(--text-muted, #6B6256) !important;
 }
 
 html.light .text-slate-500,
 html.light .text-neutral-500,
+html.light .text-zinc-500,
 [data-theme="light"] .text-slate-500,
-[data-theme="light"] .text-neutral-500 {
-  color: #64748b !important;
+[data-theme="light"] .text-neutral-500,
+[data-theme="light"] .text-zinc-500 {
+  color: var(--text-faint, #8C8274) !important;
 }
 
 /* Checklist placeholder & empty hints in light mode */
@@ -1106,29 +1181,66 @@ html.light input::placeholder,
 html.light textarea::placeholder,
 [data-theme="light"] input::placeholder,
 [data-theme="light"] textarea::placeholder {
-  color: #64748b !important;
+  color: var(--text-faint, #8C8274) !important;
 }
 
-/* Ensure amber message / subtext readability */
+/* Gold / Amber accents in light mode (crisp antique gold #9A6B1F) */
 html.light [class*="text-amber-300"],
-[data-theme="light"] [class*="text-amber-300"] {
-  color: #92400e !important;
+html.light [class*="text-amber-400"],
+html.light [class*="text-yellow-300"],
+html.light [class*="text-yellow-400"],
+html.light .text-\[\#E6C15A\],
+html.light .text-\[\#E8C46A\],
+html.light .text-\[\#F4D57B\],
+[data-theme="light"] [class*="text-amber-300"],
+[data-theme="light"] [class*="text-amber-400"],
+[data-theme="light"] [class*="text-yellow-300"],
+[data-theme="light"] [class*="text-yellow-400"],
+[data-theme="light"] .text-\[\#E6C15A\],
+[data-theme="light"] .text-\[\#E8C46A\],
+[data-theme="light"] .text-\[\#F4D57B\] {
+  color: var(--accent, #9A6B1F) !important;
 }
 
-/* Ensure emerald/amber/cyan badge text remains highly readable on white */
+/* Danger / Rose text & borders in light mode (#B3382C) */
+html.light .text-rose-200,
+html.light .text-rose-300,
+html.light .text-rose-400,
+html.light .text-red-400,
+[data-theme="light"] .text-rose-200,
+[data-theme="light"] .text-rose-300,
+[data-theme="light"] .text-rose-400,
+[data-theme="light"] .text-red-400 {
+  color: var(--danger, #B3382C) !important;
+}
+
+html.light [class*="border-rose-500"],
+[data-theme="light"] [class*="border-rose-500"] {
+  border-color: rgba(179, 56, 44, 0.32) !important;
+}
+
+html.light [class*="bg-rose-500\/1"],
+[data-theme="light"] [class*="bg-rose-500\/1"] {
+  background-color: rgba(179, 56, 44, 0.10) !important;
+}
+
+html.light .danger-solid-btn,
+[data-theme="light"] .danger-solid-btn {
+  background-color: var(--danger, #B3382C) !important;
+  color: #FBF8F2 !important;
+}
+
+/* Success / Emerald & Cyan readability in light mode */
+html.light .text-emerald-300,
 html.light .text-emerald-400,
+[data-theme="light"] .text-emerald-300,
 [data-theme="light"] .text-emerald-400 {
-  color: #059669 !important;
+  color: var(--success, #2F7D4F) !important;
 }
 
 html.light .text-cyan-400,
 [data-theme="light"] .text-cyan-400 {
-  color: #0891b2 !important;
-}
-
-html.light .text-amber-400,
-[data-theme="light"] .text-amber-400 {
-  color: #d97706 !important;
+  color: #0E7490 !important;
 }
 
 /* Modals and Dropdowns in Light Mode */

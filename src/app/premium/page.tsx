@@ -18,6 +18,7 @@ import {
   Target,
   BarChart3,
   ChevronLeft,
+  Crown,
 } from 'lucide-react';
 import { ProCrown } from '../../components/common/ProCrown';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -1377,7 +1378,10 @@ function WebPremiumView() {
                     {isProcessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <span>{isTrialEligible ? 'TRY FREE FOR 7 DAYS' : 'SUBSCRIBE MONTHLY'}</span>
+                      <>
+                        <Crown className="w-3.5 h-3.5 fill-current" />
+                        <span>{isTrialEligible ? 'TRY FREE FOR 7 DAYS' : 'SUBSCRIBE MONTHLY'}</span>
+                      </>
                     )}
                   </button>
 
@@ -1443,10 +1447,13 @@ function WebPremiumView() {
                     {isProcessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : isTrialEligible ? (
-                      <span>TRY FREE FOR 7 DAYS</span>
+                      <>
+                        <Crown className="w-3.5 h-3.5 fill-current" />
+                        <span>TRY FREE FOR 7 DAYS</span>
+                      </>
                     ) : (
                       <>
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Crown className="w-3.5 h-3.5 fill-current" />
                         <span>SUBSCRIBE YEARLY</span>
                       </>
                     )}
@@ -1542,14 +1549,20 @@ function WebPremiumView() {
                   {isProcessing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isTrialEligible ? (
-                    <span>TRY FREE FOR 7 DAYS</span>
+                    <>
+                      <Crown className="w-4 h-4 fill-current" />
+                      <span>TRY FREE FOR 7 DAYS</span>
+                    </>
                   ) : selectedPlan === 'yearly' ? (
                     <>
-                      <Sparkles className="w-4 h-4" />
+                      <Crown className="w-4 h-4 fill-current" />
                       <span>SUBSCRIBE YEARLY</span>
                     </>
                   ) : (
-                    <span>SUBSCRIBE MONTHLY</span>
+                    <>
+                      <Crown className="w-4 h-4 fill-current" />
+                      <span>SUBSCRIBE MONTHLY</span>
+                    </>
                   )}
                 </button>
 

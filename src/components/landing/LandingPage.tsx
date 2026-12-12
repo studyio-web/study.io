@@ -8,6 +8,7 @@ import { RankCrestBadge } from '../common/RankCrestBadge';
 import { RANK_TIERS } from '../../lib/rankedSystem';
 import { startApkDownload, LATEST_APK_CDN_URL } from '../../lib/apkDownload';
 import { ChronoAscentBackground } from './ChronoAscentBackground';
+import { useThemeColorOverride } from '../../hooks/useThemeColorOverride';
 import {
   ArrowRight,
   Download,
@@ -237,6 +238,28 @@ function AtmosphereShowcase() {
 export function LandingPage({ onOpenAuth }: LandingPageProps) {
   const [scrolled, setScrolled] = useState(false);
 
+  useThemeColorOverride('#0A0A0B', 'dark');
+
+  // Signed-out landing page is always dark regardless of saved in-app theme
+  useEffect(() => {
+    const root = document.documentElement;
+    const hadLight = root.classList.contains('light');
+    const prevTheme = root.dataset.theme;
+    root.classList.remove('light');
+    root.classList.add('dark');
+    root.dataset.theme = 'rank';
+
+    return () => {
+      if (hadLight) {
+        root.classList.remove('dark');
+        root.classList.add('light');
+      }
+      if (prevTheme) {
+        root.dataset.theme = prevTheme;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 24);
@@ -254,7 +277,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
   };
 
   return (
-    <main className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
+    <main data-dark-only="true" className="relative w-full min-h-screen bg-[#0A0A0B] text-white selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased overflow-x-hidden">
       <ChronoAscentBackground />
 
       {/* ============================================================ */}

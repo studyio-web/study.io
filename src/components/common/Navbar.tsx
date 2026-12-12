@@ -38,7 +38,7 @@ import toast from 'react-hot-toast';
 
 import { Logo } from '../Logo';
 import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak } from '../../lib/mockData';
-import { buildCurrentWeekStrip } from '../../lib/streakInfo';
+import { buildCurrentMonthCalendar } from '../../lib/streakInfo';
 import { StreakInfoPopover } from './StreakInfoPopover';
 import { useRank } from '../../context/RankContext';
 import { getTierBadge, getLevelTitle } from '../../lib/gamification';
@@ -293,7 +293,7 @@ export function Navbar({
     lastStudyDate: displayStreakLastDate,
     hasLiveSessions,
     isTodayCounted,
-    weekStrip,
+    monthCalendar,
   } = useMemo(() => {
     const todayStr = getTodayDateString(0);
     // 1. If sessions are available and belong to current user, calculate the live streak
@@ -306,7 +306,7 @@ export function Navbar({
           lastStudyDate: getLastStreakStudyDate(validSessions),
           hasLiveSessions: true,
           isTodayCounted: effectiveDates.has(todayStr),
-          weekStrip: buildCurrentWeekStrip(validSessions),
+          monthCalendar: buildCurrentMonthCalendar(validSessions),
         };
       }
     }
@@ -318,7 +318,7 @@ export function Navbar({
         lastStudyDate: undefined,
         hasLiveSessions: false,
         isTodayCounted: false,
-        weekStrip: s === 0 ? buildCurrentWeekStrip([]) : null,
+        monthCalendar: s === 0 ? buildCurrentMonthCalendar([]) : null,
       };
     }
     // 3. Fall back to validated non-expired cached streak strictly for this user
@@ -328,7 +328,7 @@ export function Navbar({
       lastStudyDate: undefined,
       hasLiveSessions: false,
       isTodayCounted: false,
-      weekStrip: cached === 0 ? buildCurrentWeekStrip([]) : null,
+      monthCalendar: cached === 0 ? buildCurrentMonthCalendar([]) : null,
     };
   }, [sessions, user?.streakDays, user?.id]);
 
@@ -534,7 +534,7 @@ export function Navbar({
                   onClick={() => handleTabClick(id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-hud font-bold tracking-wider uppercase transition-all cursor-pointer ${
                     activeTab === id
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
+                      ? 'nav-tab-active bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
                       : 'text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.06]'
                   }`}
                 >
@@ -619,7 +619,7 @@ export function Navbar({
                   anchorRef={streakBtnRef}
                   streak={displayStreak}
                   isTodayCounted={isTodayCounted}
-                  weekStrip={weekStrip}
+                  monthCalendar={monthCalendar}
                 />
 
                 {/* Rank Status Pill */}

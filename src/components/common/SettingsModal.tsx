@@ -647,7 +647,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     type="button"
                     disabled={!canDelete || isDeleting}
                     onClick={() => setShowFinalDeleteModal(true)}
-                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
+                    className="danger-solid-btn px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-55 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>CONFIRM DELETE</span>
@@ -697,7 +697,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                           type="button"
                           disabled={isDeleting}
                           onClick={handleDeleteAccount}
-                          className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+                          className="danger-solid-btn px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-55 cursor-pointer flex items-center gap-2"
                         >
                           {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                           <span>{isDeleting ? 'DELETING...' : 'DELETE EVERYTHING'}</span>

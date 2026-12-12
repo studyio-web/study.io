@@ -1626,7 +1626,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                   />
                 ) : (
                   /* Borderless Hairline List */
-                  <div className="border-t border-white/[0.08]">
+                  <div className="border-t border-[var(--border)]">
                     {myGroups.map((room, idx) => {
                       const isHost = room.host_id === user?.id;
                       const shortCode = room.short_code || room.id.slice(0, 6).toUpperCase();
@@ -1642,7 +1642,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                           key={room.id}
                           onPointerDown={() => prefetchRoomsMembers([room])}
                           style={{ animationDelay: staggerDelay }}
-                          className="group animate-room-row-in border-b border-white/[0.08] flex items-center justify-between gap-2 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors duration-150"
+                          className="group animate-room-row-in border-b border-[var(--border)] flex items-center justify-between gap-2 px-2 -mx-2 rounded-xl hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)] transition-colors duration-150"
                         >
                           <button
                             type="button"
@@ -1665,7 +1665,7 @@ CREATE POLICY "Hosts can update their own study rooms"
 
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-[17px] md:text-[18px] font-semibold text-white truncate leading-snug">
+                                <span className="text-[17px] md:text-[18px] font-semibold text-[var(--text)] truncate leading-snug">
                                   {room.name}
                                 </span>
                                 {mutedRoomIds.includes(room.id) && (
@@ -1675,13 +1675,13 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[13px] text-white/65">
-                                <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-white/75">
-                                  <Users className="w-3.5 h-3.5 text-white/50 shrink-0" aria-hidden="true" />
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[13px] text-[var(--text-muted)]">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[var(--text-muted)]">
+                                  <Users className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" aria-hidden="true" />
                                   <span>{memberCount} / {maxCapacity}</span>
                                 </span>
 
-                                <span className="inline-flex items-center gap-1.5 text-[13px] text-white/70">
+                                <span className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-muted)]">
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                       isHost
@@ -1696,7 +1696,7 @@ CREATE POLICY "Hosts can update their own study rooms"
                                 </span>
 
                                 {room.description && (
-                                  <span className="hidden sm:inline text-[13px] text-white/45 truncate max-w-[220px]">
+                                  <span className="hidden sm:inline text-[13px] text-[var(--text-faint)] truncate max-w-[220px]">
                                     {room.description}
                                   </span>
                                 )}

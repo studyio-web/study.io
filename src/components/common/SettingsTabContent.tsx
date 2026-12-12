@@ -204,14 +204,15 @@ export function SettingsTabContent() {
           type="button"
           role="switch"
           aria-checked={hapticsActive}
+          data-checked={hapticsActive ? 'true' : 'false'}
           onClick={handleToggleHaptics}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none self-start sm:self-auto ${
+          className={`theme-toggle relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none self-start sm:self-auto ${
             hapticsActive ? 'bg-emerald-500' : 'bg-zinc-700'
           }`}
           title={hapticsActive ? 'Disable touch vibrations' : 'Enable touch vibrations'}
         >
           <span
-            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+            className={`theme-toggle-knob pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
               hapticsActive ? 'translate-x-5' : 'translate-x-0'
             }`}
           />
@@ -219,12 +220,12 @@ export function SettingsTabContent() {
       </div>
 
       {/* Section: Privacy & Security Charter */}
-      <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between gap-3">
+      <div className="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ShieldCheck className="w-5 h-5 text-emerald-400 flex-shrink-0" />
           <div>
-            <div className="text-xs font-hud font-bold tracking-wider text-white uppercase">Privacy &amp; Security Charter</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">100% on-device blocking &bull; Zero telemetry tracking</div>
+            <div className="text-xs font-hud font-bold tracking-wider text-[var(--text)] uppercase">Privacy &amp; Security Charter</div>
+            <div className="text-[11px] text-[var(--text-dim)] mt-0.5">100% on-device blocking &bull; Zero telemetry tracking</div>
           </div>
         </div>
 
@@ -232,7 +233,7 @@ export function SettingsTabContent() {
           href="/privacy"
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-mono transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="px-3.5 py-1.5 rounded-xl bg-[var(--surface-2)] hover:brightness-95 border border-[var(--border)] text-[var(--text)] text-xs font-mono transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <span>View Policy</span>
           <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
@@ -282,13 +283,13 @@ export function SettingsTabContent() {
                 autoCorrect="off"
                 spellCheck={false}
                 placeholder={REQUIRED_PHRASE}
-                className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-rose-500/30 text-white text-xs font-mono focus:outline-none focus:border-rose-400"
+                className="flex-1 px-3 py-2 rounded-xl bg-[var(--surface)] border border-rose-500/30 text-[var(--text)] placeholder:text-[var(--text-faint)] text-xs font-mono focus:outline-none focus:border-rose-400"
               />
               <button
                 type="button"
                 onClick={() => setShowFinalDeleteModal(true)}
                 disabled={!canDelete || isDeleting}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
+                className="danger-solid-btn px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>CONFIRM DELETE</span>
@@ -299,7 +300,7 @@ export function SettingsTabContent() {
                   setShowDeleteConfirmation(false);
                   setTypedConfirmation('');
                 }}
-                className="px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 text-xs font-hud font-bold tracking-wider"
+                className="px-3 py-2 rounded-xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] text-xs font-hud font-bold tracking-wider cursor-pointer"
               >
                 CANCEL
               </button>
@@ -360,7 +361,7 @@ export function SettingsTabContent() {
                 type="button"
                 disabled={isDeleting}
                 onClick={handleResetFocusData}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
+                className="danger-solid-btn px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-hud font-bold tracking-wider transition-all disabled:opacity-55 cursor-pointer flex items-center gap-2"
               >
                 {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                 <span>{isDeleting ? 'DELETING...' : 'DELETE EVERYTHING'}</span>

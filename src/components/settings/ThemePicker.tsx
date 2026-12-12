@@ -168,7 +168,7 @@ export function ThemePicker() {
         onKeyDown={(e) => handleKeyDown(e, index, section)}
         className={`relative rounded-[14px] p-3 text-left transition-all duration-200 cursor-pointer h-full flex flex-col justify-between overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] active:scale-[0.98] ${
           isSelected
-            ? 'border-2 border-[var(--accent)] shadow-[0_0_16px_var(--glow)] bg-[var(--surface-2)]'
+            ? 'border-2 border-[var(--accent)] shadow-[var(--shadow-card)] bg-[var(--surface-2)]'
             : 'border border-[var(--border)] hover:border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-2)]'
         }`}
         style={{ borderRadius: '14px' }}
@@ -176,7 +176,7 @@ export function ThemePicker() {
         {/* Selected Check Badge */}
         {isSelected && (
           <div
-            className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center shadow-md z-20 animate-in zoom-in-75 duration-150"
+            className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center shadow-sm ring-2 ring-[var(--surface)] z-20 animate-in zoom-in-75 duration-150"
             style={{
               backgroundColor: 'var(--accent)',
               color: 'var(--accent-contrast)',

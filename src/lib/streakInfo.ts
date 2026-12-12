@@ -15,6 +15,20 @@ export interface WeekDayStatus {
   isFuture: boolean;
 }
 
+export interface MonthDayCell {
+  dayNumber: number;
+  dateKey: string;
+  isCounted: boolean;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface MonthStreakCalendar {
+  monthLabel: string;
+  leadingEmptyDays: number;
+  days: MonthDayCell[];
+}
+
 export interface StreakPopupCopy {
   streak: number;
   isActive: boolean;
@@ -94,4 +108,49 @@ export function buildCurrentWeekStrip(
       isFuture,
     };
   });
+}
+
+/**
+ * Returns the full current-month calendar grid (Mon-Sun columns) using getEffectiveStreakStudyDates.
+ */
+export function buildCurrentMonthCalendar(
+  sessions: StudySession[] | any[],
+  now: Date = new Date()
+): MonthStreakCalendar {
+  const effectiveDates = getEffectiveStreakStudyDates(sessions);
+  const todayKey = getTodayDateString(0, now);
+
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const monthLabel = now.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstJsDay = new Date(year, month, 1).getDay();
+  const leadingEmptyDays = firstJsDay === 0 ? 6 : firstJsDay - 1;
+  const mm = String(month + 1).padStart(2, '0');
+
+  const days: MonthDayCell[] = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dd = String(d).padStart(2, '0');
+    const dateKey = `${year}-${mm}-${dd}`;
+    const isToday = dateKey === todayKey;
+    const isFuture = dateKey > todayKey;
+    const isCounted = !isFuture && effectiveDates.has(dateKey);
+    days.push({
+      dayNumber: d,
+      dateKey,
+      isCounted,
+      isToday,
+      isFuture,
+    });
+  }
+
+  return {
+    monthLabel,
+    leadingEmptyDays,
+    days,
+  };
 }
