@@ -3441,6 +3441,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
     if (typeof window !== 'undefined') {
       try {
+        localStorage.removeItem('studyio_timer_completed_at');
+        localStorage.removeItem('studyio_timer_pomodoro_completed');
+        localStorage.removeItem('studyio_timer_countdown_completed');
+        localStorage.removeItem('studyio_timer_alarm_dismissed');
+        localStorage.removeItem('studyio_timer_alarm_fired');
         localStorage.setItem('timer-is-active', 'true');
         localStorage.setItem('studyio_timer_is_active', 'true');
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
@@ -3596,6 +3601,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsPaused(false);
     if (typeof window !== 'undefined') {
       try {
+        localStorage.removeItem('studyio_timer_completed_at');
+        localStorage.removeItem('studyio_timer_pomodoro_completed');
+        localStorage.removeItem('studyio_timer_countdown_completed');
+        localStorage.removeItem('studyio_timer_alarm_dismissed');
+        localStorage.removeItem('studyio_timer_alarm_fired');
         localStorage.setItem('timer-is-active', 'true');
         localStorage.setItem('studyio_timer_is_active', 'true');
         localStorage.setItem('studyio_timer_seconds', String(accumulatedSecondsRef.current));
@@ -4205,6 +4215,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     subjects,
     currentNotes,
     timerMode,
+    pomodoroWorkDuration,
+    countdownTarget,
     activeTaskId,
     addSessions,
     triggerXpEarned,
@@ -4399,13 +4411,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // Optimistically clear completion phase so rapid repeated clicks cannot re-trigger
     pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
-    const saved = await persistCompletedSession(secondsToSave);
+    let saved = false;
+    try {
+      saved = await persistCompletedSession(secondsToSave);
+    } catch (err) {
+      console.error('[StudyContext] saveAndStartBreak persistCompletedSession failed:', err);
+      toast.error('Failed to save Pomodoro session. Please try again.');
+      pomodoroCompletedPhaseRef.current = 'work';
+      setPomodoroCompletedPhase('work');
+      return;
+    }
     if (!saved && secondsToSave > 0) {
       pomodoroCompletedPhaseRef.current = 'work';
       setPomodoroCompletedPhase('work');
       return;
     }
     recordLocalStop(prevWorkSessionId);
+    if (isNativeAndroid()) {
+      TimerNotification.stop({
+        sessionId: prevWorkSessionId || undefined,
+        caller: 'StudyContext.saveAndStartBreak',
+      }).catch(() => { });
+    }
 
     // Switch timer to Break mode in a PAUSED state!
     setPomodoroPhase('shortBreak');
@@ -4440,13 +4467,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     // Clear UI timer immediately so Save button cannot be clicked twice
     pomodoroCompletedPhaseRef.current = null;
     setPomodoroCompletedPhase(null);
-    const saved = await persistCompletedSession(secondsToSave);
+    let saved = false;
+    try {
+      saved = await persistCompletedSession(secondsToSave);
+    } catch (err) {
+      console.error('[StudyContext] skipPomodoroBreak persistCompletedSession failed:', err);
+      toast.error('Failed to save Pomodoro session. Please try again.');
+      pomodoroCompletedPhaseRef.current = 'work';
+      setPomodoroCompletedPhase('work');
+      return;
+    }
     if (!saved && secondsToSave > 0) {
       pomodoroCompletedPhaseRef.current = 'work';
       setPomodoroCompletedPhase('work');
       return;
     }
     recordLocalStop(prevWorkSessionId);
+    if (isNativeAndroid()) {
+      TimerNotification.stop({
+        sessionId: prevWorkSessionId || undefined,
+        caller: 'StudyContext.skipPomodoroBreak',
+      }).catch(() => { });
+    }
 
     // Reset timer for another study round
     setPomodoroPhase('work');

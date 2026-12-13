@@ -2747,6 +2747,9 @@ export function StudyTimer() {
                   setAlarmModalData(null);
                   try {
                     await saveAndStartBreak();
+                  } catch (err) {
+                    console.error('[StudyTimer] Error in saveAndStartBreak:', err);
+                    toast.error('Failed to save session. Please try again.');
                   } finally {
                     isSavingRef.current = false;
                     setIsSaving(false);
