@@ -257,6 +257,7 @@ export function StudyTimer() {
   const isStudyingRef = useRef(isStudying);
   const restoreSessionRef = useRef<any>(null);
   const savedSessionKeysRef = useRef<Set<string>>(new Set());
+  const stoppedSessionKeysRef = useRef<Set<string>>(new Set());
   const alarmDismissedRef = useRef(false);
   isStudyingRef.current = isStudying;
 
@@ -1007,6 +1008,10 @@ export function StudyTimer() {
   }, [resumeTimer]);
 
   const handleReset = useCallback(() => {
+    const activeSid = clientSessionIdRef?.current;
+    if (activeSid) {
+      stoppedSessionKeysRef.current.add(activeSid);
+    }
     isSavingRef.current = false;
     hasCountdownCompletedFiredRef.current = false;
     alarmDismissedRef.current = false;
@@ -1014,6 +1019,10 @@ export function StudyTimer() {
     if (isNativeAndroid()) {
       TimerNotification.cancelAlarm().catch(() => { });
       TimerNotification.stopAlarm().catch(() => { });
+      TimerNotification.stop({
+        sessionId: activeSid || undefined,
+        caller: 'StudyTimer.handleReset',
+      }).catch(() => { });
     }
     setIsAlarmRinging(false);
     setAlarmModalData(null);
@@ -1023,12 +1032,15 @@ export function StudyTimer() {
     try {
       localStorage.removeItem('studyio_timer_countdown_completed');
       localStorage.removeItem('studyio_timer_countdown_halfway_notified');
+      localStorage.removeItem('studyio_timer_pomodoro_completed');
+      localStorage.removeItem('studyio_timer_completed_at');
       localStorage.removeItem('studyio_timer_alarm_dismissed');
       localStorage.removeItem('studyio_timer_alarm_fired');
     } catch { }
-    resetTimer();
+    resetTimer(isCountdownCompleted);
     clearPersistedTimer();
-  }, [resetTimer, clearPersistedTimer]);
+    if (clientSessionIdRef) clientSessionIdRef.current = null;
+  }, [resetTimer, clearPersistedTimer, isCountdownCompleted, clientSessionIdRef]);
 
   const handleRequestReset = useCallback(() => {
     if (isStudying || elapsedSeconds > 0 || isCountdownCompleted) {
@@ -1288,11 +1300,12 @@ export function StudyTimer() {
       const resetAfterDuplicateOrSave = () => {
         if (currentClientSessionId) {
           savedSessionKeysRef.current.add(currentClientSessionId);
+          stoppedSessionKeysRef.current.add(currentClientSessionId);
           recordLocalStop(currentClientSessionId);
         } else {
           recordLocalStop(null);
         }
-        resetTimer();
+        resetTimer(true);
         clearPersistedTimer();
         if (clientSessionIdRef) clientSessionIdRef.current = null;
         setIsCountdownCompleted(false);
@@ -1733,6 +1746,16 @@ export function StudyTimer() {
               subject: serviceSubject,
               sessionId: serviceSessionId,
             } = serviceState;
+            if (
+              serviceSessionId &&
+              (savedSessionKeysRef.current.has(serviceSessionId) || stoppedSessionKeysRef.current.has(serviceSessionId))
+            ) {
+              TimerNotification.stop({
+                sessionId: serviceSessionId,
+                caller: 'StudyTimer.restoreSession_already_stopped',
+              }).catch(() => { });
+              return;
+            }
             const validatedMode = (serviceMode === 'pomodoro' || serviceMode === 'stopwatch' || serviceMode === 'countdown' ? serviceMode : 'stopwatch') as TimerMode;
 
             if (validatedMode === 'countdown' && serviceTarget > 0) {

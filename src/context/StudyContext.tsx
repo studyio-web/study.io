@@ -187,7 +187,7 @@ interface StudyContextType {
     mode?: TimerMode;
   }) => Promise<boolean>;
   freezeTimerAt: (seconds: number) => void;
-  resetTimer: () => void;
+  resetTimer: (force?: boolean) => void;
   recordLocalStop: (sessionId?: string | null) => void;
   restoreTimerSession: (
     seconds: number,
@@ -4513,8 +4513,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   // Reset Timer - cleanly resets elapsed time, references, and isRunning state, syncing to active_sessions
   // Critical Anti-Tamper: State cleanup must NEVER be debounced
-  const resetTimer = useCallback(() => {
-    if (isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
+  const resetTimer = useCallback((force?: boolean) => {
+    if (!force && isUltraStrictRef.current && isStudying && (countdownTargetRef.current > 0 && Math.max(elapsedSeconds, accumulatedSecondsRef.current) < countdownTargetRef.current)) {
       toast('Ultra Focus Mode is locked until countdown completes', { icon: '🔒' });
       return;
     }
@@ -4543,6 +4543,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setActiveTaskId(null);
     clearPersistedTimer();
     recordLocalStop(previousSessionId);
+    if (isNativeAndroid()) {
+      TimerNotification.stop({
+        sessionId: previousSessionId || undefined,
+        caller: 'StudyContext.resetTimer',
+      }).catch(() => { });
+    }
     updateProfile({ status: 'resting', activeSessionStartTime: undefined });
     syncActiveSessionToDb('stopped', { client_session_id: previousSessionId, action: 'session_saved' });
   }, [clearPersistedTimer, updateProfile, syncActiveSessionToDb, isStudying, elapsedSeconds, recordLocalStop]);
