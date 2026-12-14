@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Flame,
   Home,
+  Trophy,
   MessageCircle,
   Pause,
   Play,
@@ -271,7 +272,7 @@ export function renderFormattedMessage(text: string, currentUsername?: string) {
 interface ActiveRoomProps {
   roomId: string;
   onBack: () => void;
-  initialTab?: 'home' | 'chat' | 'settings';
+  initialTab?: 'home' | 'leaderboard' | 'chat' | 'settings';
   initialRoom?: any;
   initialMembers?: RoomMemberInfo[];
 }
@@ -548,7 +549,7 @@ export default function ActiveRoom({
   const activeSubjectColor = selectedSubject?.color || (subjects && subjects.length > 0 ? subjects[0]?.color : '#10B981');
 
   const [roomName, setRoomName] = useState<string>(() => initialRoom?.name || 'Loading...');
-  const [roomTab, setRoomTab] = useState<'home' | 'chat' | 'settings'>(initialTab || 'home');
+  const [roomTab, setRoomTab] = useState<'home' | 'leaderboard' | 'chat' | 'settings'>(initialTab || 'home');
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const roomTabRef = useRef(roomTab);
 
@@ -557,8 +558,8 @@ export default function ActiveRoom({
   const isHost = Boolean(user?.id && roomInfo?.host_id === user.id);
 
   // Dynamic tabs available in current room
-  const roomTabs = useMemo<Array<'home' | 'chat' | 'settings'>>(
-    () => (isHost ? ['home', 'chat', 'settings'] : ['home', 'chat']),
+  const roomTabs = useMemo<Array<'home' | 'leaderboard' | 'chat' | 'settings'>>(
+    () => (isHost ? ['home', 'leaderboard', 'chat', 'settings'] : ['home', 'leaderboard', 'chat']),
     [isHost]
   );
 
@@ -588,7 +589,7 @@ export default function ActiveRoom({
     }, delayMs);
   }, []);
 
-  const handleSelectRoomTab = useCallback((targetTab: 'home' | 'chat' | 'settings') => {
+  const handleSelectRoomTab = useCallback((targetTab: 'home' | 'leaderboard' | 'chat' | 'settings') => {
     hapticTick();
     setRoomTab(targetTab);
     if (targetTab === 'chat') {
@@ -3404,6 +3405,18 @@ CREATE POLICY "Hosts can update their own study rooms"
             </button>
             <button
               type="button"
+              onClick={() => handleSelectRoomTab('leaderboard')}
+              className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-colors duration-150 min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none active:scale-95 ${
+                roomTab === 'leaderboard'
+                  ? 'bg-white/[0.14] border border-white/20 text-white shadow-sm'
+                  : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">RANKS</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleSelectRoomTab('chat')}
               className={`flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-hud font-bold uppercase tracking-wider transition-colors duration-150 min-h-[34px] sm:min-h-[36px] cursor-pointer touch-manipulation select-none relative active:scale-95 ${
                 roomTab === 'chat'
@@ -3474,6 +3487,101 @@ CREATE POLICY "Hosts can update their own study rooms"
                   WebkitOverflowScrolling: 'touch',
                 }}
               >
+                {tab === 'leaderboard' && (
+                  <div className="flex-1 min-h-0 w-full overflow-y-auto p-4 sm:p-6 pb-28 md:pb-24 scrollbar-thin">
+                    <div className="max-w-2xl mx-auto space-y-3">
+                      <div className="flex items-center justify-between px-1 pb-1">
+                        <div>
+                          <h3 className="font-hud text-sm sm:text-base font-bold uppercase tracking-wider text-white">
+                            Room Leaderboard
+                          </h3>
+                          <p className="text-[11px] font-mono text-neutral-400">
+                            Today&apos;s focus time in this room
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-mono text-neutral-400">
+                          {displayUsers.length} {displayUsers.length === 1 ? 'member' : 'members'}
+                        </span>
+                      </div>
+
+                      {[...displayUsers]
+                        .map((u) => {
+                          const isStudying = u.is_studying;
+                          const sessionSec = u.session_seconds || 0;
+                          const todaySec = u.today_seconds || 0;
+                          const totalFocusSec =
+                            u.total_focus_seconds ?? (isStudying ? todaySec + sessionSec : todaySec);
+                          return { u, totalFocusSec };
+                        })
+                        .sort((a, b) => b.totalFocusSec - a.totalFocusSec)
+                        .map(({ u, totalFocusSec }, rankIdx) => {
+                          const isCurrentUser = Boolean(u.is_current_user || (user?.id && u.user_id === user.id));
+                          const userFlairFrame = isCurrentUser
+                            ? (isPremium ? (flairMap[u.user_id] || 'gold') : null)
+                            : flairMap[u.user_id];
+                          const rankNum = rankIdx + 1;
+                          const rankBadgeClass =
+                            rankNum === 1
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                              : rankNum === 2
+                              ? 'bg-slate-300/15 text-slate-200 border-slate-300/35'
+                              : rankNum === 3
+                              ? 'bg-orange-500/20 text-orange-300 border-orange-400/35'
+                              : 'bg-white/[0.04] text-neutral-400 border-white/10';
+
+                          return (
+                            <div
+                              key={u.user_id || u.username}
+                              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border transition-colors ${
+                                isCurrentUser
+                                  ? 'bg-white/[0.08] border-white/20'
+                                  : 'bg-white/[0.03] border-white/[0.08]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className={`w-7 h-7 rounded-full border text-xs font-mono font-bold flex items-center justify-center shrink-0 ${rankBadgeClass}`}
+                                >
+                                  {rankNum}
+                                </span>
+                                <img
+                                  src={resolveAppAvatar(u.avatar_url, u.username)}
+                                  alt={u.username || 'Scholar'}
+                                  className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-sm font-bold text-white truncate">
+                                      {u.username || 'Scholar'}
+                                    </span>
+                                    {userFlairFrame && <FlairCrown frame={userFlairFrame} size={13} />}
+                                    {isCurrentUser && (
+                                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-white/80 shrink-0">
+                                        You
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-neutral-400">
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        u.is_studying ? 'bg-emerald-400 animate-pulse' : 'bg-neutral-600'
+                                      }`}
+                                    />
+                                    <span>{u.is_studying ? 'Focusing' : 'Idle'}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <span className="font-mono font-bold text-sm tabular-nums text-white shrink-0">
+                                {formatSeconds(totalFocusSec)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
                 {tab === 'home' && (
                   <div className="relative w-full h-full min-h-0 flex-1 flex flex-col overflow-hidden">
                     <div

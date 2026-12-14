@@ -39,7 +39,7 @@ export default function PrivacyPage() {
             Study.io Privacy Policy
           </h1>
           <p className="text-xs font-mono text-slate-400">
-            Effective Date: November 2026 &bull; Architecture Version 2.5
+            Effective Date: December 2026 &bull; Architecture Version 2.6
           </p>
         </div>
 
@@ -131,11 +131,14 @@ export default function PrivacyPage() {
             When you create an account to synchronize your progress across devices, only your core study metrics are saved to our secure, encrypted cloud database:
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-300">
-            <li>Your account identifier (email address and account UUID).</li>
-            <li>Study session records (duration in seconds, timestamps, and chosen subject name).</li>
-            <li>Rank progress (Season RP, current Rank Tier, and User Level).</li>
-            <li>Daily study streak counter.</li>
-            <li>Profile customizations (chosen display name and avatar style).</li>
+            <li>Your account identifier (email address, handle, and account UUID).</li>
+            <li>Study session records (duration in seconds, timestamps, mode, and chosen subject name).</li>
+            <li>Tasks &amp; To-Do items you create in your workspace.</li>
+            <li>Rank progress (Season RP, current Rank Tier, Lifetime XP, and User Level).</li>
+            <li>Daily study streak counter and monthly/room leaderboard totals.</li>
+            <li>Study Rooms activity (live focus status and messages you send in rooms you join).</li>
+            <li>Profile &amp; app customizations (display name, in-app avatar selection, and theme preference; external Google profile photos are never stored or displayed).</li>
+            <li>Subscription status (if you upgrade to study.io Pro, billing is processed securely by Razorpay without storing card or UPI details on our servers).</li>
           </ul>
         </section>
 
@@ -152,10 +155,10 @@ export default function PrivacyPage() {
         {/* Section 6 */}
         <section className="space-y-3">
           <h2 className="text-base font-hud font-bold text-white tracking-wide">
-            6. Account Deletion &amp; Data Rights
+            6. Focus Data Reset &amp; Account Rights
           </h2>
           <p className="text-sm leading-relaxed text-slate-300">
-            You retain complete control over your data. You can permanently purge your account and delete all associated study history at any time directly within the application by navigating to <strong>Settings &rarr; Danger Zone &rarr; Delete Account</strong>.
+            You retain complete control over your data. You can permanently clear all study history, RP, rank progress, level, and streaks at any time directly within the application by navigating to <strong>Settings &rarr; Danger Protocol &rarr; Delete All Focus Data</strong> (any active study.io Pro subscription remains intact).
           </p>
         </section>
 
