@@ -152,16 +152,16 @@ export function StrictModeAllowedAppsModal({
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div className="relative w-full max-w-lg max-h-[82vh] mb-16 sm:mb-0 flex flex-col rounded-3xl bg-[var(--surface,#121214)] border border-[var(--border,rgba(255,255,255,0.12))] shadow-2xl text-[var(--text,#fff)] overflow-hidden">
         {/* Header */}
-        <div className="p-5 pb-3 border-b border-white/[0.08] flex items-center justify-between shrink-0">
+        <div className="p-5 pb-3 border-b border-[var(--border)] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 text-white flex items-center justify-center">
+            <div className="w-10 h-10 rounded-2xl bg-fg/[0.06] border border-[var(--border)] text-[var(--accent)] flex items-center justify-center shrink-0">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-hud text-base font-bold text-white tracking-wide flex items-center gap-2">
+              <h3 className="font-hud text-base font-bold text-[var(--text)] tracking-wide flex items-center gap-2">
                 <span>Allowed Apps in Strict Mode</span>
               </h3>
-              <p className="text-xs text-white/50">
+              <p className="text-xs text-[var(--text-dim)]">
                 Only checked apps can be opened during your focus timer.
               </p>
             </div>
@@ -169,41 +169,41 @@ export function StrictModeAllowedAppsModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="p-2 rounded-xl text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.06] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Search Bar & Quick Filters */}
-        <div className="p-4 pb-2 space-y-3 shrink-0 bg-white/[0.02]">
+        <div className="p-4 pb-2 space-y-3 shrink-0 bg-[var(--surface-2)]/50">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40" />
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-dim)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search apps by name..."
-              className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-white/[0.05] border border-white/[0.08] text-white placeholder-white/30 focus:outline-none focus:border-white/30"
+              className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] placeholder-[var(--text-faint)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
 
           <div className="flex items-center justify-between text-xs">
-            <span className="font-mono text-[11px] text-white/50">
+            <span className="font-mono text-[11px] text-[var(--text-dim)]">
               {selectedPackages.size} of {installedApps.length} allowed
             </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleSelectEssentials}
-                className="px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider bg-white/[0.06] hover:bg-white/[0.1] text-white/70 hover:text-white transition-colors"
+                className="px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider bg-fg/[0.06] hover:bg-fg/[0.1] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer"
               >
                 Essentials
               </button>
               <button
                 type="button"
                 onClick={handleSelectAll}
-                className="px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider bg-white/[0.06] hover:bg-white/[0.1] text-white/70 hover:text-white transition-colors"
+                className="px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase tracking-wider bg-fg/[0.06] hover:bg-fg/[0.1] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer"
               >
                 All
               </button>
@@ -292,8 +292,8 @@ export function StrictModeAllowedAppsModal({
                     <div
                       className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ml-3 ${
                         isSelected
-                          ? 'border-white bg-white text-black'
-                          : 'border-white/20 bg-transparent'
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-contrast)]'
+                          : 'border-[var(--border)] bg-transparent'
                       }`}
                     >
                       {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
@@ -306,18 +306,18 @@ export function StrictModeAllowedAppsModal({
         </div>
 
         {/* Footer (Guaranteed above navigation bar with safe-area padding) */}
-        <div className="p-4 pb-[max(env(safe-area-inset-bottom,0px)+16px,24px)] border-t border-white/[0.08] flex items-center justify-end gap-3 shrink-0 bg-[var(--surface,#121214)] z-20">
+        <div className="p-4 pb-[max(env(safe-area-inset-bottom,0px)+16px,24px)] border-t border-[var(--border)] flex items-center justify-end gap-3 shrink-0 bg-[var(--surface,#121214)] z-20">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-mono uppercase tracking-wider text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="px-4 py-2 rounded-xl text-xs font-mono uppercase tracking-wider text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-fg/[0.06] transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-white hover:bg-zinc-200 text-black transition-all shadow-md active:scale-95"
+            className="px-6 py-2.5 rounded-xl text-xs font-hud font-bold uppercase tracking-wider bg-[var(--accent)] hover:brightness-105 text-[var(--accent-contrast)] transition-all shadow-sm active:scale-95 cursor-pointer"
           >
             Save Allowed Apps
           </button>
