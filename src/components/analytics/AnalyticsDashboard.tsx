@@ -867,7 +867,8 @@ export function AnalyticsDashboard({ onStartSession, onOpenSettings }: Analytics
                       cy="50%"
                       innerRadius={80}
                       outerRadius={115}
-                      paddingAngle={3}
+                      paddingAngle={distSubjectBreakdown.length > 1 ? 3 : 0}
+                      isAnimationActive={false}
                       dataKey="seconds"
                       style={{ outline: 'none' }}
                       tabIndex={-1}

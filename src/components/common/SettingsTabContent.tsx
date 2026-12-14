@@ -104,14 +104,6 @@ export function SettingsTabContent() {
                 <h2 className="font-hud text-lg sm:text-xl font-black text-[var(--text)] tracking-wider uppercase">
                   SYSTEM CONFIG &amp; PREFERENCES
                 </h2>
-                <span
-                  className="px-2 py-0.5 rounded text-[10px] font-hud font-bold tracking-widest uppercase border border-[var(--border)] bg-[var(--accent-soft)]"
-                  style={{
-                    color: 'var(--accent)',
-                  }}
-                >
-                  ACTIVE
-                </span>
               </div>
               <p className="text-xs text-[var(--text-dim)] mt-0.5">
                 Device telemetry, audio synthesizers, rank protocols, and security parameters.
@@ -179,8 +171,8 @@ export function SettingsTabContent() {
         </div>
       </div>
 
-      {/* Touch Vibrations (Haptics) */}
-      <div className="p-5 rounded-2xl hud-surface border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Touch Vibrations (Haptics) - Mobile only */}
+      <div className="md:hidden p-5 rounded-2xl hud-surface border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div
             className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border border-[var(--border)] bg-[var(--accent-soft)]"

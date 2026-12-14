@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0%" stop-color="#261c0f"/>
+      <stop offset="100%" stop-color="#0c0a08"/>
+    </radialGradient>
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#bg)"/>
+  <circle cx="128" cy="128" r="96" fill="url(#aura)"/>
+  
+    <polygon points="128,154 58,92 128,108" fill="#f59e0b" opacity="0.92"/>
+    <polygon points="128,154 198,92 128,108" fill="#fde68a" opacity="0.88"/>
+    <polygon points="128,154 106,184 128,108" fill="#b45309"/>
+    <polygon points="128,154 150,184 128,108" fill="#d97706"/>
+    <polygon points="106,184 82,70 96,76 116,138" fill="#fcd34d"/>
+    <polygon points="82,70 66,78 86,80" fill="#fef3c7"/>
+  
+</svg>

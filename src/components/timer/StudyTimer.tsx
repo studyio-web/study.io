@@ -2421,18 +2421,6 @@ export function StudyTimer() {
           </div>
         )}
 
-        {/* Focus Block Complete Alert Banner */}
-        {pomodoroCompletedPhase === 'work' && (
-          <div className="w-full max-w-md mb-2 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-white/[0.04] border border-white/10 text-xs text-white backdrop-blur-md shadow-lg">
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-white" />
-              <div>
-                <div className="text-sm font-semibold text-white">Focus block complete</div>
-                <div className="text-[11px] text-zinc-400">Save session to pause for break, or skip.</div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Break Over Alert Banner */}
         {pomodoroCompletedPhase === 'break' && (
@@ -2561,7 +2549,10 @@ export function StudyTimer() {
                     <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-dim)] border-b border-fg/[0.06] mb-1">
                       Select subject
                     </div>
-                    <div className="max-h-56 overflow-y-auto space-y-0.5">
+                    <div
+                      className="max-h-56 overflow-y-auto space-y-0.5 no-scrollbar [&::-webkit-scrollbar]:hidden"
+                      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                    >
                       {activeSubjects.map((sub) => (
                         <button
                           key={sub.id}
@@ -2726,7 +2717,7 @@ export function StudyTimer() {
                   <RotateCcw className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-xs text-[var(--text-dim)] font-mono select-none">
+              <p className="text-[11px] sm:text-xs text-[var(--text-dim)] font-mono select-none whitespace-nowrap text-center">
                 Countdown complete ({formatSeconds(countdownTarget)}). Save to claim your RP &amp; XP!
               </p>
             </div>

@@ -148,7 +148,7 @@ export function SettingsPlanSection() {
             <div
               className={`w-11 h-11 rounded-xl border flex items-center justify-center flex-shrink-0 shadow-sm ${
                 isPremium
-                  ? 'bg-[#E6C15A]/15 border-[#E6C15A]/30 text-[#E6C15A]'
+                  ? 'border-transparent text-[#E6C15A]'
                   : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-dim)]'
               }`}
             >
@@ -168,7 +168,7 @@ export function SettingsPlanSection() {
                       : 'study.io Premium (Monthly)'
                     : 'Free Scholar Plan'}
                 </h4>
-                {isPremium && (
+                {isPremium && (cancelAtCycleEnd || isTrialing) && (
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-hud font-bold tracking-widest uppercase border ${
                       cancelAtCycleEnd
@@ -176,11 +176,7 @@ export function SettingsPlanSection() {
                         : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                     }`}
                   >
-                    {cancelAtCycleEnd
-                      ? 'Cancels at end'
-                      : isTrialing
-                      ? 'Free Trial'
-                      : 'Active'}
+                    {cancelAtCycleEnd ? 'Cancels at end' : 'Free Trial'}
                   </span>
                 )}
               </div>

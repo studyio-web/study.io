@@ -388,8 +388,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             )}
           </div>
 
-          {/* Section: Touch Vibrations (Haptics) */}
-          <div className="p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm flex items-center justify-between gap-3">
+          {/* Section: Touch Vibrations (Haptics) - Mobile only */}
+          <div className="md:hidden p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] shadow-sm flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div
                 className="w-9 h-9 rounded-xl bg-fg/[0.04] border border-[var(--border)] flex items-center justify-center flex-shrink-0"

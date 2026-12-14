@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0%" stop-color="#0c2238"/>
+      <stop offset="100%" stop-color="#050a14"/>
+    </radialGradient>
+    <radialGradient id="aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="256" height="256" fill="url(#bg)"/>
+  <circle cx="128" cy="128" r="96" fill="url(#aura)"/>
+  
+    <path d="M74 120 C74 72 182 72 182 120 C162 128 144 122 128 126 C112 122 94 128 74 120 Z" fill="#22d3ee" opacity="0.45" stroke="#67e8f9" stroke-width="2" filter="url(#softGlow)"/>
+    <path d="M94 124 Q88 164 98 194 M114 126 Q118 168 110 202 M142 126 Q138 168 146 202 M162 124 Q168 164 158 194" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.85"/>
+    <circle cx="112" cy="96" r="4" fill="#cffafe" opacity="0.8"/>
+    <circle cx="144" cy="102" r="3" fill="#ddd6fe" opacity="0.7"/>
+  
+</svg>

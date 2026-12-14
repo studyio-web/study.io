@@ -18,6 +18,7 @@ import { getSupabase } from '../../lib/supabase';
 import { useRankTheme } from '../../hooks/useRankTheme';
 import { StudySession, Subject } from '../../types';
 import { buildClientWeeklyReport } from '../../lib/weeklyReport';
+import { ProCrown } from '../common/ProCrown';
 
 interface WeeklyReportCardProps {
   sessions?: StudySession[];
@@ -284,10 +285,7 @@ export function WeeklyReportCard({ sessions = [], subjects = [] }: WeeklyReportC
                   <span>Sample</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-hud uppercase tracking-wider font-bold bg-[#E6C15A]/15 text-[#E6C15A] border border-[#E6C15A]/30">
-                  <Sparkles className="w-2.5 h-2.5" />
-                  <span>Premium</span>
-                </span>
+                <ProCrown size={14} />
               )}
             </div>
             <p className="text-xs text-[var(--text-dim)] mt-0.5">

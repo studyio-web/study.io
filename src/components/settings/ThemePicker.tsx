@@ -377,9 +377,8 @@ export function ThemePicker() {
               <div
                 className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border transition-transform group-hover:scale-105"
                 style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  borderColor: 'rgba(245, 158, 11, 0.3)',
                   color: '#F59E0B',
+                  borderColor: 'transparent',
                 }}
               >
                 <ProCrown size={20} variant="gold" />
@@ -392,9 +391,7 @@ export function ThemePicker() {
                   >
                     Premium Themes
                   </h3>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-hud font-bold tracking-wider uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-                    PRO
-                  </span>
+                  <ProCrown size={14} className="shrink-0" />
                   {isPremiumThemeActive && (
                     <span className="px-2 py-0.5 rounded text-[10px] font-hud font-bold tracking-wider uppercase border border-[var(--border)] bg-[var(--surface-2)] text-amber-300 shrink-0 truncate max-w-[110px]">
                       {currentTheme.name}

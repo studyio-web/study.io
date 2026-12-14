@@ -439,11 +439,11 @@ export function ScholarProfileModal({
           {verifiedPro ? (
             <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/70 flex items-center justify-between gap-3 shadow-sm">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-hud font-bold text-xs tracking-wider uppercase text-[var(--text)]">
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="font-hud font-bold text-xs leading-none tracking-wider uppercase text-[var(--text)]">
                     PRO SCHOLAR
                   </span>
-                  <FlairCrown frame="gold" size={13} strokeWidth={3.85} />
+                  <FlairCrown frame="gold" size={14} className="ml-0" />
                 </div>
                 <p className="text-[11px] font-mono text-[var(--text-dim)] truncate mt-0.5">
                   Verified Pro Membership · Active

@@ -24,6 +24,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { ProCrown } from './ProCrown';
+import { VerifiedScholarBadge } from './VerifiedScholarBadge';
 import { usePremium } from '../../context/PremiumContext';
 import {
   PREMIUM_GOLD_GRADIENT,
@@ -733,24 +734,24 @@ export function Navbar({
             </div>
 
             {/* User Identity & Level Display */}
-            <div className="text-left hidden lg:flex lg:flex-col lg:justify-center">
+            <div className="text-left hidden lg:flex lg:flex-col lg:justify-center shrink-0">
               <div className="flex items-baseline gap-1.5">
                 <div className="inline-flex items-center gap-1 min-w-0">
                   <span className="text-[13px] font-bold text-[var(--text)] leading-tight truncate block max-w-[130px]">
                     {displayName}
                   </span>
                   {isPremium && (
-                    <span title="Verified Scholar" className="inline-flex items-center -ml-0.5">
-                      <Check className="w-3.5 h-3.5 text-white shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" strokeWidth={3.85} aria-label="Verified Scholar" />
+                    <span title="Verified Scholar" className="inline-flex items-center shrink-0">
+                      <VerifiedScholarBadge size={14} />
                     </span>
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="text-[10px] font-extrabold font-mono leading-none text-[var(--text)]">
+              <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
+                <span className="text-[10px] font-extrabold font-mono leading-none text-[var(--text)] whitespace-nowrap">
                   Lv. {effectiveLevel}
                 </span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[var(--surface-2)] text-[var(--text-dim)] font-medium leading-tight border border-[var(--border)]">
+                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[var(--surface-2)] text-[var(--text-dim)] font-medium leading-tight border border-[var(--border)] whitespace-nowrap">
                   {effectiveTierBadge.icon} {effectiveTitle}
                 </span>
               </div>
@@ -781,11 +782,7 @@ export function Navbar({
                         <span className="truncate">{displayName}</span>
                         {isPremium && (
                           <span title="Verified Scholar" className="flex items-center flex-shrink-0">
-                            <Check
-                              className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
-                              strokeWidth={3.85}
-                              aria-hidden="true"
-                            />
+                            <VerifiedScholarBadge size={14} />
                           </span>
                         )}
                       </div>

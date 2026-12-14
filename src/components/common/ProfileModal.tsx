@@ -372,21 +372,21 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             {/* Header */}
         <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-[var(--border)] shrink-0 bg-[var(--surface)]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
+            <div className="w-10 h-10 rounded-xl bg-fg/[0.06] border border-[var(--border)] flex items-center justify-center text-[var(--accent)] shrink-0">
               <User className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-lg text-white leading-tight uppercase tracking-wider">
+              <h3 className="font-hud font-bold text-lg text-[var(--text)] leading-tight uppercase tracking-wider">
                 {!user.is_onboarded ? "// WELCOME SCHOLAR" : "Edit Profile"}
               </h3>
-              <p className="text-xs text-neutral-400 font-mono tracking-tight mt-0.5">
+              <p className="text-xs text-[var(--text-dim)] font-mono tracking-tight mt-0.5">
                 {!user.is_onboarded ? "Set your identity" : "Customize your identity & targets"}
               </p>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+            className="p-2 text-[var(--text-dim)] hover:text-[var(--text)] rounded-lg hover:bg-fg/[0.06] transition-colors cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
@@ -400,7 +400,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
               <button
                 type="button"
                 onClick={() => setIsVaultOpen(true)}
-                className="relative group cursor-pointer shrink-0 rounded-full w-16 h-16 overflow-hidden flex items-center justify-center border-2 border-amber-500/80 shadow-lg shadow-amber-500/10 transition-transform hover:scale-105"
+                className="relative group cursor-pointer shrink-0 rounded-full w-16 h-16 overflow-hidden flex items-center justify-center border-2 border-[var(--accent)] shadow-sm transition-transform hover:scale-105"
                 title="Change Avatar"
                 aria-label="Change Avatar"
               >
@@ -540,19 +540,19 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             )}
 
             {/* Actions */}
-            <div className="pt-4 flex gap-3 border-t border-white/5">
+            <div className="pt-4 flex gap-3 border-t border-[var(--border)]">
               <button
                 type="button"
                 onClick={handleClose}
                 disabled={isSaving}
-                className="flex-1 py-3 px-4 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] hover:bg-white/[0.08] text-neutral-200 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 py-3 px-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] hover:bg-fg/[0.08] text-[var(--text)] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSaving || displayName.trim().length < 2 || cleanedHandle.length < 3 || (Boolean(resolveScholarHandle(user)) && cleanedHandle !== resolveScholarHandle(user) && isCooldownActive) || !handleIsAppropriate || !displayNameIsAppropriate}
-                className="flex-1 py-3 px-4 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-bold uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(245,158,11,0.2)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 py-3 px-4 rounded-xl bg-[var(--accent)] hover:brightness-105 text-[var(--accent-contrast)] text-xs font-bold uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSaving ? (
                   <>
@@ -659,9 +659,6 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                                   {category.name}
                                 </h4>
                               </div>
-                              <p className="text-[10px] text-slate-400 font-mono pl-5.5 mt-0.5">
-                                12 exclusive collectible portraits
-                              </p>
                             </div>
                           </div>
 

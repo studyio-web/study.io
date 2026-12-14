@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Check } from 'lucide-react';
-import { FlairFrame, FLAIR_FRAMES } from '../../lib/flair';
+import { FlairFrame } from '../../lib/flair';
+import { VerifiedScholarBadge } from './VerifiedScholarBadge';
 
 export function AvatarFlairRing({
   children,
@@ -27,18 +27,11 @@ export function FlairCrown({
   strokeWidth?: number;
 }) {
   if (!frame) return null;
-  const flairConfig = FLAIR_FRAMES[frame] || FLAIR_FRAMES.gold;
 
   return (
-    <Check
-      style={{
-        width: size,
-        height: size,
-        color: '#FFFFFF',
-      }}
-      strokeWidth={strokeWidth}
-      className={`shrink-0 inline text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] -ml-0.5 ${className}`}
-      aria-label={`${flairConfig.name} Verified Scholar`}
+    <VerifiedScholarBadge
+      size={size}
+      className={`-ml-0.5 ${className}`}
     />
   );
 }
