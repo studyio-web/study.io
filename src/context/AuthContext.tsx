@@ -1959,6 +1959,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             key.startsWith('studyio_daily_') ||
             key.startsWith('studyio_rank') ||
             key.startsWith('studyio_cached_user_state') ||
+            key.startsWith('study_io_subjects_') ||
+            key.startsWith('study_io_selected_subject_') ||
             key.startsWith('studypulse_') ||
             key.startsWith('has_seen_recap_') ||
             key === 'timer-is-active'

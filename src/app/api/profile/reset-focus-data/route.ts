@@ -83,8 +83,8 @@ export async function POST(req: NextRequest) {
 
     const userId = user.id;
 
-    // 1. Delete user's focus sessions, active timer, goals, and tasks
-    const tablesToPurge = ['study_sessions', 'active_sessions', 'focus_goals', 'todos'];
+    // 1. Delete user's focus sessions, active timer, goals, tasks, and custom subjects
+    const tablesToPurge = ['study_sessions', 'active_sessions', 'focus_goals', 'todos', 'subjects'];
     for (const table of tablesToPurge) {
       const { error } = await admin.from(table).delete().eq('user_id', userId);
       if (error && error.code !== '42P01') {
@@ -92,13 +92,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Reset profile focus stats while preserving account, username, avatar & Pro subscription
+    // 2. Reset profile to a fresh account state while preserving Pro subscription
     const fullResetPayload: Record<string, unknown> = {
+      is_onboarded: false,
+      display_name: null,
+      username: null,
+      avatar_url: null,
+      bio: null,
       total_study_seconds: 0,
       xp: 0,
       lifetime_xp: 0,
       level: 1,
       last_seen_level: 1,
+      level_title: 'Novice Scholar',
       streak_days: 0,
       season_rp: 0,
       season_base_rp: 0,
@@ -133,8 +139,14 @@ export async function POST(req: NextRequest) {
       }
 
       const optionalEntries: [string, unknown][] = [
+        ['is_onboarded', false],
+        ['display_name', null],
+        ['username', null],
+        ['avatar_url', null],
+        ['bio', null],
         ['lifetime_xp', 0],
         ['last_seen_level', 1],
+        ['level_title', 'Novice Scholar'],
         ['season_rp', 0],
         ['season_base_rp', 0],
         ['carryover_rp', 0],
@@ -148,6 +160,18 @@ export async function POST(req: NextRequest) {
         await admin.from('profiles').update({ [col]: val }).eq('id', userId);
       }
     }
+
+    try {
+      await (admin as any).auth?.admin?.updateUserById?.(userId, {
+        user_metadata: {
+          ...(user.user_metadata || {}),
+          is_onboarded: false,
+          level: 1,
+          xp: 0,
+          lifetime_xp: 0,
+        },
+      });
+    } catch { }
 
     return NextResponse.json({ ok: true });
   } catch (err: any) {
