@@ -656,37 +656,37 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     aria-modal="true"
                     className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
                   >
-                    <div className="w-full max-w-md rounded-2xl bg-[#101218] border border-rose-500/30 p-6 shadow-2xl space-y-4">
+                    <div className="w-full max-w-md rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-6 shadow-2xl space-y-4 text-[var(--text)]">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-500 shrink-0">
                           <AlertTriangle className="w-5 h-5" />
                         </div>
                         <div>
-                          <h3 className="font-hud font-bold text-base text-white tracking-wide uppercase">
+                          <h3 className="font-hud font-bold text-base text-[var(--text)] tracking-wide uppercase">
                             Confirm Permanent Deletion
                           </h3>
-                          <p className="text-xs text-slate-400">This action cannot be undone.</p>
+                          <p className="text-xs text-[var(--text-dim)]">This action cannot be undone.</p>
                         </div>
                       </div>
-                      <div className="rounded-xl bg-rose-500/[0.07] border border-rose-500/20 p-3.5 space-y-1.5 text-xs text-rose-200">
-                        <div className="font-semibold text-rose-300">What will be permanently deleted:</div>
-                        <ul className="list-disc pl-4 space-y-1 text-slate-300">
+                      <div className="rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
+                        <div className="font-semibold text-rose-500">What will be permanently deleted:</div>
+                        <ul className="list-disc pl-4 space-y-1 text-[var(--text-dim)]">
                           <li>All recorded study sessions and focus history</li>
                           <li>Seasonal Rank Points (RP) and rank progress (reset to Bronze I)</li>
                           <li>Lifetime XP, Scholar Level (reset to Lv. 1), and streaks</li>
                           <li>All focus goals and tasks</li>
                         </ul>
                       </div>
-                      <div className="rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 p-3.5 text-xs text-emerald-200">
-                        <span className="font-semibold text-emerald-300">Premium subscription:</span>{' '}
+                      <div className="rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] p-3.5 text-xs text-[var(--text-dim)]">
+                        <span className="font-semibold text-emerald-500">Premium subscription:</span>{' '}
                         Your study.io Pro / Premium subscription and billing status will remain active.
                       </div>
-                      <div className="flex items-center justify-end gap-2.5 pt-1">
+                      <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--border)]">
                         <button
                           type="button"
                           disabled={isDeleting}
                           onClick={() => setShowFinalDeleteModal(false)}
-                          className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 text-xs font-hud font-bold tracking-wider cursor-pointer"
+                          className="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] hover:bg-fg/[0.08] text-[var(--text)] text-xs font-hud font-bold tracking-wider transition-colors cursor-pointer disabled:opacity-50"
                         >
                           CANCEL
                         </button>
