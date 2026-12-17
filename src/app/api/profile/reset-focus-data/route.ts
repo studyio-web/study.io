@@ -76,12 +76,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const admin = getSupabaseAdmin() || dbClient;
+    const userId = user.id;
+
+    let admin: any = null;
+    try {
+      const { data: verifiedClient } = await withSupabaseAdminFallback(async (client) => {
+        const res = await client.from('profiles').select('id').eq('id', userId).maybeSingle();
+        return { data: res.error ? null : client, error: res.error };
+      });
+      admin = verifiedClient;
+    } catch { }
+    if (!admin) {
+      try {
+        admin = getSupabaseAdmin();
+      } catch {
+        admin = dbClient;
+      }
+    }
     if (!admin) {
       return NextResponse.json({ error: 'Database unavailable' }, { status: 500 });
     }
-
-    const userId = user.id;
 
     // 1. Delete ALL user-owned focus, room, timetable, and season data
     // Billing/subscription tables (subscriptions, billing_events, payment_events, processed_payment_events)
@@ -116,6 +130,15 @@ export async function POST(req: NextRequest) {
       await admin.from('study_rooms').delete().eq('host_id', userId);
     } catch { }
 
+    // Verify study_sessions was completely wiped (try dbClient fallback if needed)
+    const { count: remainingAfterAdmin } = await admin
+      .from('study_sessions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId);
+    if ((remainingAfterAdmin ?? 0) > 0 && dbClient && dbClient !== admin) {
+      await dbClient.from('study_sessions').delete().eq('user_id', userId);
+    }
+
     // 2. Reset profile to a completely fresh account state while preserving Pro subscription
     const placeholderUsername = `scholar_${String(userId).replace(/-/g, '').slice(0, 8)}`;
     const fullResetPayload: Record<string, unknown> = {
@@ -123,7 +146,7 @@ export async function POST(req: NextRequest) {
       onboarding_done: false,
       intro_completed_at: null,
       study_mode: null,
-      name: null,
+      name: 'Scholar',
       display_name: null,
       username: placeholderUsername,
       avatar_url: null,
@@ -175,7 +198,7 @@ export async function POST(req: NextRequest) {
         ['onboarding_done', false],
         ['intro_completed_at', null],
         ['study_mode', null],
-        ['name', null],
+        ['name', 'Scholar'],
         ['display_name', null],
         ['username', placeholderUsername],
         ['avatar_url', null],
@@ -214,6 +237,26 @@ export async function POST(req: NextRequest) {
         },
       });
     } catch { }
+
+    // Verify profile reset actually persisted on the server
+    const { data: verifyProfile, error: verifyErr } = await admin
+      .from('profiles')
+      .select('id, level, xp, lifetime_xp, season_rp, total_study_seconds')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      !verifyErr &&
+      verifyProfile &&
+      (Number(verifyProfile.level ?? 1) > 1 ||
+        Number(verifyProfile.lifetime_xp ?? 0) > 0 ||
+        Number(verifyProfile.xp ?? 0) > 0)
+    ) {
+      return NextResponse.json(
+        { error: 'Profile level/XP reset did not persist cleanly on server.' },
+        { status: 500 }
+      );
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err: any) {

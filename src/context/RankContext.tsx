@@ -344,7 +344,6 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
             if (Array.isArray(profiles) && profiles.length > 0) {
               const mapped: LeaderboardEntry[] = profiles.map((p) => {
                 const isMe = Boolean(user?.id && p.id === user.id);
-                const isWren = isWrenAccount(p);
                 const mSec = monthSecsByUser[p.id] || 0;
                 const carryoverRp = resolveAccountSeasonCarryover(p, Number(p.season_base_rp || 0));
                 const seasonRp = calculateSeasonRp(carryoverRp, mSec);
@@ -356,8 +355,8 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                   display_name: p.name || p.username || null,
                   username: p.username || null,
                   avatar_url: p.avatar_url || null,
-                  level: isWren ? 15 : Math.max(Number(p.level || 1), getLevelFromLifetimeXP(Number(p.lifetime_xp || 0))),
-                  lifetime_xp: isWren ? 35500 : Number(p.lifetime_xp || 0),
+                  level: Math.max(Number(p.level || 1), getLevelFromLifetimeXP(Number(p.lifetime_xp || 0))),
+                  lifetime_xp: Number(p.lifetime_xp || 0),
                   rank_title: tierObj.name,
                   tier: tierObj.tier,
                   division: tierObj.division,
