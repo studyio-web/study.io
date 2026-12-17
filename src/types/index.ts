@@ -94,6 +94,7 @@ export type UserProfile = {
   lifetimeXp?: number;
   last_streak_bonus_date?: string; // YYYY-MM-DD
   lastStreakBonusDate?: string;     // alias for convenience
+  streak_restored_dates?: string[]; // YYYY-MM-DD dates restored via Pro streak restore (max 2)
   last_seen_level?: number;
   user_metadata?: {
     avatar_url?: string;

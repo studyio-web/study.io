@@ -1,7 +1,7 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabaseServer';
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin';
+import { getSupabaseAdmin, withSupabaseAdminFallback } from '@/lib/server/supabaseAdmin';
 import {
   getRankTier,
   calculateSeasonRp,
@@ -11,7 +11,10 @@ import {
 } from '@/lib/ranks';
 import { LeaderboardEntry } from '@/types';
 import { queryStudySessionsWithCreditedFallback } from '@/lib/studySessionQuery';
-import { sessionToInterval, clipIntervalToRange } from '@/lib/nonOverlappingTime';
+import {
+  calculateNonOverlappingSeconds,
+  calculateNonOverlappingSecondsInRange,
+} from '@/lib/nonOverlappingTime';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,14 +51,19 @@ async function querySessionsSafely(
   );
 }
 
-function getClippedSessionSeconds(session: any, rangeStartMs: number, rangeEndMs: number): number {
-  const interval = sessionToInterval(session);
-  if (interval) {
-    const clipped = clipIntervalToRange(interval, rangeStartMs, rangeEndMs);
-    if (!clipped) return 0;
-    return Math.max(0, Math.floor((clipped.endMs - clipped.startMs) / 1000));
+function groupSessionsByUser(sessions: any[] | null | undefined): Map<string, any[]> {
+  const byUser = new Map<string, any[]>();
+  if (!Array.isArray(sessions)) return byUser;
+  for (const s of sessions) {
+    if (!s?.user_id) continue;
+    const list = byUser.get(s.user_id);
+    if (list) {
+      list.push(s);
+    } else {
+      byUser.set(s.user_id, [s]);
+    }
   }
-  return Math.max(0, Number(session?.credited_seconds ?? session?.duration_seconds ?? 0));
+  return byUser;
 }
 
 async function resolveCurrentUserId(
@@ -77,7 +85,7 @@ async function resolveCurrentUserId(
         data: { user: cookieUser },
       } = await supabase.auth.getUser();
       if (cookieUser?.id) return cookieUser.id;
-    } catch {}
+    } catch { }
   }
 
   const authHeader = req.headers.get('authorization');
@@ -89,7 +97,7 @@ async function resolveCurrentUserId(
       if (tokenData?.user?.id) {
         return tokenData.user.id;
       }
-    } catch {}
+    } catch { }
   }
 
   return paramUserId && paramUserId.length > 5 ? paramUserId : null;
@@ -148,19 +156,27 @@ export async function GET(req: NextRequest) {
     const timeframeStartISO = timeframeStartMs > 0 ? new Date(timeframeStartMs).toISOString() : null;
 
     // Fetch auth userId, profiles, month sessions, and timeframe sessions in parallel
+    const currentMonthStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
     const monthRangeEndExclusiveISO = new Date(currentMonthEndMs + 1).toISOString();
+    const runDbRead = async <T = any[]>(
+      fn: (client: any) => Promise<{ data: T | null; error: any }>
+    ): Promise<{ data: T | null; error: any }> =>
+      withSupabaseAdminFallback(fn).catch(() => fn(supabase));
+
     const timeframeQueryPromise =
       timeframe === 'month'
         ? Promise.resolve({ data: null as any[] | null, error: null })
         : timeframe === 'all'
-        ? querySessionsSafely((cols) => supabase.from('study_sessions').select(cols))
-        : querySessionsSafely((cols) => {
-            let q = supabase.from('study_sessions').select(cols);
-            if (timeframeStartISO) {
-              q = q.gt('ended_at', timeframeStartISO);
-            }
-            return q;
-          });
+          ? runDbRead((db) => querySessionsSafely((cols) => db.from('study_sessions').select(cols)))
+          : runDbRead((db) =>
+            querySessionsSafely((cols) => {
+              let q = db.from('study_sessions').select(cols);
+              if (timeframeStartISO) {
+                q = q.gt('ended_at', timeframeStartISO);
+              }
+              return q;
+            })
+          );
 
     const [
       currentUserId,
@@ -169,15 +185,19 @@ export async function GET(req: NextRequest) {
       timeframeResult,
     ] = await Promise.all([
       resolveCurrentUserId(req, supabase, paramUserId),
-      supabase
-        .from('profiles')
-        .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge, created_at'),
-      querySessionsSafely((cols) =>
-        supabase
-          .from('study_sessions')
-          .select(cols)
-          .lt('started_at', monthRangeEndExclusiveISO)
-          .gt('ended_at', currentMonthStartISO)
+      runDbRead((db) =>
+        db
+          .from('profiles')
+          .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, last_reset_month, current_rank, rank_title, rank_badge, created_at')
+      ),
+      runDbRead((db) =>
+        querySessionsSafely((cols) =>
+          db
+            .from('study_sessions')
+            .select(cols)
+            .lt('started_at', monthRangeEndExclusiveISO)
+            .gt('ended_at', currentMonthStartISO)
+        )
       ),
       timeframeQueryPromise,
     ]);
@@ -192,11 +212,11 @@ export async function GET(req: NextRequest) {
     const timeframeSecondsByUser: Record<string, number> = {};
 
     if (!monthErr && Array.isArray(monthSessions)) {
-      for (const s of monthSessions) {
-        if (!s?.user_id) continue;
-        const dur = getClippedSessionSeconds(s, currentMonthStartMs, currentMonthEndMs + 1);
+      const monthByUser = groupSessionsByUser(monthSessions);
+      for (const [uid, list] of monthByUser.entries()) {
+        const dur = calculateNonOverlappingSecondsInRange(list, currentMonthStartMs, currentMonthEndMs + 1);
         if (dur > 0) {
-          thisMonthSecondsByUser[s.user_id] = (thisMonthSecondsByUser[s.user_id] || 0) + dur;
+          thisMonthSecondsByUser[uid] = dur;
         }
       }
     }
@@ -205,13 +225,14 @@ export async function GET(req: NextRequest) {
       Object.assign(timeframeSecondsByUser, thisMonthSecondsByUser);
     } else if (!timeframeResult.error && Array.isArray(timeframeResult.data)) {
       const tfEndMs = timeframe === 'all' ? Number.MAX_SAFE_INTEGER : Date.now() + 60_000;
-      for (const s of timeframeResult.data) {
-        if (!s?.user_id) continue;
-        const dur = timeframe === 'all'
-          ? Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0))
-          : getClippedSessionSeconds(s, timeframeStartMs, tfEndMs);
+      const tfByUser = groupSessionsByUser(timeframeResult.data);
+      for (const [uid, list] of tfByUser.entries()) {
+        const dur =
+          timeframe === 'all'
+            ? calculateNonOverlappingSeconds(list)
+            : calculateNonOverlappingSecondsInRange(list, timeframeStartMs, tfEndMs);
         if (dur > 0) {
-          timeframeSecondsByUser[s.user_id] = (timeframeSecondsByUser[s.user_id] || 0) + dur;
+          timeframeSecondsByUser[uid] = dur;
         }
       }
     }
@@ -225,7 +246,11 @@ export async function GET(req: NextRequest) {
       // Carryover comes from season_base_rp plus any verified restoration baseline
       const isWren = isWrenAccount(p);
       const carryoverRp = resolveAccountSeasonCarryover(p, Number(p.season_base_rp || 0));
-      const seasonRp = calculateSeasonRp(carryoverRp, thisMonthSec);
+      const computedSeasonRp = calculateSeasonRp(carryoverRp, thisMonthSec);
+      const seasonRp =
+        p.last_reset_month === currentMonthStr
+          ? Math.max(computedSeasonRp, Number(p.season_rp || 0))
+          : computedSeasonRp;
 
       // Single source of truth for tier evaluation
       const tierObj = getRankTier(seasonRp);

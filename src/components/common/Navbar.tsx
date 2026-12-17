@@ -38,7 +38,8 @@ import { HelpFeedbackModal } from './HelpFeedbackModal';
 import toast from 'react-hot-toast';
 
 import { Logo } from '../Logo';
-import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak } from '../../lib/mockData';
+import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak, MAX_PRO_STREAK_RESTORES, getRestorableStreakInfo, getStoredRestoredStreakDates, setStoredRestoredStreakDates } from '../../lib/mockData';
+import { getSupabase } from '../../lib/supabase';
 import { buildCurrentMonthCalendar } from '../../lib/streakInfo';
 import { StreakInfoPopover } from './StreakInfoPopover';
 import { useRank } from '../../context/RankContext';
@@ -105,10 +106,10 @@ export function Navbar({
   hideTopBar = false,
   hideBottomBar = false,
 }: NavbarProps) {
-  const { user, isAuthenticated, isLoading, isSigningOut, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, isSigningOut, logout, updateProfile } = useAuth();
   const { isStudying, isUltraStrict, setIsFocusModeOpen, gamification, sessions } = useStudy();
   const { theme, userRank, totalRP } = useRankTheme();
-  const { isPremium } = usePremium();
+  const { isPremium, openPremiumModal } = usePremium();
 
   const isUltra = Boolean(
     isUltraStrict ||
@@ -287,7 +288,17 @@ export function Navbar({
   };
 
   const [isStreakOpen, setIsStreakOpen] = useState(false);
+  const [isRestoringStreak, setIsRestoringStreak] = useState(false);
   const streakBtnRef = useRef<HTMLButtonElement>(null);
+
+  const restoredStreakDates = useMemo(() => {
+    if (Array.isArray(user?.streak_restored_dates) && user.streak_restored_dates.length > 0) {
+      return user.streak_restored_dates;
+    }
+    return getStoredRestoredStreakDates(user?.id);
+  }, [user?.streak_restored_dates, user?.id]);
+
+  const restoresRemaining = Math.max(0, MAX_PRO_STREAK_RESTORES - restoredStreakDates.length);
 
   const {
     streak: displayStreak,
@@ -295,19 +306,21 @@ export function Navbar({
     hasLiveSessions,
     isTodayCounted,
     monthCalendar,
+    restorableStreak,
   } = useMemo(() => {
     const todayStr = getTodayDateString(0);
     // 1. If sessions are available and belong to current user, calculate the live streak
     if (Array.isArray(sessions) && sessions.length > 0) {
       const validSessions = sessions.filter(s => !s.userId || !user?.id || s.userId === user.id);
       if (validSessions.length > 0) {
-        const effectiveDates = getEffectiveStreakStudyDates(validSessions);
+        const effectiveDates = getEffectiveStreakStudyDates(validSessions, restoredStreakDates);
         return {
-          streak: calculateStreak(validSessions),
-          lastStudyDate: getLastStreakStudyDate(validSessions),
+          streak: calculateStreak(validSessions, new Date(), restoredStreakDates),
+          lastStudyDate: getLastStreakStudyDate(validSessions, restoredStreakDates),
           hasLiveSessions: true,
           isTodayCounted: effectiveDates.has(todayStr),
-          monthCalendar: buildCurrentMonthCalendar(validSessions),
+          monthCalendar: buildCurrentMonthCalendar(validSessions, new Date(), restoredStreakDates),
+          restorableStreak: getRestorableStreakInfo(validSessions, restoredStreakDates),
         };
       }
     }
@@ -319,7 +332,8 @@ export function Navbar({
         lastStudyDate: undefined,
         hasLiveSessions: false,
         isTodayCounted: false,
-        monthCalendar: s === 0 ? buildCurrentMonthCalendar([]) : null,
+        monthCalendar: s === 0 ? buildCurrentMonthCalendar([], new Date(), restoredStreakDates) : null,
+        restorableStreak: null,
       };
     }
     // 3. Fall back to validated non-expired cached streak strictly for this user
@@ -329,9 +343,62 @@ export function Navbar({
       lastStudyDate: undefined,
       hasLiveSessions: false,
       isTodayCounted: false,
-      monthCalendar: cached === 0 ? buildCurrentMonthCalendar([]) : null,
+      monthCalendar: cached === 0 ? buildCurrentMonthCalendar([], new Date(), restoredStreakDates) : null,
+      restorableStreak: null,
     };
-  }, [sessions, user?.streakDays, user?.id]);
+  }, [sessions, user?.streakDays, user?.id, restoredStreakDates]);
+
+  const handleRestoreStreak = useCallback(async () => {
+    if (!isPremium || !restorableStreak?.canRestore || isRestoringStreak) return;
+    if (restoresRemaining < restorableStreak.restoresNeeded) {
+      toast.error('No free Pro streak restores remaining.');
+      return;
+    }
+
+    setIsRestoringStreak(true);
+    try {
+      const supabase = getSupabase();
+      const sessionRes = supabase ? await supabase.auth.getSession() : null;
+      const accessToken = sessionRes?.data?.session?.access_token;
+
+      const res = await fetch('/api/streak/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({
+          dates: restorableStreak.missedDates,
+          restoredStreak: restorableStreak.restoredStreak,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data?.error || 'Could not restore streak.');
+        return;
+      }
+
+      const nextDates: string[] = Array.isArray(data?.restoredDates)
+        ? data.restoredDates
+        : Array.from(new Set([...restoredStreakDates, ...restorableStreak.missedDates]));
+
+      setStoredRestoredStreakDates(nextDates, user?.id);
+      updateProfile(
+        {
+          streak_restored_dates: nextDates,
+          streakDays: restorableStreak.restoredStreak,
+        },
+        { skipRemoteWrite: true }
+      );
+      hapticTick();
+      toast.success(`Streak restored! Your ${restorableStreak.restoredStreak}-day streak is back.`);
+    } catch {
+      toast.error('Failed to restore streak. Please try again.');
+    } finally {
+      setIsRestoringStreak(false);
+    }
+  }, [isPremium, restorableStreak, isRestoringStreak, restoresRemaining, restoredStreakDates, user?.id, updateProfile]);
 
   useEffect(() => {
     if (hasLiveSessions) {
@@ -621,6 +688,13 @@ export function Navbar({
                   streak={displayStreak}
                   isTodayCounted={isTodayCounted}
                   monthCalendar={monthCalendar}
+                  isPremium={isPremium}
+                  restoresRemaining={restoresRemaining}
+                  restoresTotal={MAX_PRO_STREAK_RESTORES}
+                  restorableStreak={restorableStreak}
+                  isRestoringStreak={isRestoringStreak}
+                  onRestoreStreak={handleRestoreStreak}
+                  onUpgradePro={openPremiumModal}
                 />
 
                 {/* Rank Status Pill */}

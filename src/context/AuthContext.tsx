@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { UserProfile, StudyMode } from '../types';
-import { INITIAL_USER, cleanupLegacyDemoData, calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak, clearCachedStreak } from '../lib/mockData';
+import { INITIAL_USER, cleanupLegacyDemoData, calculateStreak, getCachedStreak, getLastStreakStudyDate, setCachedStreak, clearCachedStreak, getStoredRestoredStreakDates, setStoredRestoredStreakDates } from '../lib/mockData';
 import { clearRankCache } from './RankContext';
 import { getSupabase } from '../lib/supabase';
 import { isStrictModeSupported } from '../lib/strictModePlugin';
@@ -504,8 +504,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         })) as any;
-        const computedStreak = calculateStreak(mappedDbSessions);
-        const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions);
+        const dbRestoredDates: string[] = Array.isArray(profile?.streak_restored_dates)
+          ? profile.streak_restored_dates
+          : [];
+        const effectiveRestoredDates =
+          dbRestoredDates.length > 0 ? dbRestoredDates : getStoredRestoredStreakDates(authUser.id);
+        if (dbRestoredDates.length > 0) {
+          setStoredRestoredStreakDates(dbRestoredDates, authUser.id);
+        }
+        const computedStreak = calculateStreak(mappedDbSessions, new Date(), effectiveRestoredDates);
+        const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions, effectiveRestoredDates);
         setCachedStreak(computedStreak, lastStreakStudyDate, authUser.id);
 
         const dbStreak = Number(profile?.streak_days ?? 0);
@@ -613,6 +621,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               season_base_rp: carryoverRp,
               carryover_rp: carryoverRp,
               last_streak_bonus_date: streakBonusDate || prev.last_streak_bonus_date,
+              streak_restored_dates: effectiveRestoredDates,
               lastStreakBonusDate: streakBonusDate || prev.last_streak_bonus_date,
               last_seen_level: Number((profile as Record<string, unknown>).last_seen_level ?? prev.last_seen_level ?? prev.level ?? 1),
               totalStudySeconds: totalStudySeconds,
@@ -863,8 +872,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         })) as any;
-        const computedStreak = calculateStreak(mappedSess);
-        const lastStreakStudyDate = getLastStreakStudyDate(mappedSess);
+        const dbRestoredDates: string[] = Array.isArray(data?.streak_restored_dates)
+          ? data.streak_restored_dates
+          : [];
+        const effectiveRestoredDates =
+          dbRestoredDates.length > 0 ? dbRestoredDates : getStoredRestoredStreakDates(user.id);
+        if (dbRestoredDates.length > 0) {
+          setStoredRestoredStreakDates(dbRestoredDates, user.id);
+        }
+        const computedStreak = calculateStreak(mappedSess, new Date(), effectiveRestoredDates);
+        const lastStreakStudyDate = getLastStreakStudyDate(mappedSess, effectiveRestoredDates);
         setCachedStreak(computedStreak, lastStreakStudyDate, user.id);
         if (Number(data.streak_days ?? 0) !== computedStreak) {
           data.streak_days = computedStreak;
@@ -971,6 +988,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             avatarUrl: resolvedAvatar,
             dailyGoalHours: data.daily_goal_hours ?? prev.dailyGoalHours,
             streakDays: finalStreak,
+            streak_restored_dates: effectiveRestoredDates,
             level: resolvedLevel,
             levelTitle: resolvedScholarTitle,
             rp: resolvedSeasonRp,
@@ -1736,6 +1754,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const s = Math.max(0, Math.round(Number(updates.streakDays ?? (updates as any).streak_days)));
           payload.streak_days = s;
           setCachedStreak(s);
+        }
+        if (updates.streak_restored_dates !== undefined) {
+          setStoredRestoredStreakDates(updates.streak_restored_dates, user.id);
+          payload.streak_restored_dates = updates.streak_restored_dates;
         }
         if (updates.seasonRp !== undefined || updates.rp !== undefined) {
           payload.season_rp = Math.round(Number(updates.seasonRp ?? updates.rp));

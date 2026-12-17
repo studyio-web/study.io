@@ -68,6 +68,7 @@ import {
   triggerNudgePushNotification,
 } from '../../lib/nudge';
 import { getSupabase, broadcast } from '../../lib/supabase';
+import { calculateNonOverlappingSecondsInRange } from '@/lib/nonOverlappingTime';
 import {
   updateRoomSettingsAction,
   banRoomMemberAction,
@@ -550,6 +551,8 @@ export default function ActiveRoom({
 
   const [roomName, setRoomName] = useState<string>(() => initialRoom?.name || 'Loading...');
   const [roomTab, setRoomTab] = useState<'home' | 'leaderboard' | 'chat' | 'settings'>(initialTab || 'home');
+  const [roomMonthlySecondsMap, setRoomMonthlySecondsMap] = useState<Record<string, number>>({});
+  const [isRoomMonthlyLoading, setIsRoomMonthlyLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const roomTabRef = useRef(roomTab);
 
@@ -3027,6 +3030,93 @@ CREATE POLICY "Hosts can update their own study rooms"
     roomInfo?.host_id,
   ]);
 
+  const roomMemberIdsKey = useMemo(
+    () =>
+      displayUsers
+        .map((u) => u.user_id)
+        .filter((id): id is string => Boolean(id && !id.startsWith('guest') && !id.startsWith('user-scholar')))
+        .sort()
+        .join(','),
+    [displayUsers]
+  );
+
+  useEffect(() => {
+    if (roomTab !== 'leaderboard' || !roomMemberIdsKey) return;
+    const supabase = getSupabase();
+    if (!supabase) return;
+
+    const memberIds = roomMemberIdsKey.split(',').filter(Boolean);
+    if (memberIds.length === 0) return;
+
+    let cancelled = false;
+    setIsRoomMonthlyLoading(true);
+
+    (async () => {
+      try {
+        const now = new Date();
+        const monthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0);
+        const monthEndMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0);
+        const monthStartISO = new Date(monthStartMs).toISOString();
+        const monthEndISO = new Date(monthEndMs).toISOString();
+
+        let { data: monthSessionsData, error: monthErr } = await supabase
+          .from('study_sessions')
+          .select('user_id, credited_seconds, duration_seconds, started_at, ended_at')
+          .in('user_id', memberIds)
+          .lt('started_at', monthEndISO)
+          .gt('ended_at', monthStartISO);
+
+        if (
+          monthErr &&
+          (monthErr.code === '42703' || monthErr.message?.toLowerCase().includes('credited_seconds'))
+        ) {
+          const fallback = await supabase
+            .from('study_sessions')
+            .select('user_id, duration_seconds, started_at, ended_at')
+            .in('user_id', memberIds)
+            .lt('started_at', monthEndISO)
+            .gt('ended_at', monthStartISO);
+          monthSessionsData = fallback.data
+            ? fallback.data.map((r: any) => ({
+                ...r,
+                credited_seconds: r.duration_seconds,
+              }))
+            : null;
+        }
+
+        if (cancelled || !monthSessionsData) return;
+
+        const sessionsByUser = new Map<string, any[]>();
+        for (const s of monthSessionsData) {
+          if (!s?.user_id) continue;
+          const list = sessionsByUser.get(s.user_id) || [];
+          list.push(s);
+          sessionsByUser.set(s.user_id, list);
+        }
+
+        const nextMap: Record<string, number> = {};
+        for (const id of memberIds) {
+          const list = sessionsByUser.get(id) || [];
+          nextMap[id] = calculateNonOverlappingSecondsInRange(list, monthStartMs, monthEndMs);
+        }
+
+        if (!cancelled) {
+          setRoomMonthlySecondsMap(nextMap);
+        }
+      } catch {
+        // Keep existing cached values on transient network failure
+      } finally {
+        if (!cancelled) {
+          setIsRoomMonthlyLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomTab, roomMemberIdsKey]);
+
   // Mention suggestion autocomplete list
   const filteredMentionUsers = useMemo(() => {
     if (mentionQuery === null) return [];
@@ -3496,10 +3586,11 @@ CREATE POLICY "Hosts can update their own study rooms"
                             Room Leaderboard
                           </h3>
                           <p className="text-[11px] font-mono text-neutral-400">
-                            Today&apos;s focus time in this room
+                            This month&apos;s focus time in this room
                           </p>
                         </div>
-                        <span className="text-[11px] font-mono text-neutral-400">
+                        <span className="text-[11px] font-mono text-neutral-400 flex items-center gap-1.5">
+                          {isRoomMonthlyLoading && <Loader2 className="w-3 h-3 animate-spin" />}
                           {displayUsers.length} {displayUsers.length === 1 ? 'member' : 'members'}
                         </span>
                       </div>
@@ -3508,9 +3599,8 @@ CREATE POLICY "Hosts can update their own study rooms"
                         .map((u) => {
                           const isStudying = u.is_studying;
                           const sessionSec = u.session_seconds || 0;
-                          const todaySec = u.today_seconds || 0;
-                          const totalFocusSec =
-                            u.total_focus_seconds ?? (isStudying ? todaySec + sessionSec : todaySec);
+                          const baseMonthSec = roomMonthlySecondsMap[u.user_id] ?? 0;
+                          const totalFocusSec = baseMonthSec + (isStudying ? sessionSec : 0);
                           return { u, totalFocusSec };
                         })
                         .sort((a, b) => b.totalFocusSec - a.totalFocusSec)

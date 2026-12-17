@@ -2846,8 +2846,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             persistSessionsToLocalStorage(mergedSessions, activeUserId);
 
             // Update real streak, total study seconds, and evaluate official monthly Season RP from all DB rows
-            const realStreak = calculateStreak(mergedSessions);
-            setCachedStreak(realStreak, getLastStreakStudyDate(mergedSessions), activeUserId);
+            const restoredDates = userRef.current?.streak_restored_dates;
+            const realStreak = calculateStreak(mergedSessions, new Date(), restoredDates);
+            setCachedStreak(realStreak, getLastStreakStudyDate(mergedSessions, restoredDates), activeUserId);
             const realTotalSeconds = calculateNonOverlappingSeconds(mergedSessions);
             const liveStats = resolveLiveSeasonStats(userRef.current, dbSessions);
             const currentSeasonRp = liveStats.seasonRp;
@@ -3103,8 +3104,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         setSessions(sessionsToUse);
         persistSessionsToLocalStorage(sessionsToUse, activeUserId);
 
-        const realStreak = calculateStreak(sessionsToUse);
-        setCachedStreak(realStreak, getLastStreakStudyDate(sessionsToUse), activeUserId);
+        const restoredDates = currentUser?.streak_restored_dates;
+        const realStreak = calculateStreak(sessionsToUse, new Date(), restoredDates);
+        setCachedStreak(realStreak, getLastStreakStudyDate(sessionsToUse, restoredDates), activeUserId);
         const realTotalSeconds = calculateNonOverlappingSeconds(sessionsToUse);
         const liveStats = resolveLiveSeasonStats(currentUser, dbSessions);
         const currentSeasonRp = liveStats.seasonRp;
@@ -3149,8 +3151,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const localData = getStoredSessions(targetUserId, subjects, currentUser);
         if (localData.length > 0) {
           setSessions(prev => (prev.length === 0 ? localData : prev));
-          const realStreak = calculateStreak(localData);
-          setCachedStreak(realStreak, getLastStreakStudyDate(localData), targetUserId);
+          const restoredDates = currentUser?.streak_restored_dates;
+          const realStreak = calculateStreak(localData, new Date(), restoredDates);
+          setCachedStreak(realStreak, getLastStreakStudyDate(localData, restoredDates), targetUserId);
           const realTotalSeconds = calculateNonOverlappingSeconds(localData);
           updateProfile({
             streakDays: realStreak,
@@ -3813,8 +3816,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const uid = userRef.current?.id || user?.id;
       persistSessionsToLocalStorage(updated, uid);
 
-      const realStreak = calculateStreak(updated);
-      setCachedStreak(realStreak, getLastStreakStudyDate(updated), uid);
+      const restoredDates = userRef.current?.streak_restored_dates;
+      const realStreak = calculateStreak(updated, new Date(), restoredDates);
+      setCachedStreak(realStreak, getLastStreakStudyDate(updated, restoredDates), uid);
       const realTotalSeconds = calculateNonOverlappingSeconds(updated);
       updateProfile({
         streakDays: realStreak,

@@ -147,15 +147,26 @@ export function getTodayDateString(offsetDays = 0, baseDate: Date = new Date()):
  * missed logging before midnight on D-1, and studied during [00:00, 04:00) local time on D,
  * that late-night session credits D-1 so their active streak does not drop to 1.
  */
-export function getEffectiveStreakStudyDates(sessions: StudySession[] | any[]): Set<string> {
+export function getEffectiveStreakStudyDates(
+  sessions: StudySession[] | any[],
+  restoredDates?: string[] | null
+): Set<string> {
   const creditedDays = new Set<string>();
-  if (!sessions || sessions.length === 0) return creditedDays;
+  if (Array.isArray(sessions) && sessions.length > 0) {
+    expandSessionsWithLateNightGrace(sessions, LATE_NIGHT_GRACE_HOUR).forEach(seg => {
+      if (seg.dateKey && (seg.segmentSeconds || 0) > 0) {
+        creditedDays.add(seg.dateKey);
+      }
+    });
+  }
 
-  expandSessionsWithLateNightGrace(sessions, LATE_NIGHT_GRACE_HOUR).forEach(seg => {
-    if (seg.dateKey && (seg.segmentSeconds || 0) > 0) {
-      creditedDays.add(seg.dateKey);
+  if (Array.isArray(restoredDates)) {
+    for (const d of restoredDates) {
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        creditedDays.add(d);
+      }
     }
-  });
+  }
 
   return creditedDays;
 }
@@ -164,8 +175,11 @@ export function getEffectiveStreakStudyDates(sessions: StudySession[] | any[]): 
  * Returns the latest local study date string ('YYYY-MM-DD') credited toward the user's streak,
  * or undefined when no valid study sessions exist.
  */
-export function getLastStreakStudyDate(sessions: StudySession[] | any[]): string | undefined {
-  const studyDates = getEffectiveStreakStudyDates(sessions);
+export function getLastStreakStudyDate(
+  sessions: StudySession[] | any[],
+  restoredDates?: string[] | null
+): string | undefined {
+  const studyDates = getEffectiveStreakStudyDates(sessions, restoredDates);
   if (studyDates.size === 0) return undefined;
   let latest: string | undefined;
   for (const d of studyDates) {
@@ -178,13 +192,17 @@ export function getLastStreakStudyDate(sessions: StudySession[] | any[]): string
 export const INITIAL_TODOS: TodoItem[] = [];
 
 /**
- * Calculates continuous study streak based on actual logged sessions.
+ * Calculates continuous study streak based on actual logged sessions (plus any Pro-restored dates).
  * A streak is active if the user has studied today (counts today), yesterday (streak is
  * preserved pending today's study session), or within the 00:00–03:59 late-night grace window
  * when day-before-yesterday was studied.
  */
-export function calculateStreak(sessions: StudySession[] | any[], now: Date = new Date()): number {
-  const studyDates = getEffectiveStreakStudyDates(sessions);
+export function calculateStreak(
+  sessions: StudySession[] | any[],
+  now: Date = new Date(),
+  restoredDates?: string[] | null
+): number {
+  const studyDates = getEffectiveStreakStudyDates(sessions, restoredDates);
   if (studyDates.size === 0) return 0;
 
   const todayStr = getTodayDateString(0, now);
@@ -215,6 +233,125 @@ export function calculateStreak(sessions: StudySession[] | any[], now: Date = ne
   }
 
   return streak;
+}
+
+export const MAX_PRO_STREAK_RESTORES = 2;
+
+export interface RestorableStreakInfo {
+  canRestore: boolean;
+  missedDates: string[];
+  restoresNeeded: number;
+  previousStreak: number;
+  restoredStreak: number;
+}
+
+/**
+ * Detects whether a user recently lost a streak (missed yesterday, or missed the last 2 days)
+ * and calculates how many restores are needed to bridge it back.
+ */
+export function getRestorableStreakInfo(
+  sessions: StudySession[] | any[],
+  restoredDates?: string[] | null,
+  now: Date = new Date()
+): RestorableStreakInfo {
+  const empty: RestorableStreakInfo = {
+    canRestore: false,
+    missedDates: [],
+    restoresNeeded: 0,
+    previousStreak: 0,
+    restoredStreak: 0,
+  };
+
+  const studyDates = getEffectiveStreakStudyDates(sessions, restoredDates);
+  if (studyDates.size === 0) return empty;
+
+  const todayStr = getTodayDateString(0, now);
+  const yesterdayStr = getTodayDateString(-1, now);
+  const dayBeforeStr = getTodayDateString(-2, now);
+  const threeDaysAgoStr = getTodayDateString(-3, now);
+  const inLateNightGrace = now.getHours() < LATE_NIGHT_GRACE_HOUR;
+
+  // If yesterday is already covered (or in late-night grace with D-2 covered), streak is not broken
+  if (studyDates.has(yesterdayStr) || (inLateNightGrace && studyDates.has(dayBeforeStr))) {
+    return empty;
+  }
+
+  const countEndingAtOffset = (startOffset: number): number => {
+    let count = 0;
+    let off = startOffset;
+    while (off >= -3650) {
+      if (studyDates.has(getTodayDateString(off, now))) {
+        count += 1;
+        off -= 1;
+      } else {
+        break;
+      }
+    }
+    return count;
+  };
+
+  const todayBonus = studyDates.has(todayStr) ? 1 : 0;
+
+  // Missed 1 day (D-1), had a streak ending on D-2
+  if (studyDates.has(dayBeforeStr)) {
+    const previousStreak = countEndingAtOffset(-2);
+    if (previousStreak <= 0) return empty;
+    return {
+      canRestore: true,
+      missedDates: [yesterdayStr],
+      restoresNeeded: 1,
+      previousStreak,
+      restoredStreak: previousStreak + 1 + todayBonus,
+    };
+  }
+
+  // Missed 2 consecutive days (D-2 and D-1), had a streak ending on D-3
+  if (studyDates.has(threeDaysAgoStr)) {
+    const previousStreak = countEndingAtOffset(-3);
+    if (previousStreak <= 0) return empty;
+    return {
+      canRestore: true,
+      missedDates: [dayBeforeStr, yesterdayStr],
+      restoresNeeded: 2,
+      previousStreak,
+      restoredStreak: previousStreak + 2 + todayBonus,
+    };
+  }
+
+  return empty;
+}
+
+const RESTORED_STREAK_DATES_KEY = 'studyio_streak_restored_dates';
+
+export function getStoredRestoredStreakDates(userId?: string): string[] {
+  if (typeof window === 'undefined' || !userId || userId.startsWith('guest') || userId.startsWith('user-scholar')) {
+    return [];
+  }
+  try {
+    const raw = localStorage.getItem(`${RESTORED_STREAK_DATES_KEY}_${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  } catch {
+    return [];
+  }
+}
+
+export function setStoredRestoredStreakDates(dates: string[], userId?: string): void {
+  if (typeof window === 'undefined' || !userId || userId.startsWith('guest') || userId.startsWith('user-scholar')) {
+    return;
+  }
+  try {
+    const clean = Array.from(
+      new Set(dates.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    ).slice(0, MAX_PRO_STREAK_RESTORES);
+    if (clean.length === 0) {
+      localStorage.removeItem(`${RESTORED_STREAK_DATES_KEY}_${userId}`);
+    } else {
+      localStorage.setItem(`${RESTORED_STREAK_DATES_KEY}_${userId}`, JSON.stringify(clean));
+    }
+  } catch {}
 }
 
 /**

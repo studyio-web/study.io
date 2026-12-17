@@ -138,7 +138,7 @@ export function ScholarProfileModal({
           // Fallback calculation from local sessions if current user
           if (currentUserSessions && currentUserSessions.length > 0) {
             const sumSecs = currentUserSessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0);
-            const liveStreak = calculateStreak(currentUserSessions);
+            const liveStreak = calculateStreak(currentUserSessions, new Date(), (scholar as any)?.streak_restored_dates);
             const dateSet = new Set(
               expandSessionsWithLateNightGrace(currentUserSessions)
                 .filter((seg) => (seg.segmentSeconds || 0) > 0 && Boolean(seg.dateKey))
@@ -192,7 +192,7 @@ export function ScholarProfileModal({
           endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         }));
-        const liveStreak = calculateStreak(mappedSessions);
+        const liveStreak = calculateStreak(mappedSessions, new Date(), Array.isArray((profRes.data as any)?.streak_restored_dates) ? (profRes.data as any).streak_restored_dates : undefined);
 
         if (profRes.data) {
           const p = profRes.data;

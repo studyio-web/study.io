@@ -808,6 +808,39 @@ export function AndroidPremiumView({
           </div>
         </section>
 
+        {/* ─── FEATURE 7: 2 FREE STREAK RESTORES ─── */}
+        <div className="border-t border-white/[0.08] my-7" />
+
+        <section className="flex flex-col gap-3.5">
+          <div className="w-full rounded-2xl overflow-hidden relative bg-[#0E1118]/80 border border-[#E6C15A]/25 flex items-center justify-between p-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E6C15A]/15 border border-[#E6C15A]/40 flex items-center justify-center text-[#E6C15A] shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-hud text-sm font-bold text-white">
+                  Pro Streak Protection
+                </div>
+                <div className="text-[11px] font-mono text-white/60">
+                  Bridge missed days &amp; recover lost streaks
+                </div>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#E6C15A]/15 border border-[#E6C15A]/35 text-[10px] font-mono font-bold text-[#E6C15A] shrink-0">
+              2 FREE
+            </span>
+          </div>
+
+          <div>
+            <h2 className="font-hud text-xl font-bold text-white mb-1">
+              2 Free Streak Restores
+            </h2>
+            <p className="text-[15px] text-white/70 leading-relaxed">
+              Life happens. Pro includes 2 free streak restores so you can recover a broken streak directly from your streak menu.
+            </p>
+          </div>
+        </section>
+
         {/* ─── FEATURE 6: FULL STUDY HISTORY ─── */}
         <div className="border-t border-white/[0.08] my-7" />
 

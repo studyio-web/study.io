@@ -26,7 +26,13 @@ import { useDevRankPreview } from '@/lib/devRankPreview';
 import { getCachedUserState, saveCachedUserState, isRealUserAccount } from '@/lib/userCache';
 import { getLevelFromLifetimeXP } from '@/lib/gamification';
 import { queryStudySessionsWithCreditedFallback } from '@/lib/studySessionQuery';
+import { calculateNonOverlappingSecondsInRange } from '@/lib/nonOverlappingTime';
 import { db } from '@/lib/db';
+
+function getUtcMonthKey(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
 
 export interface UserRankState {
   seasonRp: number;
@@ -186,7 +192,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
         const stored = localStorage.getItem(`studyio_cached_user_entry_${user.id}`);
         if (stored) {
           const parsed = JSON.parse(stored);
-          if (parsed && parsed.season_rp) {
+          if (parsed && parsed.season_rp && (!parsed._month || parsed._month === getUtcMonthKey())) {
             newEntry = parsed;
           }
         }
@@ -289,7 +295,10 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                 };
                 if (myEntry) {
                   try {
-                    localStorage.setItem(`studyio_cached_user_entry_${requestedUserId}`, JSON.stringify(myEntry));
+                    localStorage.setItem(
+                      `studyio_cached_user_entry_${requestedUserId}`,
+                      JSON.stringify({ ...myEntry, _month: getUtcMonthKey() })
+                    );
                     saveCachedUserState({
                       userId: requestedUserId,
                       rp: myEntry.season_rp,
@@ -311,8 +320,11 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
           const supabase = getSupabase();
           if (supabase) {
             const now = new Date();
-            const monthStartISO = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)).toISOString();
-            const monthEndISO = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0) - 1).toISOString();
+            const monthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0);
+            const monthEndMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0);
+            const monthStartISO = new Date(monthStartMs).toISOString();
+            const monthEndISO = new Date(monthEndMs - 1).toISOString();
+            const currentMonthStr = getUtcMonthKey();
 
             const [
               { data: profiles },
@@ -320,7 +332,7 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
             ] = await Promise.all([
               supabase
                 .from('profiles')
-                .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, current_rank, rank_title, rank_badge'),
+                .select('id, username, name, avatar_url, level, lifetime_xp, season_base_rp, season_rp, last_reset_month, current_rank, rank_title, rank_badge'),
               queryStudySessionsWithCreditedFallback(
                 (cols) =>
                   supabase
@@ -328,16 +340,22 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                     .select(cols)
                     .gte('started_at', monthStartISO)
                     .lte('started_at', monthEndISO),
-                'user_id, credited_seconds, duration_seconds',
-                'user_id, duration_seconds'
+                'user_id, credited_seconds, duration_seconds, started_at, ended_at',
+                'user_id, duration_seconds, started_at, ended_at'
               ),
             ]);
 
             const monthSecsByUser: Record<string, number> = {};
             if (Array.isArray(monthSessions)) {
+              const byUser = new Map<string, any[]>();
               for (const s of monthSessions) {
                 if (!s?.user_id) continue;
-                monthSecsByUser[s.user_id] = (monthSecsByUser[s.user_id] || 0) + Math.max(0, Number(s.credited_seconds ?? s.duration_seconds ?? 0));
+                const arr = byUser.get(s.user_id) || [];
+                arr.push(s);
+                byUser.set(s.user_id, arr);
+              }
+              for (const [uid, list] of byUser.entries()) {
+                monthSecsByUser[uid] = calculateNonOverlappingSecondsInRange(list, monthStartMs, monthEndMs);
               }
             }
 
@@ -346,7 +364,11 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
                 const isMe = Boolean(user?.id && p.id === user.id);
                 const mSec = monthSecsByUser[p.id] || 0;
                 const carryoverRp = resolveAccountSeasonCarryover(p, Number(p.season_base_rp || 0));
-                const seasonRp = calculateSeasonRp(carryoverRp, mSec);
+                const computedSeasonRp = calculateSeasonRp(carryoverRp, mSec);
+                const seasonRp =
+                  p.last_reset_month === currentMonthStr
+                    ? Math.max(computedSeasonRp, Number(p.season_rp || 0))
+                    : computedSeasonRp;
                 const tierObj = getRankTier(seasonRp);
 
                 return {
@@ -379,7 +401,10 @@ export function RankProvider({ children }: { children: React.ReactNode }) {
               setCurrentUserEntry(myFbEntry);
               if (myFbEntry && user?.id) {
                 try {
-                  localStorage.setItem(`studyio_cached_user_entry_${user.id}`, JSON.stringify(myFbEntry));
+                  localStorage.setItem(
+                    `studyio_cached_user_entry_${user.id}`,
+                    JSON.stringify({ ...myFbEntry, _month: currentMonthStr })
+                  );
                   saveCachedUserState({
                     userId: user.id,
                     rp: myFbEntry.season_rp,

@@ -2,8 +2,9 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Flame, Clock, RotateCcw, CalendarCheck } from 'lucide-react';
+import { Flame, Clock, RotateCcw, CalendarCheck, ShieldCheck, Loader2 } from 'lucide-react';
 import { buildStreakPopupCopy, type MonthStreakCalendar } from '@/lib/streakInfo';
+import { MAX_PRO_STREAK_RESTORES, type RestorableStreakInfo } from '@/lib/mockData';
 import { registerBackButtonHandler } from '@/lib/native-feel';
 import { hapticTick } from '@/lib/haptics';
 
@@ -15,6 +16,13 @@ interface StreakInfoPopoverProps {
   streak: number;
   isTodayCounted: boolean;
   monthCalendar: MonthStreakCalendar | null;
+  isPremium?: boolean;
+  restoresRemaining?: number;
+  restoresTotal?: number;
+  restorableStreak?: RestorableStreakInfo | null;
+  isRestoringStreak?: boolean;
+  onRestoreStreak?: () => void;
+  onUpgradePro?: () => void;
 }
 
 const RULE_ICONS = {
@@ -31,6 +39,13 @@ export function StreakInfoPopover({
   streak,
   isTodayCounted,
   monthCalendar,
+  isPremium = false,
+  restoresRemaining = 0,
+  restoresTotal = MAX_PRO_STREAK_RESTORES,
+  restorableStreak = null,
+  isRestoringStreak = false,
+  onRestoreStreak,
+  onUpgradePro,
 }: StreakInfoPopoverProps) {
   const [mounted, setMounted] = useState(false);
   const [shouldRender, setShouldRender] = useState(isOpen);
@@ -263,15 +278,17 @@ export function StreakInfoPopover({
                 <div
                   key={day.dateKey}
                   className={`w-7 h-7 mx-auto rounded-full flex items-center justify-center text-[11px] font-semibold tabular-nums transition-colors duration-200 ${
-                    day.isCounted
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                      : day.isToday
-                        ? 'border-2 border-[var(--accent)] text-[var(--accent)] bg-transparent'
-                        : day.isFuture
-                          ? 'bg-[var(--surface-2)]/60 text-[var(--text-faint)]'
-                          : 'bg-[var(--surface-2)] text-[var(--text-muted)]'
+                    day.isRestored
+                      ? 'bg-[#E6C15A]/20 border border-[#E6C15A]/65 text-[#E6C15A]'
+                      : day.isCounted
+                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                        : day.isToday
+                          ? 'border-2 border-[var(--accent)] text-[var(--accent)] bg-transparent'
+                          : day.isFuture
+                            ? 'bg-[var(--surface-2)]/60 text-[var(--text-faint)]'
+                            : 'bg-[var(--surface-2)] text-[var(--text-muted)]'
                   }`}
-                  title={`${day.dateKey}${day.isCounted ? ' (counted)' : ''}`}
+                  title={`${day.dateKey}${day.isRestored ? ' (restored)' : day.isCounted ? ' (counted)' : ''}`}
                 >
                   {day.dayNumber}
                 </div>
@@ -284,6 +301,95 @@ export function StreakInfoPopover({
         <p className="mt-4 text-[15px] text-[var(--text)] leading-snug font-medium">
           {copy.statusLine}
         </p>
+
+        {/* Pro 2 Free Streak Restores */}
+        {restorableStreak?.canRestore ? (
+          isPremium ? (
+            <div className="mt-4 rounded-xl border border-[#E6C15A]/35 bg-[#E6C15A]/[0.07] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#E6C15A]">
+                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Restore {restorableStreak.previousStreak}-day streak</span>
+                </div>
+                <span className="text-[11px] font-mono font-semibold text-[#E6C15A]/90 shrink-0">
+                  {restoresRemaining}/{restoresTotal} left
+                </span>
+              </div>
+              <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-snug">
+                {restorableStreak.missedDates.length === 1
+                  ? 'Bridge yesterday’s missed day'
+                  : `Bridge ${restorableStreak.missedDates.length} missed days`}{' '}
+                to restore your streak to{' '}
+                <span className="font-semibold text-[var(--text)]">
+                  {restorableStreak.restoredStreak} days
+                </span>
+                .
+              </p>
+              {restoresRemaining >= restorableStreak.restoresNeeded ? (
+                <button
+                  type="button"
+                  disabled={isRestoringStreak}
+                  onClick={() => onRestoreStreak?.()}
+                  className="mt-3 w-full h-9 rounded-lg bg-gradient-to-b from-[#F4D57B] to-[#D4A738] text-[#0A0A0B] text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-105 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-[filter,transform] duration-150"
+                >
+                  {isRestoringStreak ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Restoring...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Restore Streak ({restorableStreak.restoresNeeded === 1 ? '1 free restore' : `${restorableStreak.restoresNeeded} free restores`})
+                    </>
+                  )}
+                </button>
+              ) : (
+                <p className="mt-2.5 text-[11px] font-medium text-amber-400/90">
+                  {restoresRemaining === 0
+                    ? `All ${restoresTotal} free Pro streak restores have been used.`
+                    : `Needs ${restorableStreak.restoresNeeded} restores (${restoresRemaining}/${restoresTotal} remaining).`}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[var(--text)]">
+                  Lost your {restorableStreak.previousStreak}-day streak?
+                </span>
+                <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#E6C15A]/15 text-[#E6C15A]">
+                  PRO
+                </span>
+              </div>
+              <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-snug">
+                Pro includes 2 free streak restores so a missed day never wipes your progress.
+              </p>
+              {onUpgradePro && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onUpgradePro();
+                  }}
+                  className="mt-2.5 w-full h-8 rounded-lg border border-[#E6C15A]/40 bg-[#E6C15A]/10 text-[#E6C15A] text-[12px] font-semibold cursor-pointer hover:bg-[#E6C15A]/15 transition-colors"
+                >
+                  Unlock 2 Free Restores with Pro
+                </button>
+              )}
+            </div>
+          )
+        ) : isPremium ? (
+          <div className="mt-3 flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#E6C15A]" aria-hidden="true" />
+              Pro Streak Restores
+            </span>
+            <span className="text-[12px] font-mono font-semibold text-[#E6C15A]">
+              {restoresRemaining}/{restoresTotal} free
+            </span>
+          </div>
+        ) : null}
 
         {/* How it works — 3 hairline-separated rows */}
         <div className="mt-5 border-t border-[var(--border)] divide-y divide-[var(--border)]">

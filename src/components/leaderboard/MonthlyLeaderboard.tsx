@@ -89,26 +89,32 @@ function AnimatedDigit({
  * Resolves the display rank tier label from row data.
  * Evaluates getRankTier as single source of truth across all 23 monthly ranks.
  */
-export function getMonthlyRankTierTitle(rankTitle?: string, totalSeconds?: number): string {
-  if (typeof totalSeconds === 'number' && totalSeconds > 0) {
-    const rp = calculateSeasonRp(0, totalSeconds);
-    return getRankTier(rp).name.toUpperCase();
+export function getMonthlyRankTierTitle(rankTitle?: string, totalSeconds?: number, seasonRp?: number): string {
+  if (typeof seasonRp === 'number' && seasonRp >= 0) {
+    return getRankTier(seasonRp).name.toUpperCase();
   }
   if (rankTitle) {
     const found = RANKS.find(r => r.name.toUpperCase() === rankTitle.toUpperCase());
     if (found) return found.name.toUpperCase();
   }
+  if (typeof totalSeconds === 'number' && totalSeconds > 0) {
+    const rp = calculateSeasonRp(0, totalSeconds);
+    return getRankTier(rp).name.toUpperCase();
+  }
   return 'BRONZE I';
 }
 
-export function getMonthlyRankTierConfig(totalSeconds?: number, rankTitle?: string): RankTier {
-  if (typeof totalSeconds === 'number' && totalSeconds > 0) {
-    const rp = calculateSeasonRp(0, totalSeconds);
-    return getRankTier(rp);
+export function getMonthlyRankTierConfig(totalSeconds?: number, rankTitle?: string, seasonRp?: number): RankTier {
+  if (typeof seasonRp === 'number' && seasonRp >= 0) {
+    return getRankTier(seasonRp);
   }
   if (rankTitle) {
     const found = RANKS.find(r => r.name.toUpperCase() === rankTitle.toUpperCase());
     if (found) return found;
+  }
+  if (typeof totalSeconds === 'number' && totalSeconds > 0) {
+    const rp = calculateSeasonRp(0, totalSeconds);
+    return getRankTier(rp);
   }
   return RANKS[0];
 }

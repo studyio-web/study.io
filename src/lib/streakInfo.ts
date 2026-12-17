@@ -19,6 +19,7 @@ export interface MonthDayCell {
   dayNumber: number;
   dateKey: string;
   isCounted: boolean;
+  isRestored?: boolean;
   isToday: boolean;
   isFuture: boolean;
 }
@@ -84,9 +85,10 @@ export function buildStreakPopupCopy(params: {
  */
 export function buildCurrentWeekStrip(
   sessions: StudySession[] | any[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  restoredDates?: string[] | null
 ): WeekDayStatus[] {
-  const effectiveDates = getEffectiveStreakStudyDates(sessions);
+  const effectiveDates = getEffectiveStreakStudyDates(sessions, restoredDates);
   const todayKey = getTodayDateString(0, now);
 
   // JS getDay(): 0 = Sun, 1 = Mon, ... 6 = Sat -> convert to Mon=0 .. Sun=6
@@ -115,9 +117,11 @@ export function buildCurrentWeekStrip(
  */
 export function buildCurrentMonthCalendar(
   sessions: StudySession[] | any[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  restoredDates?: string[] | null
 ): MonthStreakCalendar {
-  const effectiveDates = getEffectiveStreakStudyDates(sessions);
+  const effectiveDates = getEffectiveStreakStudyDates(sessions, restoredDates);
+  const restoredSet = new Set(Array.isArray(restoredDates) ? restoredDates : []);
   const todayKey = getTodayDateString(0, now);
 
   const year = now.getFullYear();
@@ -139,10 +143,12 @@ export function buildCurrentMonthCalendar(
     const isToday = dateKey === todayKey;
     const isFuture = dateKey > todayKey;
     const isCounted = !isFuture && effectiveDates.has(dateKey);
+    const isRestored = !isFuture && restoredSet.has(dateKey);
     days.push({
       dayNumber: d,
       dateKey,
       isCounted,
+      isRestored,
       isToday,
       isFuture,
     });

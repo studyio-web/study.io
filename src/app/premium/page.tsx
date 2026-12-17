@@ -19,6 +19,7 @@ import {
   BarChart3,
   ChevronLeft,
   Crown,
+  ShieldCheck,
 } from 'lucide-react';
 import { ProCrown } from '../../components/common/ProCrown';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -1199,6 +1200,30 @@ function WebPremiumView() {
             </BentoCard>
 
             <BentoCard
+              title="2 Free Streak Restores"
+              caption="Missed a day? Bridge up to 2 missed days and keep your streak alive."
+              className="min-h-[240px] sm:min-h-[260px]"
+              isPremium={isPremium}
+              href="/dashboard"
+              delayIndex={5}
+            >
+              <div className="w-full max-w-sm rounded-2xl border border-[#E6C15A]/30 bg-black/40 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#E6C15A]/15 border border-[#E6C15A]/40 flex items-center justify-center text-[#E6C15A]">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="text-left">
+                    <div className="font-hud text-sm font-bold text-white">Streak Restored</div>
+                    <div className="text-[11px] font-mono text-white/55">14-day streak protected</div>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-[#E6C15A]/15 border border-[#E6C15A]/35 text-[10px] font-mono font-bold text-[#E6C15A] shrink-0">
+                  2 FREE
+                </span>
+              </div>
+            </BentoCard>
+
+            <BentoCard
               title="Historical time travel"
               caption="Browse every past day and month with full session archives."
               className="min-h-[240px] sm:min-h-[260px]"
@@ -1242,6 +1267,33 @@ function WebPremiumView() {
                 title: 'Historical time travel',
                 caption: 'Browse every past day and month with full session archives.',
                 visual: <TimeTravelDemo />,
+              },
+              {
+                title: '2 Free Streak Restores',
+                caption: 'Missed a day? Restore your lost streak directly from the streak menu—up to 2 free restores included with Pro.',
+                visual: (
+                  <div className="w-full max-w-md rounded-2xl border border-[#E6C15A]/30 bg-[#0D1017]/90 p-5 shadow-2xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-2 text-xs font-hud font-bold uppercase tracking-wider text-[#E6C15A]">
+                        <ShieldCheck className="w-4 h-4" />
+                        Pro Streak Restore
+                      </span>
+                      <span className="text-[11px] font-mono font-semibold text-[#E6C15A]">2/2 free left</span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <Flame className="w-5 h-5 text-orange-500" fill="currentColor" />
+                        <div className="text-left">
+                          <div className="text-sm font-bold text-white">14-day streak</div>
+                          <div className="text-[11px] text-white/55">Bridge yesterday&apos;s missed day</div>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-[#E6C15A] text-[#0A0A0B] text-[11px] font-bold">
+                        Restore
+                      </span>
+                    </div>
+                  </div>
+                ),
               },
             ].map((story, idx) => {
               const visualFirst = idx % 2 === 0;
