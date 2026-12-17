@@ -100,6 +100,17 @@ export const metadata: Metadata = {
   verification: {
     google: "googlefeaf0a2a16a77d0d",
   },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-snippet": -1,
+      "max-image-preview": "large",
+      "max-video-preview": -1,
+    },
+  },
 };
 
 const websiteJsonLd = {

@@ -65,10 +65,13 @@ export async function proxy(request: NextRequest) {
     });
   }
 
+  // Allow search engine crawlers (including mobile-first Googlebot-Smartphone) to index public pages without 307 redirects
+  const isSearchCrawler = /Googlebot|AdsBot-Google|Mediapartners-Google|bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(userAgent);
+
   // 3. Mobile web restriction check:
   // Standard mobile web browsers without 'StudyIoNativeApp' can view the shared landing page at / and /privacy,
   // with Download APK only (no login option on mobile web). Direct navigation to app routes redirects to /.
-  if (isMobile && !isNativeApp && pathname !== '/' && pathname !== '/privacy') {
+  if (isMobile && !isNativeApp && !isSearchCrawler && pathname !== '/' && pathname !== '/privacy') {
     return NextResponse.redirect(new URL('/', request.url));
   }
 
