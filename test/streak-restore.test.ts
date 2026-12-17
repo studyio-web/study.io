@@ -75,4 +75,26 @@ describe('Pro 2 Free Streak Restores', () => {
     const info = getRestorableStreakInfo(sessions, [], now);
     assert.equal(info.canRestore, false);
   });
+
+  it('detects a missed day (D-2) even after already studying on D-1 (Dec 16 missed, Dec 17 studied, checked on Dec 18)', () => {
+    const dec18 = new Date('2026-12-18T00:12:00');
+    const sessions = [
+      makeSessionOnDay(-5, dec18), // Dec 13
+      makeSessionOnDay(-4, dec18), // Dec 14
+      makeSessionOnDay(-3, dec18), // Dec 15
+      // Dec 16 (-2) missed
+      makeSessionOnDay(-1, dec18), // Dec 17 studied
+    ];
+
+    assert.equal(calculateStreak(sessions, dec18), 1);
+
+    const info = getRestorableStreakInfo(sessions, [], dec18);
+    assert.equal(info.canRestore, true);
+    assert.equal(info.restoresNeeded, 1);
+    assert.equal(info.previousStreak, 3);
+    assert.equal(info.restoredStreak, 5); // 3 + 1 (Dec 16) + 1 (Dec 17)
+    assert.deepEqual(info.missedDates, [getTodayDateString(-2, dec18)]);
+
+    assert.equal(calculateStreak(sessions, dec18, info.missedDates), 5);
+  });
 });

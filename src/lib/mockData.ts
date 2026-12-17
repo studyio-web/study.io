@@ -268,13 +268,7 @@ export function getRestorableStreakInfo(
   const todayStr = getTodayDateString(0, now);
   const yesterdayStr = getTodayDateString(-1, now);
   const dayBeforeStr = getTodayDateString(-2, now);
-  const threeDaysAgoStr = getTodayDateString(-3, now);
   const inLateNightGrace = now.getHours() < LATE_NIGHT_GRACE_HOUR;
-
-  // If yesterday is already covered (or in late-night grace with D-2 covered), streak is not broken
-  if (studyDates.has(yesterdayStr) || (inLateNightGrace && studyDates.has(dayBeforeStr))) {
-    return empty;
-  }
 
   const countEndingAtOffset = (startOffset: number): number => {
     let count = 0;
@@ -290,31 +284,57 @@ export function getRestorableStreakInfo(
     return count;
   };
 
-  const todayBonus = studyDates.has(todayStr) ? 1 : 0;
+  // Determine where the current active streak (if any) starts and where the most recent gap sits.
+  // Supports:
+  // - Missed yesterday (D-1), with or without a session today (D)
+  // - Missed D-2 (e.g. Dec 16) even after already studying on D-1 (Dec 17)
+  let currentStreak = 0;
+  let gapStartOffset = -1;
 
-  // Missed 1 day (D-1), had a streak ending on D-2
-  if (studyDates.has(dayBeforeStr)) {
-    const previousStreak = countEndingAtOffset(-2);
+  if (studyDates.has(todayStr)) {
+    currentStreak = countEndingAtOffset(0);
+    gapStartOffset = -currentStreak;
+  } else if (studyDates.has(yesterdayStr)) {
+    currentStreak = countEndingAtOffset(-1);
+    gapStartOffset = -1 - currentStreak;
+  } else if (inLateNightGrace && studyDates.has(dayBeforeStr)) {
+    currentStreak = countEndingAtOffset(-2);
+    gapStartOffset = -2 - currentStreak;
+  }
+
+  // Only allow restoring recent breaks (within the last 7 days)
+  if (gapStartOffset < -7) {
+    return empty;
+  }
+
+  const gapDate1 = getTodayDateString(gapStartOffset, now);
+  const gapDate2 = getTodayDateString(gapStartOffset - 1, now);
+  const priorDate1 = getTodayDateString(gapStartOffset - 1, now);
+  const priorDate2 = getTodayDateString(gapStartOffset - 2, now);
+
+  // 1-day gap
+  if (!studyDates.has(gapDate1) && studyDates.has(priorDate1)) {
+    const previousStreak = countEndingAtOffset(gapStartOffset - 1);
     if (previousStreak <= 0) return empty;
     return {
       canRestore: true,
-      missedDates: [yesterdayStr],
+      missedDates: [gapDate1],
       restoresNeeded: 1,
       previousStreak,
-      restoredStreak: previousStreak + 1 + todayBonus,
+      restoredStreak: previousStreak + 1 + currentStreak,
     };
   }
 
-  // Missed 2 consecutive days (D-2 and D-1), had a streak ending on D-3
-  if (studyDates.has(threeDaysAgoStr)) {
-    const previousStreak = countEndingAtOffset(-3);
+  // 2-day consecutive gap
+  if (!studyDates.has(gapDate1) && !studyDates.has(gapDate2) && studyDates.has(priorDate2)) {
+    const previousStreak = countEndingAtOffset(gapStartOffset - 2);
     if (previousStreak <= 0) return empty;
     return {
       canRestore: true,
-      missedDates: [dayBeforeStr, yesterdayStr],
+      missedDates: [gapDate2, gapDate1],
       restoresNeeded: 2,
       previousStreak,
-      restoredStreak: previousStreak + 2 + todayBonus,
+      restoredStreak: previousStreak + 2 + currentStreak,
     };
   }
 

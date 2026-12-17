@@ -68,21 +68,23 @@ interface NavbarProps {
 const StreakBadge = React.memo(
   React.forwardRef<
     HTMLButtonElement,
-    { streak: number; isOpen: boolean; onToggle: () => void }
-  >(function StreakBadge({ streak, isOpen, onToggle }, ref) {
+    { streak: number; isOpen: boolean; onToggle: () => void; hasRestorable?: boolean }
+  >(function StreakBadge({ streak, isOpen, onToggle, hasRestorable }, ref) {
     return (
       <button
         ref={ref}
         type="button"
         onClick={onToggle}
         aria-expanded={isOpen}
-        aria-label={`Streak: ${streak} days. Tap to see how streaks work`}
-        className={`flex items-center h-8 sm:h-9 px-2 sm:px-3 bg-[var(--surface)] border text-[var(--text)] shadow-card cursor-pointer select-none rounded-xl gap-1 sm:gap-1.5 shrink-0 transition-[transform,border-color,background-color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
+        aria-label={`Streak: ${streak} days.${hasRestorable ? ' Streak restore available.' : ''} Tap to see how streaks work`}
+        className={`relative flex items-center h-8 sm:h-9 px-2 sm:px-3 bg-[var(--surface)] border text-[var(--text)] shadow-card cursor-pointer select-none rounded-xl gap-1 sm:gap-1.5 shrink-0 transition-[transform,border-color,background-color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E6C15A] ${
           isOpen
             ? 'border-[#E6C15A]/50 bg-white/[0.06]'
-            : 'border-[var(--border)] hover:border-white/20'
+            : hasRestorable
+              ? 'border-[#E6C15A]/45 hover:border-[#E6C15A]/70'
+              : 'border-[var(--border)] hover:border-white/20'
         }`}
-        title={`${streak} Day Streak`}
+        title={hasRestorable ? `${streak} Day Streak • Free Pro Restore Available` : `${streak} Day Streak`}
       >
         <Flame
           className={`w-4 h-4 shrink-0 ${streak >= 1 ? 'text-orange-500' : 'text-zinc-500 opacity-50'}`}
@@ -92,6 +94,12 @@ const StreakBadge = React.memo(
         <span className="text-xs font-bold font-mono text-[var(--text)] min-w-[1ch] text-center inline-block">
           {streak}
         </span>
+        {hasRestorable && (
+          <span
+            aria-hidden="true"
+            className="w-2 h-2 rounded-full bg-[#E6C15A] shadow-[0_0_6px_rgba(230,193,90,0.8)] shrink-0"
+          />
+        )}
       </button>
     );
   })
@@ -679,6 +687,11 @@ export function Navbar({
                   streak={displayStreak}
                   isOpen={isStreakOpen}
                   onToggle={() => setIsStreakOpen((prev) => !prev)}
+                  hasRestorable={Boolean(
+                    isPremium &&
+                      restorableStreak?.canRestore &&
+                      restoresRemaining >= restorableStreak.restoresNeeded
+                  )}
                 />
                 <StreakInfoPopover
                   isOpen={isStreakOpen}
