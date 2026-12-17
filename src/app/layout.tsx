@@ -40,8 +40,8 @@ export const metadata: Metadata = {
     canonical: "https://studyio-web.vercel.app",
   },
   applicationName: "study.io",
-  title: "study.io (Study IO) — The Focus App Built for Rank-Chasing Students",
-  description: "study.io (Study IO) locks down phone distractions, tracks deep work with precision timers, and lets you climb 23 seasonal ranks from Bronze to Grandmaster.",
+  title: "study.io — Ranked Focus Timer & Study App",
+  description: "Track your focus with precision timers, climb 23 seasonal ranks from Bronze to Grandmaster, and study together in live study rooms on study.io.",
   keywords: [
     "study io",
     "Study IO",
@@ -58,8 +58,8 @@ export const metadata: Metadata = {
     "virtual study rooms"
   ],
   openGraph: {
-    title: "study.io (Study IO) — The Focus App Built for Rank-Chasing Students",
-    description: "study.io (Study IO) locks down phone distractions, tracks deep work with precision timers, and lets you climb 23 seasonal ranks from Bronze to Grandmaster.",
+    title: "study.io — Ranked Focus Timer & Study App",
+    description: "Track your focus with precision timers, climb 23 seasonal ranks from Bronze to Grandmaster, and study together in live study rooms on study.io.",
     url: "https://studyio-web.vercel.app",
     siteName: "study.io",
     locale: "en_US",
@@ -75,8 +75,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "study.io (Study IO) — The Focus App Built for Rank-Chasing Students",
-    description: "study.io (Study IO) locks down phone distractions, tracks deep work with precision timers, and lets you climb 23 seasonal ranks from Bronze to Grandmaster.",
+    title: "study.io — Ranked Focus Timer & Study App",
+    description: "Track your focus with precision timers, climb 23 seasonal ranks from Bronze to Grandmaster, and study together in live study rooms on study.io.",
     images: ["/logo.png"],
   },
   manifest: "/manifest.webmanifest",
