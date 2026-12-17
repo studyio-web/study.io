@@ -13,20 +13,47 @@ function isValidDateKey(val: unknown): val is string {
   return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
 }
 
-function isProfilePro(profile: any): boolean {
-  if (!profile) return false;
-  if (profile.is_pro === true || profile.is_premium === true) return true;
-  if (
-    typeof profile.subscription_tier === 'string' &&
-    profile.subscription_tier.toLowerCase() === 'pro'
-  ) {
-    return true;
+function isFutureDate(val: unknown): boolean {
+  if (!val) return false;
+  const ms = new Date(String(val)).getTime();
+  return !isNaN(ms) && ms > Date.now();
+}
+
+function isUserPro(profile: any, subscription: any): boolean {
+  if (profile) {
+    if (profile.is_pro === true || profile.is_premium === true) return true;
+    if (
+      typeof profile.subscription_tier === 'string' &&
+      profile.subscription_tier.toLowerCase() === 'pro'
+    ) {
+      return true;
+    }
+    if (
+      isFutureDate(profile.pro_expires_at) ||
+      isFutureDate(profile.premium_until) ||
+      isFutureDate(profile.current_period_end) ||
+      isFutureDate(profile.trial_ends_at)
+    ) {
+      return true;
+    }
   }
-  const expiry = profile.pro_expires_at || profile.premium_until || profile.current_period_end;
-  if (expiry) {
-    const ms = new Date(expiry).getTime();
-    if (!isNaN(ms) && ms > Date.now()) return true;
+
+  if (subscription) {
+    if (
+      isFutureDate(subscription.premium_until) ||
+      isFutureDate(subscription.current_period_end) ||
+      isFutureDate(subscription.trial_ends_at)
+    ) {
+      return true;
+    }
+    const subStatus = String(
+      subscription.subscription_status || subscription.status || ''
+    ).toLowerCase();
+    if (subStatus === 'active' || subStatus === 'trialing' || subStatus === 'authenticated') {
+      return true;
+    }
   }
+
   return false;
 }
 
@@ -100,21 +127,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const fetchProfile = async (client: any) => {
-      const res = await client
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-      return res;
-    };
+    const fetchProfile = async (client: any) =>
+      client.from('profiles').select('*').eq('id', user.id).maybeSingle();
 
-    const profileRes = await withSupabaseAdminFallback(fetchProfile).catch(async () =>
-      dbClient ? fetchProfile(dbClient) : { data: null, error: null }
-    );
+    const fetchSubscription = async (client: any) =>
+      client.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle();
+
+    const [profileRes, subRes] = await Promise.all([
+      withSupabaseAdminFallback(fetchProfile).catch(async () =>
+        dbClient ? fetchProfile(dbClient) : { data: null, error: null }
+      ),
+      withSupabaseAdminFallback(fetchSubscription).catch(async () =>
+        dbClient ? fetchSubscription(dbClient) : { data: null, error: null }
+      ),
+    ]);
+
     const profile = profileRes?.data;
+    const subscription = subRes?.data;
 
-    if (!isProfilePro(profile)) {
+    if (!isUserPro(profile, subscription)) {
       return NextResponse.json(
         { error: 'Streak restore is a Pro feature (includes 2 free restores).' },
         { status: 403 }
