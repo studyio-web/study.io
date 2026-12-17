@@ -79,10 +79,8 @@ export function SettingsTabContent() {
     setDeleteError('');
     try {
       await resetFocusData();
-      setShowFinalDeleteModal(false);
-    } catch {
-      setDeleteError('Failed to delete focus data. Please try again.');
-    } finally {
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete account data. Please try again.');
       setIsDeleting(false);
     }
   };

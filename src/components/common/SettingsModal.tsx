@@ -120,11 +120,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setDeleteError('');
     try {
       await resetFocusData();
-      setShowFinalDeleteModal(false);
-      onClose();
-    } catch {
-      setDeleteError('Failed to delete focus data. Please try again.');
-    } finally {
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete account data. Please try again.');
       setIsDeleting(false);
     }
   };

@@ -83,14 +83,38 @@ export async function POST(req: NextRequest) {
 
     const userId = user.id;
 
-    // 1. Delete user's focus sessions, active timer, goals, tasks, subjects, and room memberships
-    const tablesToPurge = ['study_sessions', 'active_sessions', 'focus_goals', 'todos', 'subjects', 'study_room_members'];
+    // 1. Delete ALL user-owned focus, room, timetable, and season data
+    // Billing/subscription tables (subscriptions, billing_events, payment_events, processed_payment_events)
+    // are intentionally untouched so active Pro subscriptions remain intact.
+    const tablesToPurge = [
+      'study_sessions',
+      'active_sessions',
+      'focus_goals',
+      'todos',
+      'subjects',
+      'room_members',
+      'room_presence',
+      'room_messages',
+      'season_history',
+      'season_recaps',
+      'profile_flair',
+      'timetable_schedules',
+      'timetable_streaks',
+      'processed_timer_events',
+    ];
     for (const table of tablesToPurge) {
-      const { error } = await admin.from(table).delete().eq('user_id', userId);
-      if (error && error.code !== '42P01') {
-        console.warn(`[ResetFocusData] Non-fatal delete error on ${table}:`, error.message);
-      }
+      try {
+        const { error } = await admin.from(table).delete().eq('user_id', userId);
+        if (error && error.code !== '42P01' && error.code !== '42703') {
+          console.warn(`[ResetFocusData] Non-fatal delete error on ${table}:`, error.message);
+        }
+      } catch { }
     }
+
+    // Delete rooms hosted by this user (host_id)
+    try {
+      await admin.from('study_rooms').delete().eq('host_id', userId);
+    } catch { }
 
     // 2. Reset profile to a completely fresh account state while preserving Pro subscription
     const placeholderUsername = `scholar_${String(userId).replace(/-/g, '').slice(0, 8)}`;
@@ -120,6 +144,8 @@ export async function POST(req: NextRequest) {
       rank_badge: 'bronze-1',
       last_season_rank: null,
       last_streak_bonus_date: null,
+      last_reset_month: null,
+      username_updated_at: null,
     };
 
     const { error: updateErr } = await admin
@@ -166,6 +192,8 @@ export async function POST(req: NextRequest) {
         ['rank_badge', 'bronze-1'],
         ['last_season_rank', null],
         ['last_streak_bonus_date', null],
+        ['last_reset_month', null],
+        ['username_updated_at', null],
       ];
       for (const [col, val] of optionalEntries) {
         await admin.from('profiles').update({ [col]: val }).eq('id', userId);
@@ -175,7 +203,6 @@ export async function POST(req: NextRequest) {
     try {
       await (admin as any).auth?.admin?.updateUserById?.(userId, {
         user_metadata: {
-          ...(user.user_metadata || {}),
           is_onboarded: false,
           onboarding_done: false,
           study_mode: null,

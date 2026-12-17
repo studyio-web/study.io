@@ -1,6 +1,8 @@
 import { UserProfile, Subject } from '../types';
 import { resolveScholarName, resolveScholarHandle } from './scholarIdentity';
 import { db } from './db';
+import { Capacitor } from '@capacitor/core';
+import { Preferences } from '@capacitor/preferences';
 
 export interface CachedUserState {
   userId?: string;
@@ -300,6 +302,24 @@ export async function clearDeviceAccountCache(previousUserId?: string): Promise<
         db.leaderboard?.clear(),
         db.outbox?.clear(),
       ]);
+    }
+  } catch {}
+
+  try {
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+      const { keys } = await Preferences.keys();
+      for (const k of keys || []) {
+        if (k !== 'studyio_persistent_device_id') {
+          await Preferences.remove({ key: k }).catch(() => {});
+        }
+      }
+    }
+  } catch {}
+
+  try {
+    if (typeof caches !== 'undefined') {
+      const cacheNames = await caches.keys();
+      await Promise.allSettled(cacheNames.map((name) => caches.delete(name)));
     }
   } catch {}
 

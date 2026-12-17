@@ -1912,72 +1912,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.getItem('timer-is-active') === 'true' ||
         localStorage.getItem('studyio_timer_seconds') !== null;
       if (isUltra || isTimerActive) {
-        alert('Cannot delete focus data while in Ultra Strict Mode or while focus timer is active.');
+        alert('Cannot delete account while in Ultra Strict Mode or while focus timer is active.');
         return;
       }
     }
 
-    setIsLoading(true);
     const supabase = getSupabase();
 
     try {
-      const resetProfile: UserProfile = {
-        ...user,
-        totalStudySeconds: 0,
-        total_study_seconds: 0,
-        totalFocusMinutes: 0,
-        total_focus_minutes: 0,
-        xp: 0,
-        lifetimeXp: 0,
-        lifetime_xp: 0,
-        level: 1,
-        streakDays: 0,
-        seasonRp: 0,
-        rp: 0,
-        season_base_rp: 0,
-        carryoverRp: 0,
-        carryover_rp: 0,
-        rank_title: 'BRONZE I',
-        last_streak_bonus_date: undefined,
-      };
-      // Reset React state & local caches immediately so no in-flight refetch resurrects old level/XP
-      setUser(resetProfile);
-      clearRankCache(user?.id);
-      clearRankCache();
-      clearCachedStreak(user?.id);
-      clearCachedUserState(user?.id);
-      clearCachedUserState();
-
-      if (typeof window !== 'undefined') {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (!key) continue;
-          if (
-            key.startsWith('studyio_') ||
-            key.startsWith('study_io_') ||
-            key.startsWith('studypulse_') ||
-            key.startsWith('has_seen_recap_') ||
-            key.startsWith('timer-') ||
-            key === 'last_seen_level' ||
-            key === 'last_daily_boost_date'
-          ) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-      }
-
-      if (db) {
-        await Promise.allSettled([
-          db.tasks?.clear(),
-          db.sessions?.clear(),
-          db.profile?.clear(),
-          db.leaderboard?.clear(),
-          db.outbox?.clear(),
-        ]);
-      }
-
       let accessToken = '';
       if (supabase) {
         const { data: { session } } = await supabase.auth.getSession();
@@ -1985,6 +1927,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (user.id && !user.id.startsWith('guest') && !user.id.startsWith('user-scholar')) {
+        // 1. Delete ALL account data on the server first (preserving Pro subscription if active)
+        const res = await fetch('/api/profile/reset-focus-data', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+          body: JSON.stringify({ confirmation: "I know what I'm doing" }),
+        });
+
+        if (!res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          throw new Error(payload?.error || 'Failed to delete account data');
+        }
+
+        // 2. Wipe auth user_metadata on the client session as well
         if (supabase) {
           await supabase.auth.updateUser({
             data: {
@@ -1998,36 +1956,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               levelTitle: 'Novice Scholar',
             },
           }).catch(() => {});
-        }
 
-        const res = await fetch('/api/profile/reset-focus-data', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          },
-          body: JSON.stringify({ confirmation: "I know what I'm doing" }),
-        });
-
-        if (!res.ok) {
-          const payload = await res.json().catch(() => ({}));
-          throw new Error(payload?.error || 'Failed to delete focus data');
-        }
-
-        if (supabase) {
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
         }
       }
 
+      // 3. Wipe ALL device storage, phone Preferences, IndexedDB, CacheStorage, and cookies
+      // strictly AFTER server deletion so no mounted UI effect can re-persist old state.
       await clearDeviceAccountCache(user?.id);
-      setUser(INITIAL_USER);
-      setIsAuthenticated(false);
-      setIsLoading(false);
-      window.location.href = '/';
+      clearRankCache(user?.id);
+      clearRankCache();
+      clearCachedStreak(user?.id);
+      clearPushTokenOnLogout(user?.id);
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+      } catch {}
+
+      if (db) {
+        await Promise.allSettled([
+          db.tasks?.clear(),
+          db.subjects?.clear(),
+          db.sessions?.clear(),
+          db.profile?.clear(),
+          db.leaderboard?.clear(),
+          db.outbox?.clear(),
+        ]);
+      }
+
+      window.location.replace('/');
     } catch (err: any) {
-      console.error('Focus data reset failed:', err);
-      alert(err?.message || 'Failed to delete focus data. Please try again.');
-      setIsLoading(false);
+      console.error('Account reset failed:', err);
+      throw err;
     }
   }, [user]);
 
