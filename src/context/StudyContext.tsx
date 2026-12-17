@@ -2874,15 +2874,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             });
 
             // Baseline sync for Supabase sessions to guarantee no false level-up on login
-            const isWrenUser = user.username === 'wren' || user.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
             const focusTimeXP = Math.floor(realTotalSeconds / 60) * 10;
-            const currentLifetimeXP = isWrenUser ? 35500 : Math.max(
+            const currentLifetimeXP = Math.max(
               Number(userRef.current?.lifetime_xp ?? 0),
               Number(userRef.current?.lifetimeXp ?? 0),
               Number(userRef.current?.xp ?? 0),
               focusTimeXP
             );
-            const computedLevel = isWrenUser ? 15 : Math.max(
+            const computedLevel = Math.max(
               getLevelFromLifetimeXP(currentLifetimeXP),
               Number(user.level || 1)
             );

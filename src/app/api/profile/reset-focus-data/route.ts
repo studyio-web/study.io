@@ -83,8 +83,8 @@ export async function POST(req: NextRequest) {
 
     const userId = user.id;
 
-    // 1. Delete user's focus sessions, active timer, goals, tasks, and custom subjects
-    const tablesToPurge = ['study_sessions', 'active_sessions', 'focus_goals', 'todos', 'subjects'];
+    // 1. Delete user's focus sessions, active timer, goals, tasks, subjects, and room memberships
+    const tablesToPurge = ['study_sessions', 'active_sessions', 'focus_goals', 'todos', 'subjects', 'study_room_members'];
     for (const table of tablesToPurge) {
       const { error } = await admin.from(table).delete().eq('user_id', userId);
       if (error && error.code !== '42P01') {
@@ -92,13 +92,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Reset profile to a fresh account state while preserving Pro subscription
+    // 2. Reset profile to a completely fresh account state while preserving Pro subscription
+    const placeholderUsername = `scholar_${String(userId).replace(/-/g, '').slice(0, 8)}`;
     const fullResetPayload: Record<string, unknown> = {
       is_onboarded: false,
+      onboarding_done: false,
+      intro_completed_at: null,
+      study_mode: null,
+      name: null,
       display_name: null,
-      username: null,
+      username: placeholderUsername,
       avatar_url: null,
       bio: null,
+      daily_goal_hours: 4,
       total_study_seconds: 0,
       xp: 0,
       lifetime_xp: 0,
@@ -140,10 +146,15 @@ export async function POST(req: NextRequest) {
 
       const optionalEntries: [string, unknown][] = [
         ['is_onboarded', false],
+        ['onboarding_done', false],
+        ['intro_completed_at', null],
+        ['study_mode', null],
+        ['name', null],
         ['display_name', null],
-        ['username', null],
+        ['username', placeholderUsername],
         ['avatar_url', null],
         ['bio', null],
+        ['daily_goal_hours', 4],
         ['lifetime_xp', 0],
         ['last_seen_level', 1],
         ['level_title', 'Novice Scholar'],
@@ -166,9 +177,13 @@ export async function POST(req: NextRequest) {
         user_metadata: {
           ...(user.user_metadata || {}),
           is_onboarded: false,
+          onboarding_done: false,
+          study_mode: null,
+          intro_completed_at: null,
           level: 1,
           xp: 0,
           lifetime_xp: 0,
+          levelTitle: 'Novice Scholar',
         },
       });
     } catch { }

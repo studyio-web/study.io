@@ -491,9 +491,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           Number(profile?.xp ?? 0),
           focusTimeXP
         );
-        const isWrenUser = profile?.username === 'wren' || authUser.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
-        const calculatedLifetimeXP = isWrenUser ? 35500 : currentLifetimeXP;
-        const calculatedLevel = isWrenUser ? 15 : Math.max(
+        const calculatedLifetimeXP = currentLifetimeXP;
+        const calculatedLevel = Math.max(
           Number(profile?.level ?? 1),
           getLevelFromLifetimeXP(currentLifetimeXP)
         );
@@ -510,7 +509,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCachedStreak(computedStreak, lastStreakStudyDate, authUser.id);
 
         const dbStreak = Number(profile?.streak_days ?? 0);
-        if (computedStreak !== dbStreak || (isWrenUser && profile?.level !== 15)) {
+        if (computedStreak !== dbStreak) {
           needsRepair = true;
         }
 
@@ -621,18 +620,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               totalFocusMinutes: Math.floor(totalStudySeconds / 60),
               total_study_seconds: totalStudySeconds,
               status: prev.status || 'resting',
-              study_mode: (profile.study_mode as StudyMode | null) ?? prev.study_mode ?? null,
-              studyMode: (profile.study_mode as StudyMode | null) ?? prev.studyMode ?? null,
-              intro_completed_at: profile.intro_completed_at ?? prev.intro_completed_at ?? null,
-              introCompletedAt: profile.intro_completed_at ?? prev.introCompletedAt ?? null,
+              study_mode: (profile.study_mode as StudyMode | null) ?? null,
+              studyMode: (profile.study_mode as StudyMode | null) ?? null,
+              intro_completed_at: profile.intro_completed_at ?? null,
+              introCompletedAt: profile.intro_completed_at ?? null,
               createdAt: profile.created_at || prev.createdAt || new Date().toISOString(),
               is_onboarded: profile.is_onboarded ?? prev.is_onboarded,
-              onboarding_done: Boolean(
-                (profile as any).onboarding_done ??
-                authUser.user_metadata?.onboarding_done ??
-                (profile.is_onboarded === true ||
-                  (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
-              ),
+              onboarding_done: profile.is_onboarded === false
+                ? false
+                : Boolean(
+                    (profile as any).onboarding_done ??
+                    authUser.user_metadata?.onboarding_done ??
+                    (profile.is_onboarded === true ||
+                      (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
+                  ),
               username_updated_at: profile.username_updated_at ?? (prev as any).username_updated_at,
               user_metadata: {
                 ...(authUser.user_metadata || {}),
@@ -920,15 +921,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const finalStreak = computedStreak;
           setCachedStreak(finalStreak, lastStreakStudyDate, user.id);
 
-          const isWrenUser = data.username === 'wren' || user.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32';
-          const resolvedLifetimeXP = isWrenUser ? 35500 : Math.max(
+          const resolvedLifetimeXP = Math.max(
             Number(data.lifetime_xp ?? 0),
             Number(data.xp ?? 0),
             Number(prev.lifetime_xp ?? 0),
             Number(prev.xp ?? 0),
             sessionsXP
           );
-          const resolvedLevel = isWrenUser ? 15 : Math.max(
+          const resolvedLevel = Math.max(
             Number(data.level || 1),
             Number(prev.level || 1),
             getLevelFromLifetimeXP(resolvedLifetimeXP)
@@ -936,7 +936,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const resolvedScholarTitle = getScholarTitle(resolvedLevel);
 
           // If database was holding stale values, silently repair it
-          if ((isWrenUser && (Number(data.level || 1) !== 15 || Number(data.lifetime_xp || 0) !== 35500)) || resolvedLevel > Number(data.level || 1) || resolvedLifetimeXP > Number(data.lifetime_xp || 0)) {
+          if (resolvedLevel > Number(data.level || 1) || resolvedLifetimeXP > Number(data.lifetime_xp || 0)) {
             supabase.from('profiles').update({
               level: resolvedLevel,
               lifetime_xp: resolvedLifetimeXP,
@@ -985,18 +985,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             total_focus_minutes: Math.floor(Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)) / 60),
             totalFocusMinutes: Math.floor(Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)) / 60),
             total_study_seconds: Math.max(Number(data.total_study_seconds || 0), sessionsTotalSeconds, Number(prev.totalStudySeconds || 0)),
-            study_mode: (data.study_mode as StudyMode | null) ?? prev.study_mode ?? null,
-            studyMode: (data.study_mode as StudyMode | null) ?? prev.studyMode ?? null,
-            intro_completed_at: data.intro_completed_at ?? prev.intro_completed_at ?? null,
-            introCompletedAt: data.intro_completed_at ?? prev.introCompletedAt ?? null,
+            study_mode: (data.study_mode as StudyMode | null) ?? null,
+            studyMode: (data.study_mode as StudyMode | null) ?? null,
+            intro_completed_at: data.intro_completed_at ?? null,
+            introCompletedAt: data.intro_completed_at ?? null,
             is_onboarded: data.is_onboarded ?? prev.is_onboarded,
-            onboarding_done: Boolean(
-              (data as any).onboarding_done ??
-              prev.onboarding_done ??
-              (prev.user_metadata as any)?.onboarding_done ??
-              (data.is_onboarded === true ||
-                (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
-            ),
+            onboarding_done: data.is_onboarded === false
+              ? false
+              : Boolean(
+                  (data as any).onboarding_done ??
+                  prev.onboarding_done ??
+                  (prev.user_metadata as any)?.onboarding_done ??
+                  (data.is_onboarded === true ||
+                    (cleanHandle && !cleanHandle.toLowerCase().startsWith('scholar')))
+                ),
             username_updated_at: data.username_updated_at ?? (prev as any).username_updated_at,
             user_metadata: {
               ...(prev.user_metadata || {}),
@@ -1952,18 +1954,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const key = localStorage.key(i);
           if (!key) continue;
           if (
-            key.startsWith('studyio_sessions') ||
-            key.startsWith('studyio_todos') ||
-            key.startsWith('studyio_goals') ||
-            key.startsWith('studyio_timer') ||
-            key.startsWith('studyio_daily_') ||
-            key.startsWith('studyio_rank') ||
-            key.startsWith('studyio_cached_user_state') ||
-            key.startsWith('study_io_subjects_') ||
-            key.startsWith('study_io_selected_subject_') ||
+            key.startsWith('studyio_') ||
+            key.startsWith('study_io_') ||
             key.startsWith('studypulse_') ||
             key.startsWith('has_seen_recap_') ||
-            key === 'timer-is-active'
+            key.startsWith('timer-') ||
+            key === 'last_seen_level' ||
+            key === 'last_daily_boost_date'
           ) {
             keysToRemove.push(key);
           }
@@ -1988,6 +1985,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (user.id && !user.id.startsWith('guest') && !user.id.startsWith('user-scholar')) {
+        if (supabase) {
+          await supabase.auth.updateUser({
+            data: {
+              is_onboarded: false,
+              onboarding_done: false,
+              study_mode: null,
+              intro_completed_at: null,
+              level: 1,
+              xp: 0,
+              lifetime_xp: 0,
+              levelTitle: 'Novice Scholar',
+            },
+          }).catch(() => {});
+        }
+
         const res = await fetch('/api/profile/reset-focus-data', {
           method: 'POST',
           headers: {
@@ -2001,10 +2013,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const payload = await res.json().catch(() => ({}));
           throw new Error(payload?.error || 'Failed to delete focus data');
         }
+
+        if (supabase) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        }
       }
 
+      await clearDeviceAccountCache(user?.id);
+      setUser(INITIAL_USER);
+      setIsAuthenticated(false);
       setIsLoading(false);
-      window.location.href = '/dashboard';
+      window.location.href = '/';
     } catch (err: any) {
       console.error('Focus data reset failed:', err);
       alert(err?.message || 'Failed to delete focus data. Please try again.');

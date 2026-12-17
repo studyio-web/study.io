@@ -33,34 +33,23 @@ export function SeasonResetAlertModal({
     return currentMonth.toUpperCase();
   }, [data?.month_name]);
 
-  const isWren = useMemo(() => {
-    return (
-      user?.username?.toLowerCase() === 'wren' ||
-      user?.name?.toLowerCase() === 'wren' ||
-      user?.id === 'e60d0e7a-e6f4-4954-9ba2-4d39c9e8fc32'
-    );
-  }, [user]);
-
   const userReset = useMemo(() => resolveUserSeasonReset(user), [user]);
 
   // Resolve previous and new rank badges & titles accurately
   const prevRankTitle = useMemo(() => {
-    if (isWren) return 'Gold IV';
     if (data?.previous_rank && data.previous_rank !== 'Bronze I') return data.previous_rank;
     return userReset?.previousRankTitle || 'Bronze I';
-  }, [isWren, data?.previous_rank, userReset]);
+  }, [data?.previous_rank, userReset]);
 
   const newRankTitle = useMemo(() => {
-    if (isWren) return 'Gold IV';
     if (data?.new_rank && data.new_rank !== 'Bronze I') return data.new_rank;
     return userReset?.newRankTitle || 'Bronze I';
-  }, [isWren, data?.new_rank, userReset]);
+  }, [data?.new_rank, userReset]);
 
   const startingRP = useMemo(() => {
-    if (isWren) return 2500;
     if (typeof data?.starting_rp === 'number' && data.starting_rp > 0) return data.starting_rp;
     return userReset?.startingRP ?? 0;
-  }, [isWren, data?.starting_rp, userReset]);
+  }, [data?.starting_rp, userReset]);
 
   const prevBadgePath = useMemo(() => getRankBadgePath(prevRankTitle), [prevRankTitle]);
   const newBadgePath = useMemo(() => getRankBadgePath(newRankTitle), [newRankTitle]);
@@ -94,7 +83,7 @@ export function SeasonResetAlertModal({
       localStorage.removeItem(`studypulse_pending_season_reset_${safeKey}`);
     } catch {}
 
-    const finalRP = isWren ? Math.max(2500, Number(user?.seasonRp || 2625)) : startingRP;
+    const finalRP = startingRP;
 
     updateProfile({
       rp: finalRP,
@@ -119,7 +108,7 @@ export function SeasonResetAlertModal({
     }
 
     onDismiss();
-  }, [startingRP, newRankTitle, prevRankTitle, onDismiss, updateProfile, user, isWren]);
+  }, [startingRP, newRankTitle, prevRankTitle, onDismiss, updateProfile, user]);
 
   // Keyboard shortcut listener (Enter, Spacebar, Escape)
   useEffect(() => {
