@@ -175,7 +175,6 @@ export async function POST(req: NextRequest) {
 
     const updatePayload: Record<string, any> = {
       streak_restored_dates: mergedDates,
-      updated_at: new Date().toISOString(),
     };
     if (typeof body?.restoredStreak === 'number' && Number.isFinite(body.restoredStreak)) {
       updatePayload.streak_days = Math.max(0, Math.round(body.restoredStreak));
@@ -185,13 +184,15 @@ export async function POST(req: NextRequest) {
       const res = await client.from('profiles').update(updatePayload).eq('id', user.id);
       if (
         res.error &&
-        (res.error.code === '42703' || res.error.message?.toLowerCase().includes('streak_restored_dates'))
+        (res.error.code === '42703' ||
+          res.error.code === 'PGRST204' ||
+          res.error.message?.toLowerCase().includes('streak_restored_dates'))
       ) {
         // Column not yet migrated in DB; still update streak_days if provided
         if (updatePayload.streak_days !== undefined) {
           return client
             .from('profiles')
-            .update({ streak_days: updatePayload.streak_days, updated_at: updatePayload.updated_at })
+            .update({ streak_days: updatePayload.streak_days })
             .eq('id', user.id);
         }
         return { data: null, error: null };
