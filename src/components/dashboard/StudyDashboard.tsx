@@ -148,6 +148,11 @@ export function StudyDashboard() {
         handleTabChange(targetTab as NavTabType);
       }
     };
+    const initialNativeTab = (window as any).__STUDYIO_INITIAL_TAB__;
+    if (initialNativeTab && ['timer', 'tasks', 'analytics', 'leaderboard', 'settings', 'rooms', 'timetable'].includes(initialNativeTab)) {
+      delete (window as any).__STUDYIO_INITIAL_TAB__;
+      handleTabChange(initialNativeTab as NavTabType);
+    }
     window.addEventListener('studyio:navigate-tab', handleNavEvent);
     const cleanupNative = setupNotificationListeners((tab) => {
       if (['timer', 'tasks', 'analytics', 'leaderboard', 'settings', 'rooms', 'timetable'].includes(tab)) {

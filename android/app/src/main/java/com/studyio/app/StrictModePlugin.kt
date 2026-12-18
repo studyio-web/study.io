@@ -758,6 +758,34 @@ class StrictModePlugin : Plugin() {
         }
     }
 
+    @PluginMethod
+    fun syncWidgetData(call: PluginCall) {
+        val todaySeconds = call.getInt("todaySeconds") ?: 0
+        val streakDays = call.getInt("streakDays") ?: 0
+        val isStudying = call.getBoolean("isStudying") ?: false
+        val isPaused = call.getBoolean("isPaused") ?: false
+        val todosJson = call.getString("todosJson")
+        val todoCompleted = call.getInt("todoCompleted") ?: 0
+        val todoTotal = call.getInt("todoTotal") ?: 0
+
+        try {
+            StudyWidgetHelper.saveState(
+                context = context,
+                todaySeconds = todaySeconds,
+                streakDays = streakDays,
+                isStudying = isStudying,
+                isPaused = isPaused,
+                todosJson = todosJson,
+                todoCompleted = todoCompleted,
+                todoTotal = todoTotal
+            )
+            call.resolve(JSObject().apply { put("updated", true) })
+        } catch (e: Exception) {
+            Log.w(TAG, "syncWidgetData failed", e)
+            call.resolve(JSObject().apply { put("updated", false) })
+        }
+    }
+
     private fun drawableToBase64(drawable: Drawable): String? {
         return try {
             val width = 48

@@ -61,7 +61,7 @@ import { enqueueSyncEvent, subscribeSyncOutbox, flushSyncOutbox, registerAutoSyn
 import { calculateNonOverlappingSeconds, calculateNonOverlappingSecondsInRange } from '../lib/nonOverlappingTime';
 import { notify, initNotificationChannels, requestNotificationPermission as requestNotifyPermission } from '../lib/notifications';
 import { isNativeAndroid, TimerNotification } from '../lib/timerNotificationPlugin';
-import { isStrictModeSupported } from '../lib/strictModePlugin';
+import { isStrictModeSupported, StrictMode } from '../lib/strictModePlugin';
 import {
   resolveLocalUltraStrictPreference,
   resolveUltraStrictForSessionStart,
@@ -2124,6 +2124,36 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     return () => clearInterval(checkpointInterval);
   }, [isStudying, isPaused, realtimeUserId, user?.id]);
+
+  // Sync home-screen Android widgets when today's minutes, streak, todos, or study state changes
+  const widgetTodayMinutes = Math.floor((getTodayTotalSeconds ? getTodayTotalSeconds() : 0) / 60);
+  const widgetTodoSummary = useMemo(() => {
+    const list = Array.isArray(todos) ? todos : [];
+    const total = list.length;
+    const completed = list.filter((t) => t?.completed).length;
+    const activeTop4 = list
+      .filter((t) => t && !t.completed && t.title)
+      .slice(0, 4)
+      .map((t) => ({ title: t.title, priority: t.priority || 'medium' }));
+    return {
+      total,
+      completed,
+      todosJson: JSON.stringify(activeTop4),
+    };
+  }, [todos]);
+
+  useEffect(() => {
+    if (!isStrictModeSupported()) return;
+    void StrictMode.syncWidgetData({
+      todaySeconds: widgetTodayMinutes * 60,
+      streakDays: Math.max(0, Number(user?.streakDays ?? 0)),
+      isStudying: Boolean(isStudying),
+      isPaused: Boolean(isPaused),
+      todosJson: widgetTodoSummary.todosJson,
+      todoCompleted: widgetTodoSummary.completed,
+      todoTotal: widgetTodoSummary.total,
+    }).catch(() => { });
+  }, [widgetTodayMinutes, user?.streakDays, isStudying, isPaused, widgetTodoSummary]);
 
   // Paused session auto-close: if paused longer than 24 hours, auto-close and save
   useEffect(() => {

@@ -272,6 +272,32 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </receiver>
+
+        <!-- Home Screen Widget: To-Do List (4x2) -->
+        <receiver
+            android:name=".StudyTodoWidgetProvider"
+            android:exported="true"
+            android:label="study.io To Do List">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_study_todo_info" />
+        </receiver>
+
+        <!-- Home Screen Widget: Compact Streak & Today (2x1) -->
+        <receiver
+            android:name=".StudyCompactWidgetProvider"
+            android:exported="true"
+            android:label="study.io Compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_study_compact_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->

@@ -51,6 +51,7 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean serveNativeShellSnapshot = false;
     private volatile boolean isShowingOfflineFallback = false;
     private String pendingAlarmScript = null;
+    private String pendingTabNavigation = null;
     private long appLaunchTime = 0;
 
     private static final String OFFLINE_FALLBACK_HTML =
@@ -624,6 +625,20 @@ public class MainActivity extends BridgeActivity {
                             );
                         }
                     });
+                    if (pendingTabNavigation != null) {
+                        final String tab = pendingTabNavigation;
+                        pendingTabNavigation = null;
+                        final String navScript =
+                            "window.__STUDYIO_INITIAL_TAB__ = '" + tab + "';" +
+                            "window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: '" + tab + "' } }));";
+                        runOnUiThread(() -> {
+                            if (getBridge() != null && getBridge().getWebView() != null) {
+                                WebView wv = getBridge().getWebView();
+                                wv.evaluateJavascript(navScript, null);
+                                wv.postDelayed(() -> wv.evaluateJavascript(navScript, null), 400);
+                            }
+                        });
+                    }
                     if (pendingAlarmScript != null) {
                         final String script = pendingAlarmScript;
                         pendingAlarmScript = null;
@@ -713,6 +728,9 @@ public class MainActivity extends BridgeActivity {
         notifyTimerForegroundState(true);
 
         clearAlarmWindowFlags();
+        try {
+            StudyWidgetHelper.INSTANCE.updateAllWidgets(getApplicationContext());
+        } catch (Exception ignored) {}
 
         cookieFlushExecutor.execute(() -> {
             try {
@@ -733,6 +751,9 @@ public class MainActivity extends BridgeActivity {
 
     public void applyAlarmWindowFlags() {
         clearAlarmWindowFlags();
+        try {
+            StudyWidgetHelper.INSTANCE.updateAllWidgets(getApplicationContext());
+        } catch (Exception ignored) {}
     }
 
     public void clearAlarmWindowFlags() {
@@ -810,13 +831,18 @@ public class MainActivity extends BridgeActivity {
 
         if (intent.hasExtra("tab")) {
             String tab = intent.getStringExtra("tab");
-            if (tab != null && getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().post(() -> {
-                    getBridge().getWebView().evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: '" + tab + "' } }));",
-                        null
-                    );
-                });
+            if (tab != null) {
+                String cleanTab = tab.replace("'", "");
+                if (isWebLoaded && getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().post(() -> {
+                        getBridge().getWebView().evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: '" + cleanTab + "' } }));",
+                            null
+                        );
+                    });
+                } else {
+                    pendingTabNavigation = cleanTab;
+                }
             }
         }
 

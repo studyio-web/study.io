@@ -46,6 +46,15 @@ export interface StrictModePlugin {
     errorCode?: number;
     reason?: string;
   }>;
+  syncWidgetData(options: {
+    todaySeconds: number;
+    streakDays: number;
+    isStudying: boolean;
+    isPaused: boolean;
+    todosJson?: string;
+    todoCompleted?: number;
+    todoTotal?: number;
+  }): Promise<{ updated: boolean }>;
 }
 
 const NativeStrictMode = registerPlugin<StrictModePlugin>('StrictMode', {
@@ -69,6 +78,7 @@ const NativeStrictMode = registerPlugin<StrictModePlugin>('StrictMode', {
     syncStrictConfig: async () => {},
     blockAppDirect: async () => {},
     verifyDeviceCredential: async () => ({ verified: true }),
+    syncWidgetData: async () => ({ updated: false }),
   },
 });
 
