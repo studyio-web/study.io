@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONArray
@@ -58,9 +60,12 @@ object StudyWidgetHelper {
         if (todosJson != null) {
             editor.putString(KEY_TODO_ITEMS, todosJson)
         }
-        editor.apply()
+        editor.commit()
 
-        updateAllWidgets(context)
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.post {
+            updateAllWidgets(context)
+        }
     }
 
     fun loadState(context: Context): WidgetState {

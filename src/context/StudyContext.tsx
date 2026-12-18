@@ -2133,7 +2133,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     const completed = list.filter((t) => t?.completed).length;
     const activeTop4 = list
       .filter((t) => t && !t.completed && t.title)
-      .slice(0, 4)
+      .slice(-4)
+      .reverse()
       .map((t) => ({ title: t.title, priority: t.priority || 'medium' }));
     return {
       total,
