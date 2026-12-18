@@ -624,36 +624,17 @@ export function Navbar({
           {/* Right Action Bar */}
           <div className="flex items-center gap-1.5 sm:gap-3">
 
-            {/* Upgrade Header Link (Free users) or Pro Badge (Premium users) */}
-            {!isPremium ? (
+            {/* Upgrade Header Link (Free users only; Pro users display crown badge on avatar) */}
+            {!isPremium && (
               <Link
                 href="/premium"
                 prefetch={true}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-xs font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-sm select-none flex-shrink-0"
-                style={{
-                  background: PREMIUM_GOLD_GRADIENT,
-                  boxShadow: `0 0 10px ${PREMIUM_GOLD_GLOW}`,
-                }}
-                title="Upgrade to Premium"
-                aria-label="Upgrade to Premium"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-xs font-hud font-bold tracking-wider uppercase border border-[#E6C15A]/45 bg-[#E6C15A]/10 text-[#E6C15A] hover:bg-[#E6C15A]/20 active:scale-95 transition-all select-none flex-shrink-0"
+                title="Upgrade to Pro"
+                aria-label="Upgrade to Pro"
               >
-                <ProCrown size={16} variant="mono" />
+                <ProCrown size={15} />
                 <span className="hidden sm:inline">UPGRADE</span>
-              </Link>
-            ) : (
-              <Link
-                href="/premium"
-                prefetch={true}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-xs font-hud font-bold tracking-wider uppercase text-[#1A1405] hover:opacity-95 active:scale-95 transition-all shadow-sm select-none flex-shrink-0"
-                style={{
-                  background: PREMIUM_GOLD_GRADIENT,
-                  boxShadow: `0 0 10px ${PREMIUM_GOLD_GLOW}`,
-                }}
-                title="Premium Active — Click to view membership status"
-                aria-label="Premium Active"
-              >
-                <ProCrown size={16} variant="mono" />
-                <span className="hidden sm:inline">PRO</span>
               </Link>
             )}
 
@@ -813,11 +794,20 @@ export function Navbar({
                 )}
               </div>
 
-              {/* Online/Studying status in DP's down right corner */}
-              <span
-                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--surface)] z-20 ${isStudying ? 'bg-primary animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
-                  }`}
-              />
+              {/* Pro Crown badge (for Pro users) or Online/Studying status dot (for Free users) in avatar's bottom-right corner */}
+              {isPremium ? (
+                <span
+                  title="Pro Member"
+                  className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--surface)] border border-[#E6C15A]/60 flex items-center justify-center z-20 shadow-sm"
+                >
+                  <ProCrown size={10} />
+                </span>
+              ) : (
+                <span
+                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--surface)] z-20 ${isStudying ? 'bg-primary animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
+                    }`}
+                />
+              )}
             </div>
 
             {/* User Identity & Level Display */}
