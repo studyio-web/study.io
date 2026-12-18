@@ -2126,22 +2126,49 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [isStudying, isPaused, realtimeUserId, user?.id]);
 
   // Sync home-screen Android widgets when today's minutes, streak, todos, or study state changes
+  const [dailyTodosSyncTick, setDailyTodosSyncTick] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleTodosUpdated = () => setDailyTodosSyncTick((c) => c + 1);
+    window.addEventListener('studypulse_todos_updated', handleTodosUpdated);
+    return () => window.removeEventListener('studypulse_todos_updated', handleTodosUpdated);
+  }, []);
+
   const widgetTodayMinutes = Math.floor((getTodayTotalSeconds ? getTodayTotalSeconds() : 0) / 60);
   const widgetTodoSummary = useMemo(() => {
-    const list = Array.isArray(todos) ? todos : [];
+    const activeUid = isAuthenticated && isRealUserAccount(user?.id) ? user!.id : 'guest';
+    let list: any[] = [];
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(getTodoStorageKey(activeUid));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            list = parsed;
+          }
+        }
+      } catch { }
+    }
+    if (list.length === 0 && Array.isArray(todos) && todos.length > 0) {
+      list = todos;
+    }
+
     const total = list.length;
-    const completed = list.filter((t) => t?.completed).length;
+    const completed = list.filter((t) => Boolean(t?.is_completed ?? t?.completed)).length;
     const activeTop4 = list
-      .filter((t) => t && !t.completed && t.title)
+      .filter((t) => t && !Boolean(t.is_completed ?? t.completed) && (t.task || t.title))
       .slice(-4)
       .reverse()
-      .map((t) => ({ title: t.title, priority: t.priority || 'medium' }));
+      .map((t) => ({
+        title: String(t.task || t.title || '').trim(),
+        priority: t.priority || 'medium',
+      }));
     return {
       total,
       completed,
       todosJson: JSON.stringify(activeTop4),
     };
-  }, [todos]);
+  }, [todos, dailyTodosSyncTick, isAuthenticated, user?.id]);
 
   useEffect(() => {
     if (!isStrictModeSupported()) return;
