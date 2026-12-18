@@ -1162,8 +1162,8 @@ export default function ActiveRoom({
         }).catch((err) => console.warn('[ActiveRoom] Send-notification error:', err));
 
         if (roomId) {
-          const hubChannel = supabase.channel(`room_members_hub_${roomId}`);
-          await hubChannel.send({
+          const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
+          await roomChannel.send({
             type: 'broadcast',
             event: 'member_nudged',
             payload: {
@@ -1258,7 +1258,7 @@ export default function ActiveRoom({
             payload: { timestamp: Date.now() },
           });
 
-          const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+          const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
           roomChannel.send({
             type: 'broadcast',
             event: 'room_deleted',
@@ -1431,8 +1431,6 @@ CREATE POLICY "Hosts can update their own study rooms"
   profileRef.current = profile;
 
   const channelRef = useRef<any>(null);
-  const chatChannelRef = useRef<any>(null);
-  const globalHubRef = useRef<any>(null);
   const isSubscribedRef = useRef<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollAdjustRef = useRef<{ prevScrollHeight: number; prevScrollTop: number } | null>(null);
@@ -1540,9 +1538,9 @@ CREATE POLICY "Hosts can update their own study rooms"
     [user?.id]
   );
 
-  // Broadcast current focus telemetry over room chat and global study hub
+  // Broadcast current focus telemetry once on state/subject change over the single room:<room_id> channel
   const sendFocusBroadcast = useCallback(() => {
-    if (!user?.id) return;
+    if (!user?.id || !channelRef.current) return;
     const isRunning = isTimerRunningRef.current;
     const elapsed = elapsedSecondsRef.current;
     const todayTotal = getTodayTotalSecondsRef.current ? getTodayTotalSecondsRef.current() : 0;
@@ -1553,6 +1551,7 @@ CREATE POLICY "Hosts can update their own study rooms"
       user_id: user.id,
       is_studying: isRunning,
       session_seconds: elapsed,
+      accumulated_seconds: elapsed,
       session_start_time: isRunning ? now - (elapsed * 1000) : null,
       base_today_seconds: baseToday,
       today_seconds: todayTotal,
@@ -1561,92 +1560,30 @@ CREATE POLICY "Hosts can update their own study rooms"
       timestamp: now,
     };
 
-    if (chatChannelRef.current) {
-      try {
-        chatChannelRef.current
-          .send({
-            type: 'broadcast',
-            event: 'focus_status_update',
-            payload,
-          })
-          .catch(() => {});
-      } catch (err) {}
-    }
-
-    if (globalHubRef.current) {
-      try {
-        globalHubRef.current
-          .send({
-            type: 'broadcast',
-            event: 'focus_status_update',
-            payload,
-          })
-          .catch(() => {});
-      } catch (err) {}
-    }
+    try {
+      channelRef.current
+        .send({
+          type: 'broadcast',
+          event: 'focus_status_update',
+          payload,
+        })
+        .catch(() => {});
+    } catch {}
   }, [user?.id, isPremium]);
 
-  // Periodic heartbeat broadcast while studying so all peers see live progress (12s is optimal for start_time anchors)
-  useEffect(() => {
-    sendFocusBroadcast();
-    if (!isTimerRunning) return;
-
-    const interval = setInterval(() => {
-      sendFocusBroadcast();
-    }, 12000);
-
-    return () => clearInterval(interval);
-  }, [isTimerRunning, sendFocusBroadcast]);
-
-  // Real-time listener on global study rooms hub to capture focus progress across all tabs
-  useEffect(() => {
-    const supabase = getSupabase();
-    if (!supabase) return;
-
-    const globalHub = supabase.channel('study_rooms_realtime_hub');
-    globalHubRef.current = globalHub;
-
-    globalHub
-      .on('broadcast', { event: 'focus_status_update' }, (payload) => {
-        handleFocusUpdate(payload.payload);
-      })
-      .on('broadcast', { event: 'ping_focus_status' }, () => {
-        if (isTimerRunningRef.current) {
-          sendFocusBroadcast();
-        }
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(globalHub);
-      globalHubRef.current = null;
-    };
-  }, [handleFocusUpdate, sendFocusBroadcast]);
-
-  // On mount, ask other peers for their active focus status
+  // On mount, ask other peers in this room for their active focus status once
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (chatChannelRef.current) {
+      if (channelRef.current) {
         try {
-          chatChannelRef.current
+          channelRef.current
             .send({
               type: 'broadcast',
               event: 'ping_focus_status',
               payload: { requester_id: user?.id },
             })
             .catch(() => {});
-        } catch (err) {}
-      }
-      if (globalHubRef.current) {
-        try {
-          globalHubRef.current
-            .send({
-              type: 'broadcast',
-              event: 'ping_focus_status',
-              payload: { requester_id: user?.id },
-            })
-            .catch(() => {});
-        } catch (err) {}
+        } catch {}
       }
     }, 400);
 
@@ -1920,91 +1857,32 @@ CREATE POLICY "Hosts can update their own study rooms"
   useEffect(() => {
     fetchRoomMembers();
 
-    // 10-second polling interval to keep active sessions and member changes in sync
-    const interval = setInterval(() => {
-      fetchRoomMembers();
-    }, 10000);
-
-    return () => clearInterval(interval);
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        fetchRoomMembers();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [fetchRoomMembers]);
 
-  // Real-time listener for room member changes and study room updates
+  // Single live channel per room: room:<room_id>
+  // Combines Presence (who currently has the room open) + Broadcast (instant start/pause/resume/finish/subject, chat, room events)
+  // No global channel and no postgres_changes.
   useEffect(() => {
-    const supabase = getSupabase();
-    if (!supabase || !roomId) return;
-
-    const hubChannel = supabase.channel(`room_members_hub_${roomId}`);
-    hubChannel
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${roomId}` },
-        () => {
-          fetchRoomMembers();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'active_sessions' },
-        () => {
-          fetchRoomMembers();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'study_sessions' },
-        () => {
-          fetchRoomMembers();
-        }
-      )
-      .on('broadcast', { event: 'room_changed' }, () => {
-        fetchRoomMembers();
-      })
-      .on('broadcast', { event: 'focus_status_update' }, (payload) => {
-        handleFocusUpdate(payload.payload);
-      })
-      .on('broadcast', { event: 'ping_focus_status' }, () => {
-        if (isTimerRunningRef.current) {
-          sendFocusBroadcast();
-        }
-      })
-      .on('broadcast', { event: 'member_banned' }, (payload: any) => {
-        const bannedId = payload.payload?.userId;
-        const bannedName = payload.payload?.username || 'A scholar';
-        if (bannedId === user?.id) {
-          toast.error('You were banned from this room by the host.');
-          onBack();
-        } else {
-          fetchRoomMembers();
-          fetchMessages();
-        }
-      })
-      .on('broadcast', { event: 'member_unbanned' }, () => {
-        fetchRoomMembers();
-        fetchMessages();
-      })
-      .on('broadcast', { event: 'member_nudged' }, (payload: any) => {
-        handleIncomingNudge(payload.payload);
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(hubChannel);
-    };
-  }, [roomId, fetchRoomMembers, handleFocusUpdate, sendFocusBroadcast, handleIncomingNudge]);
-
-  // Realtime Presence Channel
-  useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !roomId) return;
 
     const supabase = getSupabase();
     if (!supabase) return;
 
     isSubscribedRef.current = false;
 
-    const presenceChannel = supabase.channel(`presence_room_${roomId}`, {
+    const roomChannel = supabase.channel(`room:${roomId}`, {
       config: { presence: { key: `${user.id}_${clientIdRef.current}` } },
     });
-    channelRef.current = presenceChannel;
+    channelRef.current = roomChannel;
 
     const syncPresence = () => {
       if (!channelRef.current) return;
@@ -2057,71 +1935,38 @@ CREATE POLICY "Hosts can update their own study rooms"
       });
     };
 
-    presenceChannel
+    roomChannel
       .on('presence', { event: 'sync' }, syncPresence)
       .on('presence', { event: 'join' }, syncPresence)
       .on('presence', { event: 'leave' }, syncPresence)
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          isSubscribedRef.current = true;
-          try {
-            const isRunning = isTimerRunningRef.current;
-            const elapsed = elapsedSecondsRef.current;
-            const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
-            const baseToday = Math.max(0, todayTotal - (isRunning ? elapsed : 0));
-
-            const myUsername =
-              profileRef.current?.username ||
-              user?.displayName ||
-              user?.email?.split('@')[0] ||
-              getCachedMemberProfile(user.id)?.username ||
-              'Scholar';
-            const myAvatar = resolveAppAvatar(
-              profileRef.current?.avatar_url ||
-              user?.avatarUrl ||
-              (user as any)?.avatar_url ||
-              getCachedMemberProfile(user.id)?.avatar_url,
-              myUsername || user.id
-            );
-
-            await presenceChannel.track({
-              user_id: user.id,
-              client_id: clientIdRef.current,
-              username: myUsername,
-              avatar_url: myAvatar,
-              is_studying: isRunning,
-              session_start_time: isRunning ? Date.now() - (elapsed * 1000) : null,
-              elapsed_seconds: elapsed,
-              base_today_seconds: baseToday,
-              today_seconds: todayTotal,
-              is_premium: isPremium,
-              flair_frame: isPremium ? 'gold' : null,
-            });
-          } catch (err) {
-            console.error('Initial presence track error:', err);
-          }
+      .on('broadcast', { event: 'room_changed' }, () => {
+        fetchRoomMembers();
+      })
+      .on('broadcast', { event: 'focus_status_update' }, (payload) => {
+        handleFocusUpdate(payload.payload);
+      })
+      .on('broadcast', { event: 'ping_focus_status' }, () => {
+        if (isTimerRunningRef.current) {
+          sendFocusBroadcast();
         }
-      });
-
-    // Subscribe to global app-wide presence events managed by StudyContext
-    const handleGlobalPresenceSync = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (Array.isArray(detail)) {
-        setGlobalPresentUsers(detail);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      if (Array.isArray((window as any).__studyioGlobalPresence)) {
-        setGlobalPresentUsers((window as any).__studyioGlobalPresence);
-      }
-      window.addEventListener('studyio:global-presence-sync', handleGlobalPresenceSync);
-    }
-
-    // Switched to Broadcast to bypass RLS streaming blocks
-    const chatChannel = supabase.channel(`chat_room_${roomId}`);
-    chatChannelRef.current = chatChannel;
-
-    chatChannel
+      })
+      .on('broadcast', { event: 'member_banned' }, (payload: any) => {
+        const bannedId = payload.payload?.userId;
+        if (bannedId === user?.id) {
+          toast.error('You were banned from this room by the host.');
+          onBack();
+        } else {
+          fetchRoomMembers();
+          fetchMessages();
+        }
+      })
+      .on('broadcast', { event: 'member_unbanned' }, () => {
+        fetchRoomMembers();
+        fetchMessages();
+      })
+      .on('broadcast', { event: 'member_nudged' }, (payload: any) => {
+        handleIncomingNudge(payload.payload);
+      })
       .on('broadcast', { event: 'new_message' }, (payload) => {
         if (payload?.payload) {
           const rawMsg = payload.payload;
@@ -2227,27 +2072,55 @@ CREATE POLICY "Hosts can update their own study rooms"
           });
         }
       })
-      .on('broadcast', { event: 'focus_status_update' }, (payload) => {
-        handleFocusUpdate(payload.payload);
-      })
-      .on('broadcast', { event: 'ping_focus_status' }, () => {
-        if (isTimerRunningRef.current) {
-          sendFocusBroadcast();
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          isSubscribedRef.current = true;
+          try {
+            const isRunning = isTimerRunningRef.current;
+            const elapsed = elapsedSecondsRef.current;
+            const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
+            const baseToday = Math.max(0, todayTotal - (isRunning ? elapsed : 0));
+
+            const myUsername =
+              profileRef.current?.username ||
+              user?.displayName ||
+              user?.email?.split('@')[0] ||
+              getCachedMemberProfile(user.id)?.username ||
+              'Scholar';
+            const myAvatar = resolveAppAvatar(
+              profileRef.current?.avatar_url ||
+              user?.avatarUrl ||
+              (user as any)?.avatar_url ||
+              getCachedMemberProfile(user.id)?.avatar_url,
+              myUsername || user.id
+            );
+
+            await roomChannel.track({
+              user_id: user.id,
+              client_id: clientIdRef.current,
+              username: myUsername,
+              avatar_url: myAvatar,
+              is_studying: isRunning,
+              session_start_time: isRunning ? Date.now() - (elapsed * 1000) : null,
+              elapsed_seconds: elapsed,
+              base_today_seconds: baseToday,
+              today_seconds: todayTotal,
+              is_premium: isPremium,
+              flair_frame: isPremium ? 'gold' : null,
+            });
+          } catch (err) {
+            console.error('Initial presence track error:', err);
+          }
         }
-      })
-      .subscribe();
+      });
 
     return () => {
       isSubscribedRef.current = false;
-      supabase.removeChannel(presenceChannel);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('studyio:global-presence-sync', handleGlobalPresenceSync);
-      }
-      supabase.removeChannel(chatChannel);
+      roomChannel.untrack().catch(() => {});
+      supabase.removeChannel(roomChannel);
       channelRef.current = null;
-      chatChannelRef.current = null;
     };
-  }, [roomId, user?.id, handleFocusUpdate, sendFocusBroadcast]);
+  }, [roomId, user?.id, fetchRoomMembers, handleFocusUpdate, sendFocusBroadcast, handleIncomingNudge]);
 
   // Update presence status live when timer starts or stops
   useEffect(() => {
@@ -2504,7 +2377,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             });
         }
 
-        const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+        const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
         roomChannel.send({
           type: 'broadcast',
           event: 'member_banned',
@@ -2585,7 +2458,7 @@ CREATE POLICY "Hosts can update their own study rooms"
       }
 
       if (supabase) {
-        const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+        const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
         roomChannel.send({
           type: 'broadcast',
           event: 'room_changed',
@@ -2656,7 +2529,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             });
         }
 
-        const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+        const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
         roomChannel.send({
           type: 'broadcast',
           event: 'member_unbanned',
@@ -2783,9 +2656,9 @@ CREATE POLICY "Hosts can update their own study rooms"
         },
       }).catch((err) => console.warn('[ActiveRoom] Room chat push notification error:', err));
 
-      if (chatChannelRef.current) {
+      if (channelRef.current) {
         try {
-          chatChannelRef.current
+          channelRef.current
             .send({
               type: 'broadcast',
               event: 'new_message',
@@ -3413,7 +3286,7 @@ CREATE POLICY "Hosts can update their own study rooms"
             payload: { timestamp: Date.now() },
           });
 
-          const roomChannel = supabase.channel(`room_members_hub_${roomId}`);
+          const roomChannel = channelRef.current || supabase.channel(`room:${roomId}`);
           roomChannel.send({
             type: 'broadcast',
             event: 'room_changed',

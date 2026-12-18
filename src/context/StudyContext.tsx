@@ -2047,96 +2047,83 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     };
   }, [timerMode, user?.id, realtimeUserId, subjects, selectedSubjectId]);
 
-  // Global app-wide Realtime Presence so Study Rooms see when a member is Online
-  // or Focusing from anywhere in Study.io (even before they enter the room).
-  const globalPresenceChannelRef = useRef<any>(null);
-  const globalPresenceSubscribedRef = useRef(false);
-
-  const trackGlobalPresence = useCallback(() => {
-    const channel = globalPresenceChannelRef.current;
-    if (!channel || !globalPresenceSubscribedRef.current) return;
-    const uid = realtimeUserId || user?.id;
-    if (!uid || !isAuthenticated || uid.startsWith('user-scholar') || uid.startsWith('guest')) return;
-
-    const liveStudying =
-      isStudyingRef.current &&
-      !isPausedRef.current &&
-      !(timerMode === 'pomodoro' && pomodoroPhase === 'shortBreak');
-    const serverNow = getServerNow();
-    const currentElapsed =
-      liveStudying && startTimeRef.current !== null
-        ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
-        : accumulatedSecondsRef.current;
-    const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
-    const baseToday = Math.max(0, todayTotal - (liveStudying ? currentElapsed : 0));
-
-    channel
-      .track({
-        user_id: uid,
-        is_studying: liveStudying,
-        is_paused: isStudyingRef.current && isPausedRef.current,
-        session_start_time: liveStudying ? Date.now() - currentElapsed * 1000 : null,
-        elapsed_seconds: currentElapsed,
-        base_today_seconds: baseToday,
-        today_seconds: todayTotal,
-        updated_at: Date.now(),
-      })
-      .catch(() => { });
-  }, [realtimeUserId, user?.id, isAuthenticated, timerMode, pomodoroPhase, getTodayTotalSeconds]);
+  // Track joined room IDs so timer state changes broadcast directly to each room:<room_id> channel
+  // without any global presence or global broadcast channel.
+  const joinedRoomIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     const uid = realtimeUserId || user?.id;
     if (typeof window === 'undefined' || !isAuthenticated || !uid || uid.startsWith('user-scholar') || uid.startsWith('guest')) {
+      joinedRoomIdsRef.current = [];
       return;
     }
     const supabase = getSupabase();
     if (!supabase) return;
 
-    const presenceKey = `${uid}_${getDeviceId()}`;
-    const channel = supabase.channel('studyio_global_presence', {
-      config: { presence: { key: presenceKey } },
-    });
-    globalPresenceChannelRef.current = channel;
-    globalPresenceSubscribedRef.current = false;
-
-    const syncGlobalPresence = () => {
+    let cancelled = false;
+    const loadJoinedRooms = async () => {
       try {
-        const state = channel.presenceState();
-        const flat = Object.values(state).flat();
-        (window as any).__studyioGlobalPresence = flat;
-        window.dispatchEvent(new CustomEvent('studyio:global-presence-sync', { detail: flat }));
+        const [{ data: memberRows }, { data: hostedRows }] = await Promise.all([
+          supabase.from('room_members').select('room_id').eq('user_id', uid),
+          supabase.from('study_rooms').select('id').eq('host_id', uid),
+        ]);
+        if (cancelled) return;
+        const ids = Array.from(
+          new Set([
+            ...(memberRows || []).map((r: any) => r.room_id),
+            ...(hostedRows || []).map((r: any) => r.id),
+          ].filter(Boolean))
+        );
+        joinedRoomIdsRef.current = ids;
       } catch { }
     };
 
-    channel
-      .on('presence', { event: 'sync' }, syncGlobalPresence)
-      .on('presence', { event: 'join' }, syncGlobalPresence)
-      .on('presence', { event: 'leave' }, syncGlobalPresence)
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          globalPresenceSubscribedRef.current = true;
-          trackGlobalPresence();
-          syncGlobalPresence();
-        }
-      });
-
-    const heartbeat = setInterval(() => {
-      trackGlobalPresence();
-    }, 25000);
-
+    void loadJoinedRooms();
+    const handleRoomsUpdated = () => { void loadJoinedRooms(); };
+    window.addEventListener('studyio:rooms-updated', handleRoomsUpdated);
     return () => {
-      clearInterval(heartbeat);
-      globalPresenceSubscribedRef.current = false;
-      globalPresenceChannelRef.current = null;
-      channel.untrack().catch(() => { });
-      supabase.removeChannel(channel);
+      cancelled = true;
+      window.removeEventListener('studyio:rooms-updated', handleRoomsUpdated);
     };
-  }, [realtimeUserId, user?.id, isAuthenticated, trackGlobalPresence]);
+  }, [realtimeUserId, user?.id, isAuthenticated]);
 
-  // Re-broadcast global presence immediately when timer starts, pauses, resumes, or stops
+  // Periodic 5-minute checkpoint to Supabase active_sessions while studying so progress is never lost
+  // if the phone locks or the app closes unexpectedly.
   useEffect(() => {
-    trackGlobalPresence();
-  }, [isStudying, isPaused, timerMode, pomodoroPhase, trackGlobalPresence]);
+    if (!isStudying || isPaused) return;
+    const uid = realtimeUserId || user?.id;
+    if (!uid || uid.startsWith('user-scholar') || uid.startsWith('guest')) return;
+
+    const FIVE_MINUTES_MS = 5 * 60 * 1000;
+    const checkpointInterval = setInterval(() => {
+      const sid = clientSessionIdRef.current;
+      if (!sid || !isStudyingRef.current || isPausedRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      const serverNow = getServerNow();
+      const liveElapsed = startTimeRef.current !== null
+        ? Math.max(accumulatedSecondsRef.current, Math.floor((serverNow - startTimeRef.current) / 1000))
+        : accumulatedSecondsRef.current;
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (accessTokenRef.current) {
+        headers['Authorization'] = `Bearer ${accessTokenRef.current}`;
+      }
+      void fetch('/api/timer/action', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'checkpoint',
+          session_id: sid,
+          accumulated_seconds: liveElapsed,
+          client_ts: new Date(serverNow).toISOString(),
+          device_id: getDeviceId(),
+        }),
+      }).catch(() => { });
+    }, FIVE_MINUTES_MS);
+
+    return () => clearInterval(checkpointInterval);
+  }, [isStudying, isPaused, realtimeUserId, user?.id]);
 
   // Paused session auto-close: if paused longer than 24 hours, auto-close and save
   useEffect(() => {
@@ -2189,7 +2176,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Broadcast focus status to study rooms hub (cross-device live timer sync removed)
+  // Save active session state to Supabase (start/pause/resume/stop/subject) AND
+  // broadcast once per transition to each joined room:<room_id> channel.
   const syncActiveSessionToDb = useCallback(async (
     status: 'running' | 'paused' | 'stopped',
     extra?: {
@@ -2217,26 +2205,85 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     lastLocalActionRef.current = { timestamp: Date.now(), status };
 
-    try {
-      const hub = supabase.channel('study_rooms_realtime_hub');
-      const elapsed = extra?.accumulatedSeconds || 0;
-      const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
-      const baseToday = Math.max(0, todayTotal - (status === 'running' ? elapsed : 0));
-      hub.send({
-        type: 'broadcast',
-        event: 'focus_status_update',
-        payload: {
-          user_id: uid,
-          is_studying: status === 'running',
-          session_start_time: status === 'running' ? Date.now() - (elapsed * 1000) : null,
-          session_seconds: elapsed,
-          base_today_seconds: baseToday,
-          today_seconds: todayTotal,
-          timestamp: Date.now(),
-        },
-      }).catch(() => { });
-    } catch { }
-  }, [user?.id, realtimeUserId, getTodayTotalSeconds]);
+    const elapsed = Math.max(0, Number(extra?.accumulatedSeconds ?? accumulatedSecondsRef.current ?? 0));
+    const isStudyingNow = status === 'running';
+    const sessionStartMs = isStudyingNow ? (Date.now() - elapsed * 1000) : null;
+    const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
+    const baseToday = Math.max(0, todayTotal - (isStudyingNow ? elapsed : 0));
+    const sid = extra?.client_session_id || clientSessionIdRef.current || `sess_${uid}_${Date.now()}`;
+    const subjectId = extra?.subjectId !== undefined ? extra.subjectId : (activeSubjectRef.current?.id || null);
+    const isUuid = (id?: string | null) =>
+      typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+    // 1. Persist state in Supabase active_sessions so friends still see "Focusing" when phone is locked
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      if (status === 'stopped') {
+        void supabase
+          .from('active_sessions')
+          .update({
+            status: 'idle',
+            started_at: null,
+            accumulated_seconds: 0,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('user_id', uid)
+          .then(() => { }, () => { });
+      } else {
+        const mappedAction =
+          extra?.action === 'resume'
+            ? 'resume'
+            : status === 'paused'
+              ? 'pause'
+              : 'start';
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (accessTokenRef.current) {
+          headers['Authorization'] = `Bearer ${accessTokenRef.current}`;
+        }
+        void fetch('/api/timer/action', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action: mappedAction,
+            session_id: sid,
+            expected_version: extra?.expectedVersion,
+            event_id: `${mappedAction}_${sid}_${Date.now()}`,
+            client_ts: new Date(getServerNow()).toISOString(),
+            mode: extra?.mode || timerMode,
+            subject_id: isUuid(subjectId) ? subjectId : null,
+            planned_duration_seconds: extra?.targetDuration ?? null,
+            is_ultra: Boolean(extra?.isUltraStrict),
+            device_id: extra?.device_id || getDeviceId(),
+          }),
+        }).catch(() => { });
+      }
+    }
+
+    // 2. Broadcast instant start/pause/resume/finish update to each joined room:<room_id>
+    const payload = {
+      user_id: uid,
+      is_studying: isStudyingNow,
+      session_start_time: sessionStartMs,
+      session_seconds: elapsed,
+      accumulated_seconds: elapsed,
+      base_today_seconds: baseToday,
+      today_seconds: todayTotal,
+      timestamp: Date.now(),
+    };
+
+    for (const rId of joinedRoomIdsRef.current) {
+      try {
+        const roomChannel = supabase.channel(`room:${rId}`);
+        void roomChannel
+          .send({
+            type: 'broadcast',
+            event: 'focus_status_update',
+            payload,
+          })
+          .catch(() => { });
+      } catch { }
+    }
+  }, [user?.id, realtimeUserId, getTodayTotalSeconds, timerMode]);
 
   useEffect(() => {
     syncActiveSessionToDbRef.current = syncActiveSessionToDb;
@@ -2579,32 +2626,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setIsSyncConnected(true);
     activeChannelRef.current = null;
 
-    // Listen on study_rooms_realtime_hub for pings from room members (study rooms feature retained)
-    const hub = supabase.channel('study_rooms_realtime_hub');
-    hub.on('broadcast', { event: 'ping_focus_status' }, () => {
-      if (isStudying && !isPaused && startTimeRef.current !== null) {
-        const elapsed = Math.max(0, Math.floor((getServerNow() - startTimeRef.current) / 1000));
-        const todayTotal = getTodayTotalSeconds ? getTodayTotalSeconds() : 0;
-        const baseToday = Math.max(0, todayTotal - elapsed);
-        hub.send({
-          type: 'broadcast',
-          event: 'focus_status_update',
-          payload: {
-            user_id: userId,
-            is_studying: true,
-            session_start_time: startTimeRef.current,
-            session_seconds: elapsed,
-            base_today_seconds: baseToday,
-            today_seconds: todayTotal,
-            timestamp: Date.now(),
-          },
-        }).catch(() => { });
-      }
-    }).subscribe();
-
     return () => {
       activeChannelRef.current = null;
-      supabase.removeChannel(hub);
     };
   }, [user?.id]);
 

@@ -15,13 +15,14 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 interface TimerActionRequest {
-  action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm';
+  action: 'start' | 'pause' | 'resume' | 'stop' | 'confirm' | 'checkpoint';
   session_id: string;
   expected_version?: number;
   event_id?: string;
   client_ts?: string;
   mode?: string;
   subject_id?: string | null;
+  accumulated_seconds?: number;
   planned_duration_seconds?: number | null;
   is_ultra?: boolean;
   device_id?: string;
@@ -735,6 +736,30 @@ export async function POST(req: NextRequest) {
       resultPayload = {
         success: true,
         confirmed_until: newConfirmedUntil.toISOString(),
+        session: data,
+      };
+    } else if (action === 'checkpoint') {
+      const updatePatch: Record<string, any> = {
+        updated_at: serverNow.toISOString(),
+      };
+      if (typeof body.accumulated_seconds === 'number' && Number.isFinite(body.accumulated_seconds)) {
+        updatePatch.accumulated_seconds = Math.max(0, Math.floor(body.accumulated_seconds));
+      }
+
+      const { data, error } = await dbClient
+        .from('active_sessions')
+        .update(updatePatch)
+        .eq('user_id', user.id)
+        .eq('status', 'running')
+        .select()
+        .maybeSingle();
+
+      if (error) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      }
+
+      resultPayload = {
+        success: true,
         session: data,
       };
     }

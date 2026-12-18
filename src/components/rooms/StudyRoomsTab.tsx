@@ -648,17 +648,8 @@ CREATE POLICY "Hosts can update their own study rooms"
     };
 
     channel
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'study_rooms' },
-        scheduleLobbyRefresh
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'room_members' },
-        scheduleLobbyRefresh
-      )
       .on('broadcast', { event: 'room_changed' }, scheduleLobbyRefresh)
+      .on('broadcast', { event: 'lobby_update' }, scheduleLobbyRefresh)
       .subscribe();
 
     return () => {
