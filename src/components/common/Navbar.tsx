@@ -794,14 +794,20 @@ export function Navbar({
                 )}
               </div>
 
-              {/* Pro Crown badge (for Pro users) or Online/Studying status dot (for Free users) in avatar's bottom-right corner */}
+              {/* Verified Tick badge on mobile/tablet (< lg) for Pro users; on PC (>= lg) it is beside the name */}
               {isPremium ? (
-                <span
-                  title="Pro Member"
-                  className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--surface)] border border-[#E6C15A]/60 flex items-center justify-center z-20 shadow-sm"
-                >
-                  <ProCrown size={10} />
-                </span>
+                <>
+                  <span
+                    title="Verified Scholar"
+                    className="lg:hidden absolute -bottom-0.5 -right-0.5 flex items-center justify-center z-20"
+                  >
+                    <VerifiedScholarBadge size={14} />
+                  </span>
+                  <span
+                    className={`hidden lg:block absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--surface)] z-20 ${isStudying ? 'bg-primary animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
+                      }`}
+                  />
+                </>
               ) : (
                 <span
                   className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[var(--surface)] z-20 ${isStudying ? 'bg-primary animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
