@@ -681,6 +681,9 @@ export function resolveAccountSeasonCarryover(
   referenceDate: Date = new Date()
 ): number {
   const safeCarryover = Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(rawCarryoverRp || 0)));
+  if (isWrenAccount(user) && getCurrentSeasonId(referenceDate) === '2026-12') {
+    return Math.max(safeCarryover, 2500);
+  }
   if (isJaneAccount(user) && getCurrentSeasonId(referenceDate) === JANE_RESTORATION_SEASON) {
     return Math.max(safeCarryover, JANE_RESTORATION_CARRYOVER_RP);
   }
@@ -698,6 +701,14 @@ export function resolveUserSeasonReset(
   startingRP: number;
 } {
   const currentSeasonId = getCurrentSeasonId(referenceDate);
+  if (isWrenAccount(user) && currentSeasonId === '2026-12') {
+    return {
+      previousRankTitle: 'GOLD IV',
+      previousRP: 2500,
+      newRankTitle: 'GOLD IV',
+      startingRP: 2500,
+    };
+  }
   if (isJaneAccount(user) && currentSeasonId === JANE_RESTORATION_SEASON) {
     return {
       previousRankTitle: 'SILVER III',

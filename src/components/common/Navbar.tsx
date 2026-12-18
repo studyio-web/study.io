@@ -38,7 +38,7 @@ import { HelpFeedbackModal } from './HelpFeedbackModal';
 import toast from 'react-hot-toast';
 
 import { Logo } from '../Logo';
-import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak, MAX_PRO_STREAK_RESTORES, getRestorableStreakInfo, getStoredRestoredStreakDates, setStoredRestoredStreakDates } from '../../lib/mockData';
+import { calculateStreak, getCachedStreak, getEffectiveStreakStudyDates, getLastStreakStudyDate, getTodayDateString, setCachedStreak, MAX_PRO_STREAK_RESTORES, getMonthlyRestoresRemaining, getRestorableStreakInfo, getStoredRestoredStreakDates, setStoredRestoredStreakDates } from '../../lib/mockData';
 import { getSupabase } from '../../lib/supabase';
 import { buildCurrentMonthCalendar } from '../../lib/streakInfo';
 import { StreakInfoPopover } from './StreakInfoPopover';
@@ -84,7 +84,7 @@ const StreakBadge = React.memo(
               ? 'border-[#E6C15A]/45 hover:border-[#E6C15A]/70'
               : 'border-[var(--border)] hover:border-white/20'
         }`}
-        title={hasRestorable ? `${streak} Day Streak • Free Pro Restore Available` : `${streak} Day Streak`}
+        title={hasRestorable ? `${streak} Day Streak • Pro Streak Restore Available` : `${streak} Day Streak`}
       >
         <Flame
           className={`w-4 h-4 shrink-0 ${streak >= 1 ? 'text-orange-500' : 'text-zinc-500 opacity-50'}`}
@@ -306,7 +306,7 @@ export function Navbar({
     return getStoredRestoredStreakDates(user?.id);
   }, [user?.streak_restored_dates, user?.id]);
 
-  const restoresRemaining = Math.max(0, MAX_PRO_STREAK_RESTORES - restoredStreakDates.length);
+  const restoresRemaining = getMonthlyRestoresRemaining(restoredStreakDates);
 
   const {
     streak: displayStreak,
@@ -359,7 +359,7 @@ export function Navbar({
   const handleRestoreStreak = useCallback(async () => {
     if (!isPremium || !restorableStreak?.canRestore || isRestoringStreak) return;
     if (restoresRemaining < restorableStreak.restoresNeeded) {
-      toast.error('No free Pro streak restores remaining.');
+      toast.error('No Pro streak restores remaining this month.');
       return;
     }
 

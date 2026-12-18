@@ -237,6 +237,22 @@ export function calculateStreak(
 
 export const MAX_PRO_STREAK_RESTORES = 2;
 
+export function getMonthlyRestoresUsed(
+  restoredDates?: string[] | null,
+  now: Date = new Date()
+): number {
+  if (!Array.isArray(restoredDates) || restoredDates.length === 0) return 0;
+  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+  return restoredDates.filter((d) => typeof d === 'string' && d.startsWith(monthPrefix)).length;
+}
+
+export function getMonthlyRestoresRemaining(
+  restoredDates?: string[] | null,
+  now: Date = new Date()
+): number {
+  return Math.max(0, MAX_PRO_STREAK_RESTORES - getMonthlyRestoresUsed(restoredDates, now));
+}
+
 export interface RestorableStreakInfo {
   canRestore: boolean;
   missedDates: string[];
@@ -365,7 +381,7 @@ export function setStoredRestoredStreakDates(dates: string[], userId?: string): 
   try {
     const clean = Array.from(
       new Set(dates.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))
-    ).slice(0, MAX_PRO_STREAK_RESTORES);
+    );
     if (clean.length === 0) {
       localStorage.removeItem(`${RESTORED_STREAK_DATES_KEY}_${userId}`);
     } else {

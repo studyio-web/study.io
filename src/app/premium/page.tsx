@@ -1200,8 +1200,8 @@ function WebPremiumView() {
             </BentoCard>
 
             <BentoCard
-              title="2 Free Streak Restores"
-              caption="Missed a day? Bridge up to 2 missed days and keep your streak alive."
+              title="2 Streak Restores / Month"
+              caption="Missed a day? Bridge up to 2 missed days per month and keep your streak alive."
               className="min-h-[240px] sm:min-h-[260px]"
               isPremium={isPremium}
               href="/dashboard"
@@ -1218,7 +1218,7 @@ function WebPremiumView() {
                   </div>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-[#E6C15A]/15 border border-[#E6C15A]/35 text-[10px] font-mono font-bold text-[#E6C15A] shrink-0">
-                  2 FREE
+                  2 / MONTH
                 </span>
               </div>
             </BentoCard>
@@ -1269,8 +1269,8 @@ function WebPremiumView() {
                 visual: <TimeTravelDemo />,
               },
               {
-                title: '2 Free Streak Restores',
-                caption: 'Missed a day? Restore your lost streak directly from the streak menu—up to 2 free restores included with Pro.',
+                title: '2 Streak Restores / Month',
+                caption: 'Missed a day? Restore your lost streak directly from the streak menu—2 restores per month included with Pro.',
                 visual: (
                   <div className="w-full max-w-md rounded-2xl border border-[#E6C15A]/30 bg-[#0D1017]/90 p-5 shadow-2xl space-y-3">
                     <div className="flex items-center justify-between">
@@ -1278,7 +1278,7 @@ function WebPremiumView() {
                         <ShieldCheck className="w-4 h-4" />
                         Pro Streak Restore
                       </span>
-                      <span className="text-[11px] font-mono font-semibold text-[#E6C15A]">2/2 free left</span>
+                      <span className="text-[11px] font-mono font-semibold text-[#E6C15A]">2/2 this month</span>
                     </div>
                     <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
                       <div className="flex items-center gap-2.5">

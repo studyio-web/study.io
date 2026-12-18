@@ -312,7 +312,7 @@ export function StreakInfoPopover({
                   <span>Restore {restorableStreak.previousStreak}-day streak</span>
                 </div>
                 <span className="text-[11px] font-mono font-semibold text-[#E6C15A]/90 shrink-0">
-                  {restoresRemaining}/{restoresTotal} left
+                  {restoresRemaining}/{restoresTotal} this month
                 </span>
               </div>
               <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-snug">
@@ -340,15 +340,15 @@ export function StreakInfoPopover({
                   ) : (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      Restore Streak ({restorableStreak.restoresNeeded === 1 ? '1 free restore' : `${restorableStreak.restoresNeeded} free restores`})
+                      Restore Streak ({restorableStreak.restoresNeeded === 1 ? '1 restore' : `${restorableStreak.restoresNeeded} restores`})
                     </>
                   )}
                 </button>
               ) : (
                 <p className="mt-2.5 text-[11px] font-medium text-amber-400/90">
                   {restoresRemaining === 0
-                    ? `All ${restoresTotal} free Pro streak restores have been used.`
-                    : `Needs ${restorableStreak.restoresNeeded} restores (${restoresRemaining}/${restoresTotal} remaining).`}
+                    ? `All ${restoresTotal} Pro streak restores for this month have been used.`
+                    : `Needs ${restorableStreak.restoresNeeded} restores (${restoresRemaining}/${restoresTotal} left this month).`}
                 </p>
               )}
             </div>
@@ -363,7 +363,7 @@ export function StreakInfoPopover({
                 </span>
               </div>
               <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-snug">
-                Pro includes 2 free streak restores so a missed day never wipes your progress.
+                Pro includes 2 streak restores per month so a missed day never wipes your progress.
               </p>
               {onUpgradePro && (
                 <button
@@ -374,7 +374,7 @@ export function StreakInfoPopover({
                   }}
                   className="mt-2.5 w-full h-8 rounded-lg border border-[#E6C15A]/40 bg-[#E6C15A]/10 text-[#E6C15A] text-[12px] font-semibold cursor-pointer hover:bg-[#E6C15A]/15 transition-colors"
                 >
-                  Unlock 2 Free Restores with Pro
+                  Unlock 2 Monthly Restores with Pro
                 </button>
               )}
             </div>
@@ -386,7 +386,7 @@ export function StreakInfoPopover({
               Pro Streak Restores
             </span>
             <span className="text-[12px] font-mono font-semibold text-[#E6C15A]">
-              {restoresRemaining}/{restoresTotal} free
+              {restoresRemaining}/{restoresTotal} this month
             </span>
           </div>
         ) : null}

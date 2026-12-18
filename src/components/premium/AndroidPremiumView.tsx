@@ -827,16 +827,16 @@ export function AndroidPremiumView({
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-[#E6C15A]/15 border border-[#E6C15A]/35 text-[10px] font-mono font-bold text-[#E6C15A] shrink-0">
-              2 FREE
+              2 / MONTH
             </span>
           </div>
 
           <div>
             <h2 className="font-hud text-xl font-bold text-white mb-1">
-              2 Free Streak Restores
+              2 Streak Restores / Month
             </h2>
             <p className="text-[15px] text-white/70 leading-relaxed">
-              Life happens. Pro includes 2 free streak restores so you can recover a broken streak directly from your streak menu.
+              Life happens. Pro includes 2 streak restores per month so you can recover a broken streak directly from your streak menu.
             </p>
           </div>
         </section>

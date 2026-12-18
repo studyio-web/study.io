@@ -26,10 +26,10 @@ const COMPARISON_DATA: ComparisonRow[] = [
     premium: true,
   },
   {
-    feature: '2 Free Streak Restores',
-    description: 'Recover a lost daily streak if you miss a day (bridges up to 2 missed days)',
+    feature: '2 Streak Restores / Month',
+    description: 'Recover a lost daily streak if you miss a day (up to 2 restores per month)',
     free: false,
-    premium: '2 Free Restores',
+    premium: '2 / Month',
   },
   {
     feature: 'Collaborative Study Rooms',

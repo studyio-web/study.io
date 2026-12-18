@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
 
     if (!isUserPro(profile, subscription)) {
       return NextResponse.json(
-        { error: 'Streak restore is a Pro feature (includes 2 free restores).' },
+        { error: 'Streak restore is a Pro feature (includes 2 restores per month).' },
         { status: 403 }
       );
     }
@@ -156,17 +156,20 @@ export async function POST(req: NextRequest) {
       ? profile.streak_restored_dates.filter(isValidDateKey)
       : [];
 
+    const now = new Date();
+    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+    const usedThisMonth = existingDates.filter((d) => d.startsWith(currentMonthPrefix)).length;
+
     const newDatesToAdd = requestedDates.filter((d) => !existingDates.includes(d));
+    const newThisMonthCount = newDatesToAdd.filter((d) => d.startsWith(currentMonthPrefix)).length;
     const mergedDates = Array.from(new Set([...existingDates, ...newDatesToAdd]));
 
-    if (mergedDates.length > MAX_PRO_STREAK_RESTORES) {
+    if (usedThisMonth + newThisMonthCount > MAX_PRO_STREAK_RESTORES) {
+      const remaining = Math.max(0, MAX_PRO_STREAK_RESTORES - usedThisMonth);
       return NextResponse.json(
         {
-          error: `Only ${MAX_PRO_STREAK_RESTORES} free streak restores are included with Pro (${Math.max(
-            0,
-            MAX_PRO_STREAK_RESTORES - existingDates.length
-          )} remaining).`,
-          restoresRemaining: Math.max(0, MAX_PRO_STREAK_RESTORES - existingDates.length),
+          error: `Only ${MAX_PRO_STREAK_RESTORES} streak restores per month are included with Pro (${remaining} remaining this month).`,
+          restoresRemaining: remaining,
           restoresTotal: MAX_PRO_STREAK_RESTORES,
         },
         { status: 400 }
@@ -207,7 +210,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       restoredDates: mergedDates,
-      restoresRemaining: Math.max(0, MAX_PRO_STREAK_RESTORES - mergedDates.length),
+      restoresRemaining: Math.max(
+        0,
+        MAX_PRO_STREAK_RESTORES -
+          mergedDates.filter((d) => d.startsWith(currentMonthPrefix)).length
+      ),
       restoresTotal: MAX_PRO_STREAK_RESTORES,
     });
   } catch (err: any) {

@@ -348,7 +348,7 @@ export function SwipeTabContainer({
           const isVisible = isActive || (isSwipeActive && isNeighbor);
 
           // Dedicated per-tab layout and padding: stays stable across all swipes
-          let tabPaddingClasses = 'tab-pane-content overflow-y-auto pt-3.5 px-3 sm:px-4 md:px-0';
+          let tabPaddingClasses = 'tab-pane-content overflow-y-auto no-scrollbar pt-3.5 px-3 sm:px-4 md:px-0';
           if (tab === 'timer') {
             tabPaddingClasses = 'tab-pane-timer overflow-hidden justify-center pt-1 md:pt-2 px-3 sm:px-4 md:px-0';
           } else if (tab === 'rooms') {
