@@ -36,6 +36,16 @@ export interface StrictModePlugin {
     name: string;
     isUltraStrict?: boolean;
   }): Promise<void>;
+  verifyDeviceCredential(options?: {
+    title?: string;
+    subtitle?: string;
+  }): Promise<{
+    verified: boolean;
+    notEnrolled?: boolean;
+    cancelled?: boolean;
+    errorCode?: number;
+    reason?: string;
+  }>;
 }
 
 const NativeStrictMode = registerPlugin<StrictModePlugin>('StrictMode', {
@@ -58,6 +68,7 @@ const NativeStrictMode = registerPlugin<StrictModePlugin>('StrictMode', {
     setUninstallProtectionEnabled: async () => {},
     syncStrictConfig: async () => {},
     blockAppDirect: async () => {},
+    verifyDeviceCredential: async () => ({ verified: true }),
   },
 });
 

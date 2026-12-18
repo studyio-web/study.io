@@ -957,6 +957,28 @@ export function StudyTimer() {
         return;
       }
 
+      if (isUltraStrict) {
+        try {
+          const authRes = await StrictMode.verifyDeviceCredential({
+            title: 'Verify to start Ultra Strict Mode',
+            subtitle: 'Use fingerprint, face unlock, or device PIN/password',
+          });
+          if (!authRes?.verified) {
+            toast('Verification cancelled — Ultra Strict session not started', {
+              id: ULTRA_STRICT_TOAST_ID,
+              icon: '🔒',
+            });
+            return;
+          }
+        } catch {
+          toast('Device verification failed — Ultra Strict session not started', {
+            id: ULTRA_STRICT_TOAST_ID,
+            icon: '🔒',
+          });
+          return;
+        }
+      }
+
       StrictMode.syncStrictConfig({
         enabled: isStrictMode,
         allowedPackages: allowedApps,

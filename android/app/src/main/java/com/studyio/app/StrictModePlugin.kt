@@ -1,6 +1,8 @@
 package com.studyio.app
 
 import android.app.AppOpsManager
+import android.app.Activity
+import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -19,6 +21,11 @@ import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import java.util.concurrent.atomic.AtomicBoolean
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -627,6 +634,128 @@ class StrictModePlugin : Plugin() {
         }
 
         return false
+    }
+
+    /**
+     * Prompt the user with the Android system BiometricPrompt (Fingerprint, Face ID, or Device PIN/Pattern/Password)
+     * before starting an Ultra Strict Mode session.
+     */
+    @PluginMethod
+    fun verifyDeviceCredential(call: PluginCall) {
+        val fragmentActivity = activity as? FragmentActivity
+        if (fragmentActivity == null) {
+            call.resolve(JSObject().apply {
+                put("verified", false)
+                put("reason", "NO_ACTIVITY")
+            })
+            return
+        }
+
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+
+        val canAuth = try {
+            BiometricManager.from(context).canAuthenticate(authenticators)
+        } catch (e: Exception) {
+            Log.w(TAG, "BiometricManager.canAuthenticate failed", e)
+            BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED
+        }
+
+        val title = call.getString("title") ?: "Verify to start Ultra Strict Mode"
+        val subtitle = call.getString("subtitle") ?: "Use fingerprint, face unlock, or device PIN/password"
+
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            if (km != null && km.isDeviceSecure) {
+                @Suppress("DEPRECATION")
+                val confirmIntent = km.createConfirmDeviceCredentialIntent(title, subtitle)
+                if (confirmIntent != null) {
+                    fragmentActivity.runOnUiThread {
+                        try {
+                            startActivityForResult(call, confirmIntent, "handleDeviceCredentialResult")
+                        } catch (e: Exception) {
+                            Log.e(TAG, "KeyguardManager confirm intent failed", e)
+                            call.resolve(JSObject().apply {
+                                put("verified", false)
+                                put("reason", e.message ?: "KEYGUARD_ERROR")
+                            })
+                        }
+                    }
+                    return
+                }
+            }
+            // No lock screen / biometric enrolled on device
+            call.resolve(JSObject().apply {
+                put("verified", true)
+                put("notEnrolled", true)
+            })
+            return
+        }
+
+        val resolved = AtomicBoolean(false)
+
+        fragmentActivity.runOnUiThread {
+            try {
+                val executor = ContextCompat.getMainExecutor(fragmentActivity)
+                val prompt = BiometricPrompt(
+                    fragmentActivity,
+                    executor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            super.onAuthenticationSucceeded(result)
+                            if (resolved.compareAndSet(false, true)) {
+                                call.resolve(JSObject().apply {
+                                    put("verified", true)
+                                })
+                            }
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            super.onAuthenticationError(errorCode, errString)
+                            if (resolved.compareAndSet(false, true)) {
+                                call.resolve(JSObject().apply {
+                                    put("verified", false)
+                                    put("cancelled", true)
+                                    put("errorCode", errorCode)
+                                    put("reason", errString.toString())
+                                })
+                            }
+                        }
+                    }
+                )
+
+                val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setAllowedAuthenticators(authenticators)
+                    .build()
+
+                prompt.authenticate(promptInfo)
+            } catch (e: Exception) {
+                Log.e(TAG, "BiometricPrompt failed", e)
+                if (resolved.compareAndSet(false, true)) {
+                    call.resolve(JSObject().apply {
+                        put("verified", false)
+                        put("reason", e.message ?: "BIOMETRIC_ERROR")
+                    })
+                }
+            }
+        }
+    }
+
+    @ActivityCallback
+    private fun handleDeviceCredentialResult(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        if (result.resultCode == Activity.RESULT_OK) {
+            call.resolve(JSObject().apply {
+                put("verified", true)
+            })
+        } else {
+            call.resolve(JSObject().apply {
+                put("verified", false)
+                put("cancelled", true)
+            })
+        }
     }
 
     private fun drawableToBase64(drawable: Drawable): String? {
