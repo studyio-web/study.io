@@ -799,7 +799,7 @@ export function Navbar({
                 <>
                   <span
                     title="Verified Scholar"
-                    className="lg:hidden absolute -bottom-0.5 -right-0.5 flex items-center justify-center z-20"
+                    className="lg:hidden absolute bottom-0 right-0 flex items-center justify-center z-20"
                   >
                     <VerifiedScholarBadge size={14} />
                   </span>
