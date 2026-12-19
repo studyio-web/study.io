@@ -392,6 +392,11 @@ export function Navbar({
         : Array.from(new Set([...restoredStreakDates, ...restorableStreak.missedDates]));
 
       setStoredRestoredStreakDates(nextDates, user?.id);
+      if (supabase) {
+        void supabase.auth
+          .updateUser({ data: { streak_restored_dates: nextDates } })
+          .catch(() => {});
+      }
       updateProfile(
         {
           streak_restored_dates: nextDates,

@@ -152,9 +152,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existingDates: string[] = Array.isArray(profile?.streak_restored_dates)
+    const profileRestored: string[] = Array.isArray(profile?.streak_restored_dates)
       ? profile.streak_restored_dates.filter(isValidDateKey)
       : [];
+    const metaRestored: string[] = Array.isArray(user?.user_metadata?.streak_restored_dates)
+      ? user.user_metadata.streak_restored_dates.filter(isValidDateKey)
+      : [];
+    const existingDates: string[] = Array.from(new Set([...profileRestored, ...metaRestored]));
 
     const now = new Date();
     const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
@@ -206,6 +210,17 @@ export async function POST(req: NextRequest) {
     if (updateErr) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
+
+    // Also persist in auth user_metadata so restored dates sync across devices even if profiles.streak_restored_dates is not migrated
+    await withSupabaseAdminFallback(async (client) => {
+      await client.auth.admin.updateUserById(user.id, {
+        user_metadata: {
+          ...(user.user_metadata || {}),
+          streak_restored_dates: mergedDates,
+        },
+      });
+      return { data: true, error: null };
+    }).catch(() => {});
 
     return NextResponse.json({
       success: true,

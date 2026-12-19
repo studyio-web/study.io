@@ -236,6 +236,7 @@ export async function POST(req: NextRequest) {
           xp: 0,
           lifetime_xp: 0,
           levelTitle: 'Novice Scholar',
+          streak_restored_dates: [],
         },
       });
     } catch { }

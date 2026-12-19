@@ -504,13 +504,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         })) as any;
-        const dbRestoredDates: string[] = Array.isArray(profile?.streak_restored_dates)
+        const profileRestored: string[] = Array.isArray(profile?.streak_restored_dates)
           ? profile.streak_restored_dates
           : [];
-        const effectiveRestoredDates =
-          dbRestoredDates.length > 0 ? dbRestoredDates : getStoredRestoredStreakDates(authUser.id);
-        if (dbRestoredDates.length > 0) {
-          setStoredRestoredStreakDates(dbRestoredDates, authUser.id);
+        const metaRestored: string[] = Array.isArray(authUser?.user_metadata?.streak_restored_dates)
+          ? authUser.user_metadata.streak_restored_dates
+          : [];
+        const dbRestoredDates = Array.from(new Set([...profileRestored, ...metaRestored]));
+        const effectiveRestoredDates = Array.from(
+          new Set([...dbRestoredDates, ...getStoredRestoredStreakDates(authUser.id)])
+        );
+        if (effectiveRestoredDates.length > 0) {
+          setStoredRestoredStreakDates(effectiveRestoredDates, authUser.id);
         }
         const computedStreak = calculateStreak(mappedDbSessions, new Date(), effectiveRestoredDates);
         const lastStreakStudyDate = getLastStreakStudyDate(mappedDbSessions, effectiveRestoredDates);
@@ -872,13 +877,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           endTime: s.ended_at,
           durationSeconds: Number(s.credited_seconds ?? s.duration_seconds ?? 0),
         })) as any;
-        const dbRestoredDates: string[] = Array.isArray(data?.streak_restored_dates)
+        const profileRestored: string[] = Array.isArray(data?.streak_restored_dates)
           ? data.streak_restored_dates
           : [];
-        const effectiveRestoredDates =
-          dbRestoredDates.length > 0 ? dbRestoredDates : getStoredRestoredStreakDates(user.id);
-        if (dbRestoredDates.length > 0) {
-          setStoredRestoredStreakDates(dbRestoredDates, user.id);
+        const metaRestored: string[] = Array.isArray((user as any)?.user_metadata?.streak_restored_dates)
+          ? (user as any).user_metadata.streak_restored_dates
+          : [];
+        const dbRestoredDates = Array.from(new Set([...profileRestored, ...metaRestored]));
+        const effectiveRestoredDates = Array.from(
+          new Set([...dbRestoredDates, ...getStoredRestoredStreakDates(user.id)])
+        );
+        if (effectiveRestoredDates.length > 0) {
+          setStoredRestoredStreakDates(effectiveRestoredDates, user.id);
         }
         const computedStreak = calculateStreak(mappedSess, new Date(), effectiveRestoredDates);
         const lastStreakStudyDate = getLastStreakStudyDate(mappedSess, effectiveRestoredDates);
