@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { isNativeAndroid, TimerNotification } from '@/lib/timerNotificationPlugin';
-import { startApkDownload, LATEST_APK_CDN_URL } from '@/lib/apkDownload';
+import { startApkDownload, WEBSITE_APK_DOWNLOAD_URL } from '@/lib/apkDownload';
 import { isOlderVersion, fetchServerAppVersion, VersionData } from '@/lib/appVersion';
 import { Logo } from '@/components/Logo';
 
@@ -25,7 +25,7 @@ export function MandatoryUpdateGate() {
   const [updateMessage, setUpdateMessage] = useState<string>(
     'This version is no longer available. Please download the latest version (v2.9.17) to continue using study.io.'
   );
-  const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
+  const [downloadUrl, setDownloadUrl] = useState<string>(WEBSITE_APK_DOWNLOAD_URL);
   const [isDownloading, setIsDownloading] = useState(false);
   const [hasStartedDownload, setHasStartedDownload] = useState(false);
   const [apkSize, setApkSize] = useState<string>('34 MB');
@@ -225,14 +225,14 @@ export function MandatoryUpdateGate() {
   const handleDownload = useCallback(() => {
     setIsDownloading(true);
     setHasStartedDownload(true);
-    startApkDownload(downloadUrl || LATEST_APK_CDN_URL);
+    startApkDownload(downloadUrl || WEBSITE_APK_DOWNLOAD_URL);
     setTimeout(() => {
       setIsDownloading(false);
-    }, 3500);
+    }, 2000);
   }, [downloadUrl]);
 
   const handleBrowserFallbackDownload = useCallback(() => {
-    const url = downloadUrl || LATEST_APK_CDN_URL;
+    const url = downloadUrl || WEBSITE_APK_DOWNLOAD_URL;
     try {
       window.open(url, '_system');
     } catch {
@@ -293,7 +293,7 @@ export function MandatoryUpdateGate() {
           className="mt-5 w-full h-12 flex items-center justify-center gap-2 px-5 rounded-xl bg-white hover:bg-neutral-200 text-black font-semibold text-sm transition-all active:scale-[0.98] cursor-pointer disabled:opacity-70"
         >
           <Download className={`w-4 h-4 ${isDownloading ? 'animate-bounce' : ''}`} />
-          <span>{isDownloading ? 'Downloading in notifications...' : 'Download update'}</span>
+          <span>{isDownloading ? 'Opening website...' : 'Download update'}</span>
         </button>
 
         {hasStartedDownload && (

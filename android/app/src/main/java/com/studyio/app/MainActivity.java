@@ -581,11 +581,6 @@ public class MainActivity extends BridgeActivity {
 
                 @JavascriptInterface
                 public void openExternalUrl(String url) {
-                    if (url != null && url.toLowerCase(java.util.Locale.ROOT).contains(".apk")) {
-                        if (enqueueNativeApkDownload(url)) {
-                            return;
-                        }
-                    }
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                         intent.addCategory(Intent.CATEGORY_BROWSABLE);

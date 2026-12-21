@@ -1,6 +1,9 @@
 export const LATEST_APK_CDN_URL =
   'https://studyio-web.vercel.app/studyio.apk';
 
+export const WEBSITE_APK_DOWNLOAD_URL =
+  'https://studyio-web.vercel.app/api/download/apk';
+
 /**
  * Triggers APK download in a robust, cross-platform manner:
  * 1. If running inside our Android native WebView bridge: calls native openExternalUrl intent.
