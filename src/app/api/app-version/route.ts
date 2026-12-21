@@ -13,7 +13,7 @@ export async function GET() {
     releaseDate: '2026-12-21',
     title: 'This version is no longer available',
     message: 'This version is no longer available. Please download the latest version (v2.9.17) to continue using study.io.',
-    downloadUrl: WEBSITE_APK_DOWNLOAD_URL,
+    downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '34 MB',
     mandatory: true,
