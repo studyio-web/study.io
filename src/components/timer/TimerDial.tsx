@@ -120,9 +120,6 @@ export const TimerDial = React.memo(function TimerDial({
         }
       `}</style>
 
-      {/* Soft Ambient Radial Glow */}
-      <AmbientGlow isRunning={isRunning} />
-
       {/* SVG Bezel and Progress Arc */}
       <svg
         viewBox="0 0 300 300"
