@@ -27,6 +27,7 @@ export function MandatoryUpdateGate() {
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [hasStartedDownload, setHasStartedDownload] = useState(false);
   const [apkSize, setApkSize] = useState<string>('34 MB');
   const hasMountedRef = useRef(false);
   const lastCheckAtRef = useRef<number>(0);
@@ -223,10 +224,20 @@ export function MandatoryUpdateGate() {
 
   const handleDownload = useCallback(() => {
     setIsDownloading(true);
+    setHasStartedDownload(true);
     startApkDownload(downloadUrl || LATEST_APK_CDN_URL);
     setTimeout(() => {
       setIsDownloading(false);
-    }, 4000);
+    }, 3500);
+  }, [downloadUrl]);
+
+  const handleBrowserFallbackDownload = useCallback(() => {
+    const url = downloadUrl || LATEST_APK_CDN_URL;
+    try {
+      window.open(url, '_system');
+    } catch {
+      window.location.href = url;
+    }
   }, [downloadUrl]);
 
   if (!isUpdateRequired) return null;
@@ -282,8 +293,18 @@ export function MandatoryUpdateGate() {
           className="mt-5 w-full h-12 flex items-center justify-center gap-2 px-5 rounded-xl bg-white hover:bg-neutral-200 text-black font-semibold text-sm transition-all active:scale-[0.98] cursor-pointer disabled:opacity-70"
         >
           <Download className={`w-4 h-4 ${isDownloading ? 'animate-bounce' : ''}`} />
-          <span>{isDownloading ? 'Starting download...' : 'Download update'}</span>
+          <span>{isDownloading ? 'Downloading in notifications...' : 'Download update'}</span>
         </button>
+
+        {hasStartedDownload && (
+          <button
+            type="button"
+            onClick={handleBrowserFallbackDownload}
+            className="mt-2.5 w-full py-1.5 text-[11px] font-medium text-amber-300/90 hover:text-amber-200 underline underline-offset-2 transition-colors cursor-pointer text-center"
+          >
+            Didn&apos;t start? Open download in browser
+          </button>
+        )}
 
         {/* Install Steps */}
         <div className="mt-4 pt-4 border-t border-white/[0.07] space-y-2 text-xs text-slate-400">

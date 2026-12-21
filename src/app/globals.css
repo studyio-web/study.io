@@ -588,10 +588,9 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Faint Repeating Dot-Grid Pattern */
+/* Faint Repeating Dot-Grid Pattern (disabled for clean solid background) */
 .bg-dot-grid {
-  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: none;
 }
 
 /* Subtle Static Ambient HUD Grid */
@@ -910,15 +909,14 @@ html.light .min-h-screen:not([data-dark-only="true"]),
   color: var(--text, #1F1A14) !important;
 }
 
-/* Light Mode Dot Grid */
+/* Light Mode Dot Grid (disabled for clean solid background) */
 html.light .bg-dot-grid,
 [data-theme="light"] .bg-dot-grid,
 html.light body,
 [data-theme="light"] body,
 html.light [class*="bg-[radial-gradient(#ffffff0a"],
 [data-theme="light"] [class*="bg-[radial-gradient(#ffffff0a"] {
-  background-image: radial-gradient(circle, var(--grid-dot, rgba(60, 40, 10, 0.04)) 1px, transparent 1px) !important;
-  background-size: 24px 24px !important;
+  background-image: none !important;
 }
 
 /* Light Mode Scrollbars */

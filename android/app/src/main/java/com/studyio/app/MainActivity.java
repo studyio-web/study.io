@@ -679,7 +679,8 @@ public class MainActivity extends BridgeActivity {
             req.setDescription("Downloading latest study.io APK...");
             req.setMimeType("application/vnd.android.package-archive");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "studyio.apk");
+            String fileName = "studyio-update-" + System.currentTimeMillis() + ".apk";
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             req.setAllowedOverMetered(true);
             req.setAllowedOverRoaming(true);
             dm.enqueue(req);
