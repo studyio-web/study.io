@@ -343,7 +343,7 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
           <h1
             className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] text-white tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance"
           >
-            study.io — The focus app built for rank-chasing students
+            study.io — A gamified study productivity platform that makes every focused minute count.
           </h1>
 
           {/* Subtext: one accurate sentence */}

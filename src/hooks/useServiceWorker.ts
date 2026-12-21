@@ -34,20 +34,54 @@ export function useServiceWorker(onMessage?: SWCallback) {
     const pushNativeShellSnapshot = async () => {
       try {
         const bridge = (window as any).AndroidFullscreenBridge;
-        if (!bridge || typeof bridge.saveCachedShellHtml !== 'function' || !('caches' in window)) return;
-        const keys = await caches.keys();
-        const shellKey = keys.find((k) => k.startsWith('studyio-shell-'));
-        if (!shellKey) return;
-        const cache = await caches.open(shellKey);
-        const hit = (await cache.match('/dashboard')) || (await cache.match('/'));
-        if (hit) {
-          const html = await hit.text();
-          if (html && html.includes('/_next/static/')) {
-            bridge.saveCachedShellHtml(html);
+        if (!bridge || typeof bridge.saveCachedShellHtml !== 'function') return;
+
+        let html = '';
+        if ('caches' in window) {
+          try {
+            const keys = await caches.keys();
+            const shellKey = keys.find((k) => k.startsWith('studyio-shell-'));
+            if (shellKey) {
+              const cache = await caches.open(shellKey);
+              const hit = (await cache.match('/dashboard')) || (await cache.match('/'));
+              if (hit) {
+                html = await hit.text();
+              }
+            }
+          } catch {}
+        }
+
+        // Fallback: if SW shell cache isn't populated yet while online, fetch /dashboard directly
+        if ((!html || !html.includes('/_next/static/')) && navigator.onLine) {
+          try {
+            const res = await fetch('/dashboard', { credentials: 'include', cache: 'no-store' });
+            if (res.ok) {
+              const fetched = await res.text();
+              if (fetched && fetched.includes('/_next/static/')) {
+                html = fetched;
+              }
+            }
+          } catch {}
+        }
+
+        // Last resort: snapshot current DOM HTML if it contains Next.js static chunks
+        if ((!html || !html.includes('/_next/static/')) && typeof document !== 'undefined') {
+          const domHtml = '<!DOCTYPE html>' + document.documentElement.outerHTML;
+          if (domHtml.includes('/_next/static/')) {
+            html = domHtml;
           }
+        }
+
+        if (html && html.includes('/_next/static/')) {
+          bridge.saveCachedShellHtml(html);
         }
       } catch {}
     };
+
+    // Save native shell snapshot immediately on online mount (don't wait for SW ready)
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void pushNativeShellSnapshot();
+    }
 
     const collectLoadedAssetUrls = (): string[] => {
       const urlSet = new Set<string>();

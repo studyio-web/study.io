@@ -250,7 +250,13 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().setVerticalScrollBarEnabled(false);
             getBridge().getWebView().setHorizontalScrollBarEnabled(false);
             boolean isOnline = isNetworkAvailable();
-            webSettings.setCacheMode(isOnline ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            java.io.File startupShellFile = new java.io.File(getFilesDir(), CACHED_SHELL_FILENAME);
+            if (!isOnline && startupShellFile.exists() && startupShellFile.length() > 200) {
+                serveNativeShellSnapshot = true;
+                webSettings.setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+            } else {
+                webSettings.setCacheMode(isOnline ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            }
             webSettings.setDomStorageEnabled(true);
             webSettings.setDatabaseEnabled(true);
             webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
@@ -423,10 +429,19 @@ public class MainActivity extends BridgeActivity {
 
                 private void handleOfflineFallback(WebView view, String url) {
                     Log.w(TAG, "WebView main frame failed (stage=" + offlineRetryStage + "): " + url + " | online=" + isNetworkAvailable());
+                    java.io.File shellFile = getCachedShellFile();
+
+                    // If we are already serving the native cached shell offline, never replace it with an offline popup
+                    if (serveNativeShellSnapshot && shellFile.exists() && shellFile.length() > 200) {
+                        isShowingOfflineFallback = false;
+                        isWebLoaded = true;
+                        return;
+                    }
+
                     if (offlineRetryStage == 0) {
                         offlineRetryStage = 1;
                         view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/");
+                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/dashboard");
                         return;
                     }
                     if (offlineRetryStage == 1) {
@@ -438,15 +453,15 @@ public class MainActivity extends BridgeActivity {
                         view.loadUrl(altUrl);
                         return;
                     }
-                    java.io.File shellFile = getCachedShellFile();
-                    if (offlineRetryStage == 2 && shellFile.exists() && shellFile.length() > 200) {
+                    if (shellFile.exists() && shellFile.length() > 200) {
                         offlineRetryStage = 3;
                         serveNativeShellSnapshot = true;
+                        isShowingOfflineFallback = false;
                         view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
-                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/");
+                        view.loadUrl(url != null && !url.isEmpty() ? url : "https://studyio-web.vercel.app/dashboard");
                         return;
                     }
-                    // Final fallback: never show Android's "Webpage not available" error page
+                    // Final fallback only if zero cached shell exists on device
                     offlineRetryStage = 4;
                     serveNativeShellSnapshot = false;
                     isShowingOfflineFallback = true;
