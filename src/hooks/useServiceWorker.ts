@@ -64,14 +64,6 @@ export function useServiceWorker(onMessage?: SWCallback) {
           } catch {}
         }
 
-        // Last resort: snapshot current DOM HTML if it contains Next.js static chunks
-        if ((!html || !html.includes('/_next/static/')) && typeof document !== 'undefined') {
-          const domHtml = '<!DOCTYPE html>' + document.documentElement.outerHTML;
-          if (domHtml.includes('/_next/static/')) {
-            html = domHtml;
-          }
-        }
-
         if (html && html.includes('/_next/static/')) {
           bridge.saveCachedShellHtml(html);
         }

@@ -9,29 +9,7 @@ import { LandingPage } from './landing/LandingPage';
 import { ErrorBoundary } from './common/ErrorBoundary';
 import { Logo } from './Logo';
 import { hasValidCachedSession } from '../lib/userCache';
-
-const loadStudyDashboard = () =>
-  import('./dashboard/StudyDashboard').then((mod) => mod.StudyDashboard);
-
-// Start fetching the dashboard chunk right away in native/cached launches to avoid a post-mount waterfall
-if (
-  typeof window !== 'undefined' &&
-  (hasValidCachedSession() ||
-    (typeof navigator !== 'undefined' && /StudyIoNativeApp/i.test(navigator.userAgent)))
-) {
-  void loadStudyDashboard();
-}
-
-const StudyDashboard = dynamic(loadStudyDashboard, {
-  ssr: false,
-  loading: () => (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050507]">
-      <div className="flex flex-col items-center justify-center animate-pulse">
-        <Logo className="w-20 h-20 drop-shadow-[0_0_28px_rgba(16,185,129,0.35)]" />
-      </div>
-    </div>
-  ),
-});
+import { StudyDashboard } from './dashboard/StudyDashboard';
 
 const AuthModal = dynamic(
   () => import('./common/AuthModal').then((mod) => mod.AuthModal),
@@ -98,13 +76,6 @@ export function HomeClient({ initialIsNativeApp = false }: { initialIsNativeApp?
       );
     }
   }, [initialIsNativeApp]);
-
-  // Preload dashboard chunk as soon as native login screen mounts so sign-in transitions instantaneously
-  useEffect(() => {
-    if (isNativeApp) {
-      void loadStudyDashboard();
-    }
-  }, [isNativeApp]);
 
   // Seamlessly keep the URL aligned with /dashboard without triggering a router navigation delay on startup
   useEffect(() => {

@@ -339,9 +339,9 @@ export function LandingPage({ onOpenAuth }: LandingPageProps) {
         className="relative pt-12 sm:pt-20 lg:pt-28 pb-20 sm:pb-32 px-4 sm:px-6 overflow-hidden"
       >
         <div className="relative z-10 max-w-5xl mx-auto text-center flex flex-col items-center">
-          {/* Big Hero Display Headline (64-80px desktop, 40px mobile) */}
+          {/* Big Hero Display Headline */}
           <h1
-            className="font-hud font-bold text-[40px] sm:text-6xl md:text-7xl lg:text-[76px] text-white tracking-tight leading-[1.05] max-w-4xl mx-auto text-balance"
+            className="font-hud font-bold text-[28px] sm:text-4xl md:text-5xl lg:text-[52px] text-white tracking-tight leading-[1.08] max-w-4xl mx-auto text-balance"
           >
             study.io — A gamified study productivity platform that makes every focused minute count.
           </h1>

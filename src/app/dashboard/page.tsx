@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import nextDynamic from 'next/dynamic';
 import { Capacitor } from '@capacitor/core';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { getSupabase } from '../../lib/supabase';
 import { Logo } from '../../components/Logo';
 import { hasValidCachedSession } from '../../lib/userCache';
+import { StudyDashboard } from '../../components/dashboard/StudyDashboard';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,11 +17,6 @@ const DashboardSplash = () => (
       <Logo className="w-20 h-20 drop-shadow-[0_0_28px_rgba(16,185,129,0.35)]" />
     </div>
   </div>
-);
-
-const StudyDashboard = nextDynamic(
-  () => import('../../components/dashboard/StudyDashboard').then((mod) => mod.StudyDashboard),
-  { ssr: false, loading: DashboardSplash }
 );
 
 export default function DashboardPage() {
