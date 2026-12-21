@@ -54,6 +54,17 @@ export function HomeClient({ initialIsNativeApp = false }: { initialIsNativeApp?
         const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
         window.history.replaceState(window.history.state, '', nextUrl);
       }
+      if (!initialIsNativeApp && params.get('download') === '1') {
+        params.delete('download');
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+        window.history.replaceState(window.history.state, '', nextUrl);
+        const a = document.createElement('a');
+        a.href = '/studyio.apk';
+        a.download = 'studyio.apk';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
     } catch {}
   }, []);
 
