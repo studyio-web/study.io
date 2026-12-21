@@ -43,7 +43,7 @@ export function useServiceWorker(onMessage?: SWCallback) {
             const shellKey = keys.find((k) => k.startsWith('studyio-shell-'));
             if (shellKey) {
               const cache = await caches.open(shellKey);
-              const hit = (await cache.match('/dashboard')) || (await cache.match('/'));
+              const hit = (await cache.match('/')) || (await cache.match('/dashboard'));
               if (hit) {
                 html = await hit.text();
               }
@@ -51,10 +51,10 @@ export function useServiceWorker(onMessage?: SWCallback) {
           } catch {}
         }
 
-        // Fallback: if SW shell cache isn't populated yet while online, fetch /dashboard directly
+        // Fallback: if SW shell cache isn't populated yet while online, fetch current route HTML
         if ((!html || !html.includes('/_next/static/')) && navigator.onLine) {
           try {
-            const res = await fetch('/dashboard', { credentials: 'include', cache: 'no-store' });
+            const res = await fetch(window.location.pathname || '/', { credentials: 'include', cache: 'no-store' });
             if (res.ok) {
               const fetched = await res.text();
               if (fetched && fetched.includes('/_next/static/')) {
@@ -65,6 +65,27 @@ export function useServiceWorker(onMessage?: SWCallback) {
         }
 
         if (html && html.includes('/_next/static/')) {
+          // Ensure every /_next/static/ chunk referenced by this HTML is cached in SW static cache before saving shell
+          if ('caches' in window && navigator.onLine) {
+            try {
+              const keys = await caches.keys();
+              const staticKey = keys.find((k) => k.startsWith('studyio-static-')) || 'studyio-static-v13';
+              const staticCache = await caches.open(staticKey);
+              const matches = html.match(/\/_next\/static\/[^"'\s<>)]+/g) || [];
+              const uniqueChunks = Array.from(new Set(matches));
+              await Promise.allSettled(
+                uniqueChunks.map(async (chunkPath) => {
+                  const hit = await staticCache.match(chunkPath);
+                  if (!hit) {
+                    const cRes = await fetch(chunkPath);
+                    if (cRes && cRes.status === 200) {
+                      await staticCache.put(chunkPath, cRes);
+                    }
+                  }
+                })
+              );
+            } catch {}
+          }
           bridge.saveCachedShellHtml(html);
         }
       } catch {}

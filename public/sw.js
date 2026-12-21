@@ -250,19 +250,39 @@ self.addEventListener('message', function(event) {
           }
           if (shellUrls.length > 0) {
             var shellCache = await caches.open(SHELL_CACHE_NAME);
+            var chunkStaticCache = await caches.open(STATIC_CACHE_NAME);
             await Promise.allSettled(
               shellUrls.map(function(sUrl) {
-                return fetch(sUrl, { credentials: 'include' }).then(function(res) {
+                return fetch(sUrl, { credentials: 'include' }).then(async function(res) {
                   if (res && res.status === 200) {
+                    var htmlText = await res.clone().text().catch(function() { return ''; });
                     var clean = toCacheableResponse(res);
                     if (sUrl === '/dashboard') {
                       var rootCopy = clean.clone();
-                      return Promise.all([
+                      await Promise.all([
                         shellCache.put('/dashboard', clean),
                         shellCache.put('/', rootCopy),
                       ]);
+                    } else {
+                      await shellCache.put(sUrl, clean);
                     }
-                    return shellCache.put(sUrl, clean);
+                    // Extract and cache every /_next/static/ chunk referenced by this HTML
+                    if (htmlText) {
+                      var matches = htmlText.match(/\/_next\/static\/[^"'\s<>)]+/g) || [];
+                      var uniqueChunks = Array.from(new Set(matches));
+                      await Promise.allSettled(
+                        uniqueChunks.map(function(chunkPath) {
+                          return chunkStaticCache.match(chunkPath).then(function(hit) {
+                            if (hit) return hit;
+                            return fetch(chunkPath).then(function(cRes) {
+                              if (cRes && cRes.status === 200) {
+                                return chunkStaticCache.put(chunkPath, toCacheableResponse(cRes));
+                              }
+                            });
+                          });
+                        })
+                      );
+                    }
                   }
                 });
               })
