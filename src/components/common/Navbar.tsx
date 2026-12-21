@@ -291,7 +291,6 @@ export function Navbar({
     isKeyboardActive;
 
   const handleTabClick = (tab: NavTabType) => {
-    hapticTick();
     setActiveTab(tab);
   };
 

@@ -147,7 +147,6 @@ export async function initNativeAndroidBridge(defaultColor = '#050507'): Promise
             try {
               const handled = await backButtonHandlers[i]();
               if (handled) {
-                triggerHaptic('light');
                 return;
               }
             } catch (err) {
@@ -164,11 +163,9 @@ export async function initNativeAndroidBridge(defaultColor = '#050507'): Promise
             );
             if (closeBtn) {
               closeBtn.click();
-              triggerHaptic('light');
               return;
             }
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-            triggerHaptic('light');
             return;
           }
 
@@ -181,7 +178,6 @@ export async function initNativeAndroidBridge(defaultColor = '#050507'): Promise
               activeEl.isContentEditable)
           ) {
             activeEl.blur();
-            triggerHaptic('light');
             return;
           }
 
@@ -191,7 +187,6 @@ export async function initNativeAndroidBridge(defaultColor = '#050507'): Promise
             const currentTab = params.get('tab');
             if (currentTab && currentTab !== 'timer') {
               window.dispatchEvent(new CustomEvent('studyio:navigate-tab', { detail: { tab: 'timer' } }));
-              triggerHaptic('light');
               return;
             }
           } catch {}
@@ -214,7 +209,6 @@ export async function initNativeAndroidBridge(defaultColor = '#050507'): Promise
           // 5. If on a secondary subpage (e.g. /premium, /recap) and history can go back, navigate back
           if (canGoBack && window.history.length > 1) {
             window.history.back();
-            triggerHaptic('light');
           } else {
             // Exit app at root
             App.exitApp();
