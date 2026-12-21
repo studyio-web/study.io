@@ -358,9 +358,9 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
               )}
             </div>
 
-            {/* Footer Actions */}
-            <div className="shrink-0 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-3">
-              {!isCreating && !editingSubject ? (
+            {/* Footer Actions (hidden while creating or editing so "Done" cannot dismiss unsaved input) */}
+            {!isCreating && !editingSubject && (
+              <div className="shrink-0 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={handleStartCreate}
@@ -369,22 +369,16 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
                   <Plus className="w-4 h-4" />
                   <span>Add subject</span>
                 </button>
-              ) : (
-                <div />
-              )}
 
-              <button
-                type="button"
-                onClick={onClose}
-                className={`h-11 px-6 rounded-[12px] text-[14px] font-medium font-sans transition-colors cursor-pointer ${
-                  isCreating || editingSubject
-                    ? 'bg-white/[0.06] hover:bg-white/[0.1] text-white/80'
-                    : 'bg-[#F2EFE8] hover:bg-[#EAE7DF] active:bg-[#E2DFD6] text-[#0B0B0C]'
-                }`}
-              >
-                Done
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-11 px-6 rounded-[12px] text-[14px] font-medium font-sans transition-colors cursor-pointer bg-[#F2EFE8] hover:bg-[#EAE7DF] active:bg-[#E2DFD6] text-[#0B0B0C]"
+                >
+                  Done
+                </button>
+              </div>
+            )}
           </motion.div>
 
           {/* Delete Confirmation Modal */}
