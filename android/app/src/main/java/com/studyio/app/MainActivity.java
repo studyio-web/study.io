@@ -582,9 +582,23 @@ public class MainActivity extends BridgeActivity {
                 @JavascriptInterface
                 public void openExternalUrl(String url) {
                     try {
-                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                        Uri uri = Uri.parse(url);
+                        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                         intent.addCategory(Intent.CATEGORY_BROWSABLE);
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+                        // Explicitly target a real browser so App Links never loop back into study.io
+                        java.util.List<android.content.pm.ResolveInfo> handlers = getPackageManager().queryIntentActivities(
+                            new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE),
+                            0
+                        );
+                        String myPkg = getPackageName();
+                        for (android.content.pm.ResolveInfo info : handlers) {
+                            if (info.activityInfo != null && !myPkg.equals(info.activityInfo.packageName)) {
+                                intent.setPackage(info.activityInfo.packageName);
+                                break;
+                            }
+                        }
                         startActivity(intent);
                     } catch (Exception e) {
                         e.printStackTrace();
