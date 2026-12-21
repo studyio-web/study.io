@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useStudy } from '../../context/StudyContext';
 import { Navbar, NavTabType } from '../common/Navbar';
 import { StudyTimer } from '../timer/StudyTimer';
+import { TimerSideDock } from '../timer/TimerSideDock';
 import { XpFloatingNotification } from '../gamification/XpFloatingNotification';
 import { SeasonRecapBanner } from '../gamification/SeasonRecapBanner';
 import { SeasonResetAlertModal } from '../gamification/SeasonResetAlertModal';
@@ -380,6 +381,9 @@ export function StudyDashboard() {
             onDismiss={dismissSeasonRecap}
           />
         )}
+
+        {/* Desktop Left Dock: To-Do List + Distraction Pad (with Hide/Show toggle) */}
+        {activeTab === 'timer' && <TimerSideDock />}
 
         {/* Main Content Area with Mobile Swipe Navigation */}
         <main

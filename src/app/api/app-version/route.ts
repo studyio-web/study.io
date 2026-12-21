@@ -6,13 +6,13 @@ export const revalidate = 0;
 
 export async function GET() {
   const versionData = {
-    version: '2.9.15',
-    buildCode: 21,
-    minRequiredVersion: '2.9.15',
-    minRequiredBuild: 21,
-    releaseDate: '2026-12-12',
+    version: '2.9.16',
+    buildCode: 22,
+    minRequiredVersion: '2.9.16',
+    minRequiredBuild: 22,
+    releaseDate: '2026-12-21',
     title: 'This version is no longer available',
-    message: 'This version is no longer available. Please download the latest version (v2.9.15) to continue using study.io.',
+    message: 'This version is no longer available. Please download the latest version (v2.9.16) to continue using study.io.',
     downloadUrl: LATEST_APK_CDN_URL,
     directApkUrl: LATEST_APK_CDN_URL,
     apkSize: '34 MB',
