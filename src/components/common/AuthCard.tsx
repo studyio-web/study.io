@@ -73,7 +73,8 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
         throw new Error('Supabase client not initialized');
       }
 
-      const { error } = await supabase.auth.signInWithOAuth({
+      const bridge = (window as any).AndroidFullscreenBridge;
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo:
@@ -84,18 +85,25 @@ export function AuthCard({ onSuccess, isModal = false, className = '' }: AuthCar
           queryParams: {
             prompt: 'select_account',
           },
+          skipBrowserRedirect: Boolean(bridge?.flushCookies),
         },
       });
-
-      // Flush WebView cookies immediately on Android so PKCE code_verifier is persisted before Custom Tab opens
-      try {
-        (window as any).AndroidFullscreenBridge?.flushCookies?.();
-      } catch {}
 
       if (error) {
         console.error('Google sign-in error:', error.message);
         setErrorMsg(error.message);
         setIsLoading(false);
+        return;
+      }
+
+      // Flush WebView cookies to disk on Android BEFORE Chrome opens so PKCE code_verifier is never lost
+      if (data?.url && bridge?.flushCookies) {
+        try {
+          bridge.flushCookies();
+        } catch {}
+        setTimeout(() => {
+          window.location.assign(data.url);
+        }, 80);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unexpected auth error occurred';

@@ -111,6 +111,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const syncProfileInFlightRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   const oauthInProgressRef = useRef<boolean>(false);
 
+  const processedOAuthCodesRef = useRef<Set<string>>(new Set());
+
+  // Synchronously populate user state & auth cache BEFORE flipping isAuthenticated=true / isLoading=false
+  // so the guest-account guard effect never mistakes a freshly signed-in user for INITIAL_USER.
+  const seedAuthenticatedUser = useCallback(
+    (authUser: { id: string; email?: string; user_metadata?: Record<string, unknown> }) => {
+      if (!authUser?.id || !isRealUserAccount(authUser.id)) return;
+      try {
+        localStorage.setItem('studypulse_is_authenticated', 'true');
+      } catch { }
+      setUser((prev) => {
+        const isSameRealUser = prev?.id === authUser.id && isRealUserAccount(prev.id);
+        const cachedForThisUser = getCachedUserState(authUser.id);
+        const cachedStreakForUser = getCachedStreak(authUser.id);
+        const baseSource = isSameRealUser
+          ? prev
+          : ({ ...INITIAL_USER, ...(cachedForThisUser?.profile || {}) } as UserProfile);
+        const resolvedDisplayName = resolveScholarName({
+          ...baseSource,
+          email: authUser.email || baseSource.email,
+          user_metadata: authUser.user_metadata,
+        });
+        const resolvedHandle = resolveScholarHandle({
+          ...baseSource,
+          email: authUser.email || baseSource.email,
+          user_metadata: authUser.user_metadata,
+        });
+        const cleanAvatar = resolveAppAvatar(
+          isSameRealUser ? prev.avatarUrl : cachedForThisUser?.profile?.avatarUrl,
+          resolvedHandle || resolvedDisplayName || authUser.id
+        );
+        const nextUser: UserProfile = {
+          ...baseSource,
+          id: authUser.id,
+          email: authUser.email || baseSource.email || '',
+          displayName: resolvedDisplayName,
+          username: resolvedHandle || baseSource.username || authUser.email?.split('@')[0] || 'scholar',
+          avatarUrl: cleanAvatar,
+          streakDays: isSameRealUser
+            ? prev.streakDays
+            : (cachedForThisUser?.streakCount ?? (cachedStreakForUser > 0 ? cachedStreakForUser : 0)),
+          seasonRp: isSameRealUser ? prev.seasonRp : (cachedForThisUser?.rp ?? 0),
+          rp: isSameRealUser ? prev.rp : (cachedForThisUser?.rp ?? 0),
+          rank_title: isSameRealUser ? prev.rank_title : (cachedForThisUser?.rankTitle || 'BRONZE I'),
+          user_metadata: {
+            ...(authUser.user_metadata || {}),
+            avatar_url: undefined,
+            picture: undefined,
+          },
+        };
+        try {
+          localStorage.setItem('studypulse_active_user', JSON.stringify(nextUser));
+        } catch { }
+        return nextUser;
+      });
+    },
+    []
+  );
+
   // Helper to persist to localStorage & unified user cache (ONLY for real authenticated accounts)
   const saveUser = useCallback((newUser: UserProfile) => {
     setUser(newUser);
@@ -714,8 +773,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // 2. Exchange code for session on the client
+        // 2. Exchange code for session on the client (deduplicated by PKCE code so dual intent/scheme bounces never double-exchange)
         if (code) {
+          if (processedOAuthCodesRef.current.has(code)) {
+            console.log('[Capacitor] Skipping duplicate OAuth code exchange.');
+            return;
+          }
+          processedOAuthCodesRef.current.add(code);
           oauthInProgressRef.current = true;
           setIsLoading(true);
           const supabase = getSupabase();
@@ -732,9 +796,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
 
             if (data?.session?.user) {
+              seedAuthenticatedUser(data.session.user);
               setIsAuthenticated(true);
               try {
-                localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
               oauthInProgressRef.current = false;
@@ -771,9 +835,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               refresh_token: refreshToken,
             });
             if (!error && data?.session?.user) {
+              seedAuthenticatedUser(data.session.user);
               setIsAuthenticated(true);
               try {
-                localStorage.setItem('studypulse_is_authenticated', 'true');
                 (window as any).AndroidFullscreenBridge?.flushCookies?.();
               } catch { }
               oauthInProgressRef.current = false;
@@ -826,7 +890,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       handle?.remove();
     };
-  }, [syncSupabaseProfile]);
+  }, [syncSupabaseProfile, seedAuthenticatedUser]);
 
   const refetchUserProfile = useCallback(async (force = false) => {
     const supabase = getSupabase();
@@ -1167,8 +1231,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(async ({ data: { session }, error }) => {
       if (!isSubscribed) return;
       if (session?.user) {
+        seedAuthenticatedUser(session.user);
         setIsAuthenticated(true);
-        try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
         // Release loading state immediately; syncSupabaseProfile runs in parallel in background
         setIsLoading(false);
         void syncSupabaseProfile(supabase, session.user, {
@@ -1192,8 +1256,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
             if (!isSubscribed) return;
             if (refreshed?.session?.user) {
+              seedAuthenticatedUser(refreshed.session.user);
               setIsAuthenticated(true);
-              try { localStorage.setItem('studypulse_is_authenticated', 'true'); } catch { }
               setIsLoading(false);
               void syncSupabaseProfile(supabase, refreshed.session.user, {
                 accessToken: refreshed.session.access_token,
@@ -1279,9 +1343,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (session?.user) {
+        seedAuthenticatedUser(session.user);
         setIsAuthenticated(true);
         try {
-          localStorage.setItem('studypulse_is_authenticated', 'true');
           localStorage.removeItem('study_io_selected_subject_guest');
           localStorage.removeItem('studypulse_selected_subject_id');
           if (event === 'SIGNED_IN') {
@@ -1325,6 +1389,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleReconnectAuth = () => {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
+          seedAuthenticatedUser(session.user);
           setIsAuthenticated(true);
           syncSupabaseProfile(supabase, session.user, {
             accessToken: session.access_token,
@@ -1394,7 +1459,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         document.removeEventListener('visibilitychange', handleVisibilityVerify);
       }
     };
-  }, [syncSupabaseProfile, forceLocalSignOut, verifySessionWithServer]);
+  }, [syncSupabaseProfile, seedAuthenticatedUser, forceLocalSignOut, verifySessionWithServer]);
 
   useEffect(() => {
     if (isAuthenticated && user?.id && !user.id.startsWith('guest')) {
@@ -1404,6 +1469,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Never allow a guest/placeholder Scholar account to remain signed in once auth settles
   useEffect(() => {
+    if (oauthInProgressRef.current || syncProfileInFlightRef.current) return;
     if (!isLoading && isAuthenticated && !isRealUserAccount(user?.id)) {
       setIsAuthenticated(false);
       setUser(INITIAL_USER);
@@ -1626,7 +1692,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabase();
     if (supabase) {
       try {
-        const { error } = await supabase.auth.signInWithOAuth({
+        const bridge = (window as any).AndroidFullscreenBridge;
+        const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
             redirectTo:
@@ -1637,9 +1704,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             queryParams: {
               prompt: 'select_account',
             },
+            skipBrowserRedirect: Boolean(bridge?.flushCookies),
           },
         });
         if (error) throw error;
+        if (data?.url && bridge?.flushCookies) {
+          try { bridge.flushCookies(); } catch { }
+          setTimeout(() => { window.location.assign(data.url); }, 80);
+        }
         return;
       } catch (err) {
         setIsLoading(false);
