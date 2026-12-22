@@ -82,14 +82,14 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
-      { url: "/favicon.ico?v=4", sizes: "48x48", type: "image/x-icon" },
-      { url: "/favicon.svg?v=4", type: "image/svg+xml" },
-      { url: "/icon-192.png?v=4", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png?v=4", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.svg?v=8", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=8", sizes: "48x48", type: "image/x-icon" },
+      { url: "/icon-192.png?v=8", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png?v=8", sizes: "512x512", type: "image/png" },
     ],
-    shortcut: "/favicon.ico?v=4",
+    shortcut: "/favicon.ico?v=8",
     apple: [
-      { url: "/apple-touch-icon.png?v=4", sizes: "180x180", type: "image/png" },
+      { url: "/apple-touch-icon.png?v=8", sizes: "180x180", type: "image/png" },
     ],
   },
   appleWebApp: {

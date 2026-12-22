@@ -1,23 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="64"
-    android:viewportHeight="64">
-    <!-- Study.io Book Icon Pages -->
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M32,20 C27,16 19,16.5 16,18 L16,44 C19,42.5 27,42 32,46 C37,42 45,42.5 48,44 L48,18 C45,16.5 37,16 32,20 Z" />
-    <!-- Center Spine -->
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:pathData="M32,20 L32,46" />
-    <!-- Beacon Dot -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M32,10.5 C33.933,10.5 35.5,12.067 35.5,14 C35.5,15.933 33.933,17.5 32,17.5 C30.067,17.5 28.5,15.933 28.5,14 C28.5,12.067 30.067,10.5 32,10.5 Z" />
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <group
+        android:scaleX="1.28"
+        android:scaleY="1.28"
+        android:pivotX="50"
+        android:pivotY="49.15">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M 50,24.575 A 8.325,8.325 0 1,0 50,41.225 A 8.325,8.325 0 1,0 50,24.575 Z M 50,27.925 A 4.975,4.975 0 1,1 50,37.875 A 4.975,4.975 0 1,1 50,27.925 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M 47.25,46.65 A 2.75,2.75 0 0,1 52.75,46.65 V 63.6 A 2.75,2.75 0 0,1 47.25,63.6 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M 26.5,37.8 C 34.8,37.9 41.3,40.9 44.75,47.7 V 63.0 C 40.6,58.6 32.8,57.2 25.05,58.6 L 26.5,37.8 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M 73.5,37.8 C 65.2,37.9 58.7,40.9 55.25,47.7 V 63.0 C 59.4,58.6 67.2,57.2 74.95,58.6 L 73.5,37.8 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M 20.57,43.14 H 24.32 L 22.3,59.8 Q 22.05,61.55 23.8,61.35 C 33.4,59.8 43.2,62.9 50,72.7 C 56.8,62.9 66.6,59.8 76.2,61.35 Q 77.95,61.55 77.7,59.8 L 75.68,43.14 H 79.43 L 83.33,66.85 C 71.0,63.2 56.5,65.5 50,73.7 C 43.5,65.5 29.0,63.2 16.67,66.85 L 20.57,43.14 Z" />
+    </group>
 </vector>
