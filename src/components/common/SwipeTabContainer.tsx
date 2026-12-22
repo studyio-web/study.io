@@ -4,7 +4,8 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { NavTabType } from './Navbar';
 import { hapticTick } from '@/lib/haptics';
 
-const TABS: NavTabType[] = ['timer', 'tasks', 'analytics', 'leaderboard', 'rooms', 'settings'];
+const TABS: NavTabType[] = ['timer', 'tasks', 'analytics', 'rooms', 'leaderboard', 'settings'];
+const MAX_SWIPE_INDEX = 3; // Swiping cycles only through the 4 primary bottom-bar tabs (timer -> tasks -> analytics -> rooms)
 
 interface SwipeTabContainerProps {
   activeTab: NavTabType;
@@ -218,7 +219,7 @@ export function SwipeTabContainer({
 
         // Rubber-band resistance at boundary edges
         let effectiveDx = dx;
-        if ((idx === 0 && dx > 0) || (idx === TABS.length - 1 && dx < 0)) {
+        if ((idx === 0 && dx > 0) || (idx >= MAX_SWIPE_INDEX && dx < 0)) {
           effectiveDx = dx * 0.25;
         }
 
@@ -261,7 +262,7 @@ export function SwipeTabContainer({
       let targetIdx = currentIdx;
 
       if ((Math.abs(finalDx) > distanceThreshold || velocity > velocityThreshold) && Math.abs(finalDx) > 15) {
-        if (finalDx < 0 && currentIdx < TABS.length - 1) {
+        if (finalDx < 0 && currentIdx < MAX_SWIPE_INDEX) {
           targetIdx = currentIdx + 1;
         } else if (finalDx > 0 && currentIdx > 0) {
           targetIdx = currentIdx - 1;
