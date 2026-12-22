@@ -6,9 +6,9 @@
  * - Versioned Cache Purging & Skip Waiting Update Cycle
  */
 
-const SHELL_CACHE_NAME  = 'studyio-shell-v13';
-const STATIC_CACHE_NAME = 'studyio-static-v13';
-const API_CACHE_NAME    = 'studyio-api-v13';
+const SHELL_CACHE_NAME  = 'studyio-shell-v14';
+const STATIC_CACHE_NAME = 'studyio-static-v14';
+const API_CACHE_NAME    = 'studyio-api-v14';
 
 const CURRENT_CACHES = [SHELL_CACHE_NAME, STATIC_CACHE_NAME, API_CACHE_NAME];
 
@@ -424,6 +424,11 @@ self.addEventListener('fetch', function(event) {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+
+  // Never serve cached chunks in local Next.js/Turbopack dev mode
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
+    return;
+  }
 
   // Bypass Auth, Supabase DB/RPC, Payments (Razorpay), and WebSockets
   if (
