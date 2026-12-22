@@ -353,21 +353,21 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeInOut" }}
+            transition={{ duration: 0.12, ease: "easeOut" }}
             onClick={handleClose}
             className="fixed inset-0 bg-black/80"
             aria-hidden="true"
           />
 
-          {/* Spring-based Scaling Modal */}
+          {/* Fast GPU-composited Modal */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
             data-no-swipe="true"
-            className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl w-full max-w-md my-auto max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-2xl relative z-10 touch-pan-y"
-            style={{ touchAction: 'pan-y' }}
+            className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl w-full max-w-md my-auto max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-xl relative z-10 touch-pan-y"
+            style={{ touchAction: 'pan-y', willChange: 'transform, opacity' }}
           >
             {/* Header */}
         <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-[var(--border)] shrink-0 bg-[var(--surface)]">
@@ -449,7 +449,7 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                           : 'border border-white/10 opacity-70 hover:opacity-100 hover:scale-105 hover:border-amber-500/50 hover:bg-amber-500/10'
                       }`}
                     >
-                      <img src={resolvedPreset} alt={`Preset ${i}`} loading="lazy" className="w-full h-full object-cover" />
+                      <img src={resolvedPreset} alt={`Preset ${i}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     </button>
                   );
                 })}
@@ -587,20 +587,20 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: "easeInOut" }}
+              transition={{ duration: 0.12, ease: "easeOut" }}
               onClick={() => setIsVaultOpen(false)}
               className="fixed inset-0 bg-black/80"
               aria-hidden="true"
             />
 
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
               data-no-swipe="true"
-              className="bg-[var(--surface)] border border-amber-500/20 rounded-2xl w-full max-w-xl my-auto max-h-[85vh] overflow-y-auto overflow-x-hidden shadow-2xl relative flex flex-col z-10 touch-pan-y"
-              style={{ touchAction: 'pan-y' }}
+              className="bg-[var(--surface)] border border-amber-500/20 rounded-2xl w-full max-w-xl my-auto max-h-[85vh] overflow-y-auto overflow-x-hidden shadow-xl relative flex flex-col z-10 touch-pan-y"
+              style={{ touchAction: 'pan-y', willChange: 'transform, opacity' }}
             >
             {/* Vault Header */}
             <div className="flex items-center justify-between px-6 py-5 border-b border-[var(--border)] shrink-0 bg-[var(--surface)]">
@@ -698,12 +698,11 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                                         ? 'ring-2 ring-purple-400 border-[1.5px] border-purple-400 shadow-[0_0_18px_rgba(192,132,252,0.5)] scale-105 z-10'
                                         : 'ring-2 ring-amber-400 border-[1.5px] border-amber-400 shadow-[0_0_18px_rgba(245,158,11,0.5)] scale-105 z-10'
                                       : isEpic
-                                      ? 'border-[1.5px] border-purple-500/40 hover:border-purple-400/80 hover:shadow-[0_6px_20px_rgba(168,85,247,0.35)]'
-                                      : 'border-[1.5px] border-amber-400/40 hover:border-amber-300/80 hover:shadow-[0_6px_20px_rgba(245,158,11,0.35)] anim-legendary-shimmer'
+                                      ? 'border-[1.5px] border-purple-500/40 hover:border-purple-400/80'
+                                      : 'border-[1.5px] border-amber-400/40 hover:border-amber-300/80'
                                   }`}
                                   style={{
                                     background: `radial-gradient(circle at 50% 30%, ${meta.glowColor} 0%, rgba(13, 17, 26, 0.95) 75%)`,
-                                    boxShadow: `inset 0 0 12px ${meta.glowColor}`,
                                   }}
                                 >
                                   {/* Avatar Image (512x512 Transparent PNG) */}
@@ -711,7 +710,8 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                                     src={meta.image}
                                     alt={`${meta.name} avatar`}
                                     loading="lazy"
-                                    className="w-full h-full object-cover p-1 transition-transform duration-300 group-hover:scale-105"
+                                    decoding="async"
+                                    className="w-full h-full object-cover p-1"
                                   />
 
                                   {/* Top Right Refined Gem or Crown Icon in Rarity Color */}
@@ -737,9 +737,9 @@ export function ProfileModal({ isOpen, onClose, user: parentUser, profile }: Pro
                                     </div>
                                   )}
 
-                                  {/* Locked State: Frosted pill at bottom reading "PRO" (Art remains fully visible!) */}
+                                  {/* Locked State: Solid dark pill at bottom reading "PRO" (no backdrop-blur lag) */}
                                   {isLocked && (
-                                    <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md border border-amber-400/30 text-amber-300 text-[9px] font-hud font-bold tracking-wider uppercase flex items-center gap-1 shadow-lg pointer-events-none z-20">
+                                    <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/85 border border-amber-400/30 text-amber-300 text-[9px] font-hud font-bold tracking-wider uppercase flex items-center gap-1 pointer-events-none z-20">
                                       <Lock className="w-2.5 h-2.5 text-amber-400" />
                                       <span>PRO</span>
                                     </div>

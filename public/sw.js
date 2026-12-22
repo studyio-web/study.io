@@ -438,40 +438,48 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // 1. Navigation Requests (App Shell - Network-First with Cache Fallback)
-  // Ensures Android WebView in airplane mode loading from Vercel URL displays the app shell
+  // 1. Navigation Requests (App Shell - Stale-While-Revalidate when cached for instant launch on slow networks)
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetchWithTimeout(event.request, 4500)
-        .then(function(networkResponse) {
-          if (networkResponse && networkResponse.status === 200) {
-            var cacheCopy1 = toCacheableResponse(networkResponse);
-            var cacheCopy2 = (url.pathname === '/' || url.pathname === '/dashboard') ? cacheCopy1.clone() : null;
-            var cacheCopy3 = (url.pathname === '/' || url.pathname === '/dashboard') ? cacheCopy1.clone() : null;
-            caches.open(SHELL_CACHE_NAME).then(function(cache) {
-              cache.put(event.request, cacheCopy1);
-              if (cacheCopy2 && cacheCopy3) {
-                cache.put('/', cacheCopy2);
-                cache.put('/dashboard', cacheCopy3);
-              }
-            });
-          }
-          return networkResponse;
-        })
-        .catch(function() {
-          // Network failed (offline / airplane mode): return cached app shell
-          return caches.open(SHELL_CACHE_NAME).then(function(cache) {
-            return cache.match(event.request, { ignoreSearch: true }).then(function(reqMatch) {
-              if (reqMatch) return reqMatch;
-              return cache.match('/dashboard', { ignoreSearch: true }).then(function(dashMatch) {
-                if (dashMatch) return dashMatch;
-                return cache.match('/', { ignoreSearch: true }).then(function(rootMatch) {
-                  return rootMatch || Response.error();
-                });
+      caches.open(SHELL_CACHE_NAME).then(function(cache) {
+        return cache.match(event.request, { ignoreSearch: true }).then(function(reqMatch) {
+          var cachedFallbackPromise = reqMatch
+            ? Promise.resolve(reqMatch)
+            : (url.pathname === '/' || url.pathname === '/dashboard')
+              ? cache.match('/dashboard', { ignoreSearch: true }).then(function(dashMatch) {
+                  return dashMatch || cache.match('/', { ignoreSearch: true });
+                })
+              : Promise.resolve(undefined);
+
+          return cachedFallbackPromise.then(function(cachedShell) {
+            var networkUpdate = fetchWithTimeout(event.request, 3000)
+              .then(function(networkResponse) {
+                if (networkResponse && networkResponse.status === 200) {
+                  var cacheCopy1 = toCacheableResponse(networkResponse);
+                  var isRootOrDash = (url.pathname === '/' || url.pathname === '/dashboard');
+                  var cacheCopy2 = isRootOrDash ? cacheCopy1.clone() : null;
+                  var cacheCopy3 = isRootOrDash ? cacheCopy1.clone() : null;
+                  cache.put(event.request, cacheCopy1);
+                  if (cacheCopy2 && cacheCopy3) {
+                    cache.put('/', cacheCopy2);
+                    cache.put('/dashboard', cacheCopy3);
+                  }
+                }
+                return networkResponse;
+              })
+              .catch(function() {
+                return cachedShell || Response.error();
               });
-            });
+
+            if (cachedShell) {
+              // Serve cached shell immediately (<20ms) and revalidate in background
+              event.waitUntil(networkUpdate.catch(function() {}));
+              return cachedShell;
+            }
+            return networkUpdate;
           });
-        })
+        });
+      })
     );
     return;
   }
@@ -528,10 +536,10 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // 3. API Reads (Network-First with Cache Fallback)
+  // 3. API Reads (Network-First with 4s Timeout & Cache Fallback)
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
-      fetch(event.request)
+      fetchWithTimeout(event.request, 4000)
         .then(function(networkResponse) {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();

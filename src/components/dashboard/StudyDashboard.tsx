@@ -21,31 +21,32 @@ import { OnboardingFlow } from '../onboarding/OnboardingFlow';
 import { setupNotificationListeners } from '../../lib/notifications';
 import { initPushNotifications } from '../../lib/pushNotifications';
 import { registerBackButtonHandler } from '../../lib/native-feel';
+import { TasksOverview } from '../todo/TasksOverview';
+import { AnalyticsDashboard } from '../analytics/AnalyticsDashboard';
+import { Skeleton } from '../common/Skeleton';
 
-// Lazy-load inactive tabs so chart, tasks, leaderboard, and WebRTC room libraries are deferred
-const TasksOverview = dynamic(
-  () => import('../todo/TasksOverview').then((mod) => mod.TasksOverview),
-  { ssr: false }
+const TabLoadingSkeleton = () => (
+  <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-6 space-y-4">
+    <Skeleton className="h-8 w-44 rounded-xl bg-white/[0.06]" />
+    <Skeleton className="h-28 w-full rounded-2xl bg-white/[0.05]" />
+    <Skeleton className="h-44 w-full rounded-2xl bg-white/[0.04]" />
+  </div>
 );
 
-const AnalyticsDashboard = dynamic(
-  () => import('../analytics/AnalyticsDashboard').then((mod) => mod.AnalyticsDashboard),
-  { ssr: false }
-);
-
+// Lazy-load secondary heavy tabs with immediate skeleton fallbacks (never black screen on slow networks)
 const MonthlyLeaderboard = dynamic(
   () => import('../leaderboard/MonthlyLeaderboard').then((mod) => mod.MonthlyLeaderboard),
-  { ssr: false }
+  { ssr: false, loading: TabLoadingSkeleton }
 );
 
 const StudyRoomsTab = dynamic(
   () => import('../rooms/StudyRoomsTab'),
-  { ssr: false }
+  { ssr: false, loading: TabLoadingSkeleton }
 );
 
 const SettingsTabContent = dynamic(
   () => import('../common/SettingsTabContent').then((mod) => mod.SettingsTabContent),
-  { ssr: false }
+  { ssr: false, loading: TabLoadingSkeleton }
 );
 
 // Lazy-load non-critical modals
