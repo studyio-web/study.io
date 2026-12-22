@@ -21,9 +21,9 @@ export function MandatoryUpdateGate() {
 
   const [installedVersion, setInstalledVersion] = useState<string>('');
   const [installedBuild, setInstalledBuild] = useState<string>('');
-  const [targetVersion, setTargetVersion] = useState<string>('2.9.19');
+  const [targetVersion, setTargetVersion] = useState<string>('2.9.20');
   const [updateMessage, setUpdateMessage] = useState<string>(
-    'This version is no longer available. Please download the latest version (v2.9.19) to continue using study.io.'
+    'This version is no longer available. Please download the latest version (v2.9.20) to continue using study.io.'
   );
   const [downloadUrl, setDownloadUrl] = useState<string>(LATEST_APK_CDN_URL);
   const [isDownloading, setIsDownloading] = useState(false);
