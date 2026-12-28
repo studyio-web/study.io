@@ -226,15 +226,15 @@ export function TimerSideDock() {
 
   if (!isVisible) {
     return (
-      <div className="hidden lg:flex fixed left-4 top-3 z-40">
+      <div className="hidden lg:flex fixed left-4 top-5 z-40">
         <button
           type="button"
           onClick={toggleVisibility}
-          className="inline-flex items-center justify-center p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] hover:border-[var(--border-strong)] shadow-card transition-all cursor-pointer active:scale-95"
+          className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)] hover:border-[var(--border-strong)] shadow-card transition-all cursor-pointer active:scale-95"
           title="Show To-Do List & Distraction Pad"
           aria-label="Show To-Do List & Distraction Pad"
         >
-          <PanelLeftOpen className="w-4 h-4 text-[var(--accent)] rotate-90" />
+          <PanelLeftOpen className="w-3 h-3 text-[var(--accent)] rotate-90" />
         </button>
       </div>
     );
