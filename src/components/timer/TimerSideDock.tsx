@@ -8,7 +8,6 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -340,7 +339,6 @@ export function TimerSideDock() {
       <div className="h-[42%] min-h-[180px] flex flex-col rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-card overflow-hidden shrink-0">
         <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="text-xs font-hud font-bold uppercase tracking-wider text-[var(--text)]">
               Distraction Pad
             </span>

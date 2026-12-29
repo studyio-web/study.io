@@ -5,7 +5,21 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useStudy } from '../../context/StudyContext';
 import { useAuth } from '../../context/AuthContext';
 import { Subject } from '../../types';
-import { X, Plus, Edit2, Trash2, BookOpen, Check, Palette, AlertTriangle, Loader2 } from 'lucide-react';
+import {
+  X,
+  Plus,
+  Edit2,
+  Trash2,
+  BookOpen,
+  Check,
+  Palette,
+  AlertTriangle,
+  Loader2,
+  ArrowUpDown,
+  ChevronUp,
+  ChevronDown,
+  GripVertical,
+} from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 interface SubjectManagerModalProps {
@@ -29,7 +43,7 @@ const COLOR_PRESETS = [
 
 export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSubjects }: SubjectManagerModalProps) {
   const { user } = useAuth();
-  const { subjects: contextSubjects = [], addSubject, updateSubject, deleteSubject } = useStudy();
+  const { subjects: contextSubjects = [], addSubject, updateSubject, deleteSubject, reorderSubjects } = useStudy();
 
   // 2. Fallback State & Schema Defense inside SubjectManager
   const rawSubjects = propsSubjects ?? contextSubjects;
@@ -42,6 +56,8 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
   const [colorInput, setColorInput] = useState('#10b981');
   const [targetMinutesInput, setTargetMinutesInput] = useState(60);
   const [isCreating, setIsCreating] = useState(false);
+  const [isArranging, setIsArranging] = useState(false);
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [deletingSubject, setDeletingSubject] = useState<Subject | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -94,7 +110,29 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
     }
   };
 
+  const handleMoveSubject = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= activeSubjects.length) return;
+    const reordered = [...activeSubjects];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+    reorderSubjects(reordered.map((s) => s.id));
+  };
+
+  const handleDropSubject = (dropIdx: number) => {
+    if (draggedIdx === null || draggedIdx === dropIdx) {
+      setDraggedIdx(null);
+      return;
+    }
+    const reordered = [...activeSubjects];
+    const [moved] = reordered.splice(draggedIdx, 1);
+    reordered.splice(dropIdx, 0, moved);
+    setDraggedIdx(null);
+    reorderSubjects(reordered.map((s) => s.id));
+  };
+
   const handleStartCreate = () => {
+    setIsArranging(false);
     setEditingSubject(null);
     setNameInput('');
     setColorInput(COLOR_PRESETS[Math.floor(Math.random() * COLOR_PRESETS.length)] || '#10b981');
@@ -106,6 +144,7 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
 
   const handleStartEdit = (sub: Subject) => {
     if (!sub || typeof sub !== 'object') return;
+    setIsArranging(false);
     setEditingSubject(sub);
     setNameInput(sub.name || (sub as any).title || '');
     setColorInput(sub.color || '#10b981');
@@ -301,7 +340,7 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
                 </div>
               ) : (
                 <div className="divide-y divide-white/[0.08]">
-                  {activeSubjects.map((subject) => {
+                  {activeSubjects.map((subject, index) => {
                     if (!subject || typeof subject !== 'object') return null;
                     const title = subject.name || (subject as any).title || 'Untitled Subject';
                     const color = subject.color || '#10b981';
@@ -313,10 +352,24 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
 
                     return (
                       <div
-                        key={subject.id || Math.random()}
-                        className="py-3 min-h-[56px] flex items-center justify-between gap-3"
+                        key={subject.id || index}
+                        draggable={isArranging}
+                        onDragStart={() => setDraggedIdx(index)}
+                        onDragOver={(e) => {
+                          if (isArranging) e.preventDefault();
+                        }}
+                        onDrop={() => {
+                          if (isArranging) handleDropSubject(index);
+                        }}
+                        onDragEnd={() => setDraggedIdx(null)}
+                        className={`py-3 min-h-[56px] flex items-center justify-between gap-3 transition-opacity ${
+                          isArranging && draggedIdx === index ? 'opacity-45' : ''
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 pr-2">
+                          {isArranging && (
+                            <GripVertical className="w-4 h-4 text-white/35 shrink-0 cursor-grab active:cursor-grabbing" />
+                          )}
                           <span
                             style={{ backgroundColor: color }}
                             className="w-3 h-3 rounded-full shrink-0 inline-block"
@@ -331,26 +384,51 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleStartEdit(subject)}
-                            className="min-w-[40px] min-h-[40px] rounded-xl text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors flex items-center justify-center cursor-pointer"
-                            title="Edit subject"
-                            aria-label={`Edit ${title}`}
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingSubject(subject)}
-                            className="min-w-[40px] min-h-[40px] rounded-xl text-white/50 hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center justify-center cursor-pointer"
-                            title="Delete subject"
-                            aria-label={`Delete ${title}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        {isArranging ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveSubject(index, -1)}
+                              disabled={index === 0}
+                              className="min-w-[38px] min-h-[38px] rounded-xl text-white/70 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:cursor-not-allowed transition-colors flex items-center justify-center cursor-pointer"
+                              title="Move up"
+                              aria-label={`Move ${title} up`}
+                            >
+                              <ChevronUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveSubject(index, 1)}
+                              disabled={index === activeSubjects.length - 1}
+                              className="min-w-[38px] min-h-[38px] rounded-xl text-white/70 hover:text-white hover:bg-white/[0.08] disabled:opacity-25 disabled:cursor-not-allowed transition-colors flex items-center justify-center cursor-pointer"
+                              title="Move down"
+                              aria-label={`Move ${title} down`}
+                            >
+                              <ChevronDown className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(subject)}
+                              className="min-w-[40px] min-h-[40px] rounded-xl text-white/50 hover:text-white hover:bg-white/[0.06] transition-colors flex items-center justify-center cursor-pointer"
+                              title="Edit subject"
+                              aria-label={`Edit ${title}`}
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingSubject(subject)}
+                              className="min-w-[40px] min-h-[40px] rounded-xl text-white/50 hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center justify-center cursor-pointer"
+                              title="Delete subject"
+                              aria-label={`Delete ${title}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -360,23 +438,41 @@ export function SubjectManagerModal({ isOpen = true, onClose, subjects: propsSub
 
             {/* Footer Actions (hidden while creating or editing so "Done" cannot dismiss unsaved input) */}
             {!isCreating && !editingSubject && (
-              <div className="shrink-0 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={handleStartCreate}
-                  className="h-11 px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#C9A86A]/10 border border-[#C9A86A]/45 text-[#C9A86A] text-[14px] font-medium font-sans transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add subject</span>
-                </button>
+              <div className="shrink-0 pt-4 border-t border-white/[0.08] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleStartCreate}
+                    className="h-11 px-4 rounded-[12px] bg-white/[0.04] hover:bg-[#C9A86A]/10 border border-[#C9A86A]/45 text-[#C9A86A] text-[14px] font-medium font-sans transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add subject</span>
+                  </button>
+                  {activeSubjects.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsArranging((prev) => !prev)}
+                      className={`h-11 px-3.5 rounded-[12px] border text-[13px] font-medium font-sans transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        isArranging
+                          ? 'bg-white/[0.1] border-white/25 text-white'
+                          : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.1] text-white/75 hover:text-white'
+                      }`}
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5" />
+                      <span>{isArranging ? 'Done' : 'Arrange'}</span>
+                    </button>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="h-11 px-6 rounded-[12px] text-[14px] font-medium font-sans transition-colors cursor-pointer bg-[#F2EFE8] hover:bg-[#EAE7DF] active:bg-[#E2DFD6] text-[#0B0B0C]"
-                >
-                  Done
-                </button>
+                {!isArranging && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="h-11 px-6 rounded-[12px] text-[14px] font-medium font-sans transition-colors cursor-pointer bg-[#F2EFE8] hover:bg-[#EAE7DF] active:bg-[#E2DFD6] text-[#0B0B0C]"
+                  >
+                    Done
+                  </button>
+                )}
               </div>
             )}
           </motion.div>

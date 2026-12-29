@@ -201,6 +201,7 @@ interface StudyContextType {
   addSubject: (subject: Omit<Subject, 'id' | 'createdAt'>) => Promise<void>;
   updateSubject: (id: string, updates: Partial<Subject>) => Promise<void>;
   deleteSubject: (id: string) => Promise<void>;
+  reorderSubjects: (orderedIds: string[]) => void;
   addTodo: (todo: Omit<TodoItem, 'id' | 'userId' | 'createdAt'>) => void;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
@@ -2763,7 +2764,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
             .from('subjects')
             .select('*')
             .eq('user_id', uid)
-            .order('created_at', { ascending: true }),
+            .order('created_at', { ascending: false }),
           isUuid
             ? queryUserStudySessionsDetailed(supabase, uid)
             : Promise.resolve({ data: null, error: null }),
@@ -2819,7 +2820,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           }));
 
           const outboxMergedSubjects = mergeSubjectsWithOutbox(mappedSubjects, localCached, pendingOutboxQueue, uid);
-          const merged = deduplicateSubjects(outboxMergedSubjects);
+          const merged = applySavedSubjectOrder(deduplicateSubjects(outboxMergedSubjects), uid);
           saveSubjects(merged);
           latestSubjects = merged;
 
@@ -3154,7 +3155,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               .from('subjects')
               .select('*')
               .eq('user_id', activeUserId)
-              .order('created_at', { ascending: true });
+              .order('created_at', { ascending: false });
             if (Array.isArray(latestDbSubs) && latestDbSubs.length > 0) {
               const mappedDbSubs: Subject[] = latestDbSubs.map((s: any) => ({
                 id: s.id,
@@ -3167,8 +3168,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
                 targetMinutesPerDay: s.daily_goal_minutes ?? s.target_minutes ?? 60,
               }));
               const outboxQueue = await getSyncOutboxQueue().catch(() => []);
-              subjectsToUse = deduplicateSubjects(
-                mergeSubjectsWithOutbox(mappedDbSubs, subjectsToUse, outboxQueue, activeUserId)
+              subjectsToUse = applySavedSubjectOrder(
+                deduplicateSubjects(
+                  mergeSubjectsWithOutbox(mappedDbSubs, subjectsToUse, outboxQueue, activeUserId)
+                ),
+                activeUserId
               );
               setSubjectsState(subjectsToUse);
             }
@@ -4742,6 +4746,58 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [stopTimer]);
 
   // Subjects Management
+  const getSubjectOrderStorageKey = (uid?: string | null) =>
+    `studyio_subject_order_${uid || user?.id || 'guest'}`;
+
+  const loadSavedSubjectOrder = (uid?: string | null): string[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(getSubjectOrderStorageKey(uid));
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveSubjectOrder = (orderedIds: string[], uid?: string | null) => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(getSubjectOrderStorageKey(uid), JSON.stringify(orderedIds));
+    } catch { }
+  };
+
+  const applySavedSubjectOrder = (list: Subject[], uid?: string | null): Subject[] => {
+    const savedOrder = loadSavedSubjectOrder(uid);
+    if (savedOrder.length === 0) return list;
+    const orderIndex = new Map<string, number>();
+    savedOrder.forEach((id, idx) => orderIndex.set(id, idx));
+    const newItems = list.filter((s) => !orderIndex.has(s.id));
+    const knownItems = list
+      .filter((s) => orderIndex.has(s.id))
+      .sort((a, b) => (orderIndex.get(a.id) ?? 0) - (orderIndex.get(b.id) ?? 0));
+    return [...newItems, ...knownItems];
+  };
+
+  const reorderSubjects = useCallback((orderedIds: string[]) => {
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) return;
+    const uid = user?.id;
+    saveSubjectOrder(orderedIds, uid);
+    setSubjectsState((prev) => {
+      const prevList = Array.isArray(prev) ? prev : [];
+      const orderIndex = new Map<string, number>();
+      orderedIds.forEach((id, idx) => orderIndex.set(id, idx));
+      const inOrder = prevList
+        .filter((s) => orderIndex.has(s.id))
+        .sort((a, b) => (orderIndex.get(a.id) ?? 0) - (orderIndex.get(b.id) ?? 0));
+      const rest = prevList.filter((s) => !orderIndex.has(s.id));
+      const next = [...inOrder, ...rest];
+      saveSubjects(next);
+      return next;
+    });
+  }, [user?.id]);
+
   const addSubject = async (newSub: Omit<Subject, 'id' | 'createdAt'>) => {
     if (!newSub) return;
     const trimmedName = (newSub.name || '').trim();
@@ -4759,6 +4815,16 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           is_archived: false,
           color: newSub.color || '#10B981',
           targetMinutesPerDay: newSub.targetMinutesPerDay || 60,
+        });
+        // Move restored subject to the top
+        setSubjectsState((prev) => {
+          const prevList = Array.isArray(prev) ? prev : [];
+          const restored = prevList.find((s) => s.id === existing.id);
+          if (!restored) return prevList;
+          const next = [restored, ...prevList.filter((s) => s.id !== existing.id)];
+          saveSubjectOrder(next.map((s) => s.id), user?.id);
+          saveSubjects(next);
+          return next;
         });
         setSelectedSubjectId(existing.id);
         return;
@@ -4843,8 +4909,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
     setSubjectsState(prev => {
       const prevList = Array.isArray(prev) ? prev : [];
-      const updated = [...prevList, sub];
+      const updated = [sub, ...prevList];
       const deduped = deduplicateSubjects(updated);
+      saveSubjectOrder(deduped.map(s => s.id), finalUserId || user?.id);
       saveSubjects(deduped);
       return deduped;
     });
@@ -5345,6 +5412,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         addSubject,
         updateSubject,
         deleteSubject,
+        reorderSubjects,
         addTodo,
         toggleTodo,
         deleteTodo,
