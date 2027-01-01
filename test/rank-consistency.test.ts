@@ -7,7 +7,7 @@ import {
   resolveSettlementRpRange,
   resolveAccountSeasonCarryover,
 } from '../src/lib/ranks';
-import { resolveUserSeasonReset } from '../src/lib/rankedSystem';
+import { resolveUserSeasonReset, resolveSeasonCarryoverRP } from '../src/lib/rankedSystem';
 import { calculateRankTier } from '../src/lib/rankings';
 
 describe('Rank Consistency & Tier Invariance Specification', () => {
@@ -281,5 +281,66 @@ describe('Rank Consistency & Tier Invariance Specification', () => {
     const reset = resolveUserSeasonReset(restoredUser, [], decDate);
     assert.equal(reset.startingRP, 350);
     assert.equal(reset.newRankTitle, 'SILVER I');
+  });
+
+  it('includes expiring-month carryover RP when resolving 2026-12 recap and 2027-01 soft reset for Wren', () => {
+    const janDate = new Date('2027-01-01T12:00:00.000Z');
+    const wrenUser = {
+      id: 'wren-user-id',
+      username: 'wren',
+      season_base_rp: 2000,
+      last_reset_month: '2027-01',
+    };
+    const decFocusSeconds = 3397 * 36; // 3397 RP earned in December 2026
+    const decSessions = [
+      {
+        startTime: '2026-12-15T10:00:00.000Z',
+        durationSeconds: decFocusSeconds,
+      },
+    ];
+
+    const decStartingCarryover = resolveSeasonCarryoverRP(wrenUser, decSessions, '2026-12', 0);
+    assert.equal(decStartingCarryover, 2500);
+
+    const decEndRp = calculateSeasonRp(decStartingCarryover, decFocusSeconds);
+    assert.equal(decEndRp, 5897);
+    assert.equal(getRankTier(decEndRp).name, 'Platinum IV');
+
+    const janReset = resolveUserSeasonReset(wrenUser, decSessions, janDate);
+    assert.equal(janReset.previousRP, 5897);
+    assert.equal(janReset.previousRankTitle, 'PLATINUM IV');
+    assert.equal(janReset.startingRP, 3800);
+    assert.equal(janReset.newRankTitle, 'PLATINUM II');
+
+    // Rolling forward into February 2027 preserves January's 3800 starting RP carryover
+    const janSessions = [
+      ...decSessions,
+      {
+        started_at: '2027-01-10T10:00:00.000Z',
+        credited_seconds: 1000 * 36, // +1000 RP -> 4800 RP (Platinum III) in Jan
+      },
+    ];
+    const febDate = new Date('2027-02-01T12:00:00.000Z');
+    const febReset = resolveUserSeasonReset(wrenUser, janSessions, febDate);
+    assert.equal(febReset.previousRP, 4800);
+    assert.equal(febReset.previousRankTitle, 'PLATINUM III');
+    assert.equal(febReset.startingRP, 3100);
+    assert.equal(febReset.newRankTitle, 'PLATINUM I');
+  });
+
+  it('does not double-reset current month season_rp when resolveUserSeasonReset is called without sessions', () => {
+    const janDate = new Date('2027-01-05T12:00:00.000Z');
+    const postResetUser = {
+      id: 'post-reset-user',
+      username: 'scholar',
+      season_base_rp: 3800,
+      season_rp: 4050, // includes January earnings above 3800 starting RP
+      last_reset_month: '2027-01',
+    };
+
+    const reset = resolveUserSeasonReset(postResetUser, [], janDate);
+    assert.equal(reset.startingRP, 3800);
+    assert.equal(reset.newRankTitle, 'PLATINUM II');
+    assert.equal(reset.previousRankTitle, 'PLATINUM IV');
   });
 });

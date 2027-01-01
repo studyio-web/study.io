@@ -9,6 +9,7 @@ import {
   getSeasonUtcBoundaries,
   getSeasonDisplayName,
   calculateSeasonReset,
+  resolveSeasonCarryoverRP,
 } from '../../lib/rankedSystem';
 import { calculateSeasonRp } from '../../lib/ranks';
 
@@ -40,38 +41,140 @@ export default async function RecapPage(props: {
   const { start: seasonStart, end: seasonEnd } = getSeasonUtcBoundaries(previousSeasonKey);
   const startIso = seasonStart.toISOString();
   const endIso = seasonEnd.toISOString();
+  const twoMonthsAgoKey = getPreviousSeasonId(seasonStart);
 
-  // 2. Check cached season_recaps table first for instant O(1) read
-  try {
-    const { data: cachedRecap } = await supabase
-      .from('season_recaps')
-      .select('data')
+  const fetchPriorSessions = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('study_sessions')
+        .select('credited_seconds, duration_seconds, started_at')
+        .eq('user_id', user.id)
+        .lt('started_at', startIso)
+        .order('started_at', { ascending: false })
+        .limit(5000);
+      if (!error && data) return data;
+      if (error && (error.code === '42703' || error.message?.toLowerCase().includes('credited_seconds'))) {
+        const fb = await supabase
+          .from('study_sessions')
+          .select('duration_seconds, started_at')
+          .eq('user_id', user.id)
+          .lt('started_at', startIso)
+          .order('started_at', { ascending: false })
+          .limit(5000);
+        return fb.data || [];
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  };
+
+  // Start RPC early so cache miss avoids an extra serial wait
+  const rpcPromise = Promise.resolve(
+    supabase.rpc('get_season_recap', {
+      p_user_id: user.id,
+      p_season_start: startIso,
+      p_season_end: endIso,
+    })
+  ).catch((err: any) => ({ data: null, error: err }));
+
+  const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((res) =>
+    setTimeout(() => res({ data: null, error: { message: 'timeout' } }), 2000)
+  );
+
+  // 2. Fetch cached recap alongside profile, season_history, and prior carryover sessions
+  const [
+    cachedRecapRes,
+    profileRes,
+    historyRes,
+    twoMonthsAgoHistoryRes,
+    priorSessions,
+  ] = await Promise.all([
+    Promise.resolve(
+      supabase
+        .from('season_recaps')
+        .select('data')
+        .eq('user_id', user.id)
+        .eq('season_key', previousSeasonKey)
+        .maybeSingle()
+    ).catch(() => ({ data: null })),
+    supabase
+      .from('profiles')
+      .select('name, username, rp, season_rp, season_base_rp, rank_title, level, last_acknowledged_season, streak_days, current_rank, last_season_rank, last_reset_month')
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('season_history')
+      .select('previous_rank, new_rank, previous_rp, new_rp, season_id')
       .eq('user_id', user.id)
-      .eq('season_key', previousSeasonKey)
-      .maybeSingle();
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('season_history')
+      .select('new_rp')
+      .eq('user_id', user.id)
+      .eq('season_id', twoMonthsAgoKey)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    fetchPriorSessions(),
+  ]);
+
+  const profile = profileRes.data;
+  const history = historyRes.data;
+  const twoMonthsAgoBase = Number(twoMonthsAgoHistoryRes.data?.new_rp || 0);
+  const knownPrevBase =
+    profile?.last_reset_month === previousSeasonKey
+      ? Math.max(Number(profile?.season_base_rp || 0), twoMonthsAgoBase)
+      : twoMonthsAgoBase;
+  const meta = (user.user_metadata || {}) as Record<string, any>;
+  const prevCarryoverRp = resolveSeasonCarryoverRP(
+    {
+      id: user.id,
+      username: profile?.username || meta.username || meta.user_name,
+      name: profile?.name || meta.name || meta.full_name,
+      season_base_rp: profile?.season_base_rp,
+      last_reset_month: profile?.last_reset_month,
+    },
+    priorSessions,
+    previousSeasonKey,
+    knownPrevBase
+  );
+
+  try {
+    const cachedRecap = cachedRecapRes?.data;
 
     if (cachedRecap?.data) {
       const payload = { ...cachedRecap.data };
       if (payload.totalSeconds === 0) {
         return <EmptyRecapFallback seasonDisplayName={seasonDisplayName} seasonKey={previousSeasonKey} />;
       }
-      const prevRp = Number(payload.previousRP ?? calculateSeasonRp(0, payload.totalSeconds || 0));
+      const cachedSeconds = Number(payload.totalSeconds || 0);
+      const prevRp =
+        cachedSeconds > 0
+          ? calculateSeasonRp(prevCarryoverRp, cachedSeconds)
+          : Math.max(Number(payload.previousRP || 0), prevCarryoverRp);
       const softReset = calculateSeasonReset(prevRp);
       const expectedPrevRank = softReset.previousTier.fullTitle;
       const expectedCurrRank = softReset.newTier.fullTitle;
       const expectedStartRp = softReset.newRP;
 
+      const expectedFirstSeason = Boolean(payload.isFirstSeason) && prevCarryoverRp === 0 && priorSessions.length === 0;
+
       if (
         payload.previousRank !== expectedPrevRank ||
         payload.currentRank !== expectedCurrRank ||
         payload.startingRP !== expectedStartRp ||
-        payload.previousRP !== prevRp
+        payload.previousRP !== prevRp ||
+        Boolean(payload.isFirstSeason) !== expectedFirstSeason
       ) {
         payload.previousRP = prevRp;
         payload.previousRank = expectedPrevRank;
         payload.currentRank = expectedCurrRank;
         payload.startingRP = expectedStartRp;
         payload.currentLiveRP = expectedStartRp;
+        payload.isFirstSeason = expectedFirstSeason;
         try {
           await supabase
             .from('season_recaps')
@@ -91,41 +194,8 @@ export default async function RecapPage(props: {
     // Graceful fallback if table does not exist or network glitch
   }
 
-  // 3. Parallel independent queries via Promise.all with RPC timeout
-  const rpcPromise = Promise.resolve(
-    supabase.rpc('get_season_recap', {
-      p_user_id: user.id,
-      p_season_start: startIso,
-      p_season_end: endIso,
-    })
-  ).catch((err: any) => ({ data: null, error: err }));
-
-  const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((res) =>
-    setTimeout(() => res({ data: null, error: { message: 'timeout' } }), 2000)
-  );
-
-  const [
-    profileRes,
-    historyRes,
-    rpcRes,
-  ] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('name, username, rp, season_rp, rank_title, level, last_acknowledged_season, streak_days, current_rank, last_season_rank')
-      .eq('id', user.id)
-      .maybeSingle(),
-    supabase
-      .from('season_history')
-      .select('previous_rank, new_rank, previous_rp, new_rp, season_id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    Promise.race([rpcPromise, timeoutPromise]),
-  ]);
-
-  const profile = profileRes.data;
-  const history = historyRes.data;
+  // 3. Wait for RPC recap aggregation if cache missed
+  const rpcRes = await Promise.race([rpcPromise, timeoutPromise]);
 
   // 4. Resolve aggregated stats: from RPC if succeeded, or via parallel JS aggregation fallback
   let totalSeconds = 0;
@@ -311,15 +381,17 @@ export default async function RecapPage(props: {
   }
 
   // 6. Rank calculations
-  const isFirstSeason = !history;
+  const isFirstSeason = !history && prevCarryoverRp === 0 && priorSessions.length === 0;
 
   let previousRP = 0;
   if (totalSeconds > 0) {
-    previousRP = calculateSeasonRp(0, totalSeconds);
+    previousRP = calculateSeasonRp(prevCarryoverRp, totalSeconds);
   } else if (history?.previous_rp) {
     previousRP = Number(history.previous_rp);
   } else if (profile?.season_rp) {
-    previousRP = Number(profile.season_rp);
+    previousRP = Math.max(Number(profile.season_rp), prevCarryoverRp);
+  } else if (prevCarryoverRp > 0) {
+    previousRP = prevCarryoverRp;
   }
 
   const softReset = calculateSeasonReset(previousRP);

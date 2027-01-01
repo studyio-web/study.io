@@ -511,9 +511,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : 0;
 
         const currentMonthStr = new Date().toISOString().substring(0, 7);
-        const isNewSeason = !profile?.last_reset_month || profile.last_reset_month !== currentMonthStr || profile?.current_season_id !== currentMonthStr;
+        const isNewSeason =
+          !profile?.last_reset_month ||
+          profile.last_reset_month !== currentMonthStr ||
+          (typeof profile?.current_season_id === 'string' && profile.current_season_id !== currentMonthStr);
 
-        // Compute exact reset for any user dynamically based on October study sessions & profile
+        // Compute exact reset for any user dynamically based on previous month study sessions & profile
         const userReset = resolveUserSeasonReset(profile, dbSessions || []);
 
         const carryoverRp = userReset.startingRP;
@@ -521,6 +524,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const currentRankObj = getRankTier(calculatedRP);
         const effectiveRankTitle = currentRankObj.name.toUpperCase();
         const effectiveBadge = currentRankObj.badge;
+
+        const refNow = new Date();
+        const startOfCurrMonthUTC = Date.UTC(refNow.getUTCFullYear(), refNow.getUTCMonth(), 1, 0, 0, 0, 0);
+        const startOfPrevMonthUTC = Date.UTC(refNow.getUTCFullYear(), refNow.getUTCMonth() - 1, 1, 0, 0, 0, 0);
+        const prevMonthStudySeconds = (dbSessions || []).reduce((acc: number, s: any) => {
+          const ts = new Date(s?.started_at || s?.startTime || s?.created_at || 0).getTime();
+          if (ts >= startOfPrevMonthUTC && ts < startOfCurrMonthUTC) {
+            return acc + Math.max(0, Number(s?.credited_seconds ?? s?.duration_seconds ?? s?.durationSeconds ?? 0));
+          }
+          return acc;
+        }, 0);
+        const hasPrevMonthEvidence =
+          profile?.is_onboarded !== false &&
+          prevMonthStudySeconds > 0 &&
+          (userReset.previousRP > 0 || Boolean(profile?.last_season_rank));
+        const isAlertAckHere = (() => {
+          try {
+            return localStorage.getItem(`season_reset_alert_acknowledged_${currentMonthStr}`) === 'true';
+          } catch {
+            return false;
+          }
+        })();
+
+        const emitPendingResetAlert = () => {
+          if (!hasPrevMonthEvidence || isAlertAckHere) return;
+          const pendingResetAlert = {
+            needs_reset: true,
+            previous_rank: userReset.previousRankTitle,
+            new_rank: userReset.newRankTitle,
+            starting_rp: userReset.startingRP,
+            month_name: new Date().toLocaleString('en-US', { month: 'long' }),
+          };
+          try {
+            localStorage.setItem(
+              `studypulse_pending_season_reset_${currentMonthStr.replace('-', '_')}`,
+              JSON.stringify(pendingResetAlert)
+            );
+            window.dispatchEvent(
+              new CustomEvent('studypulse:season-reset-pending', { detail: pendingResetAlert })
+            );
+          } catch { }
+        };
 
         let currentProfileRP = Number(profile?.season_rp ?? 0);
 
@@ -604,22 +649,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               updatePayload.streak_days = computedStreak;
             }
             await supabase.from('profiles').update(updatePayload).eq('id', authUser.id);
-
-            if (isNewSeason) {
-              const pendingResetAlert = {
-                needs_reset: true,
-                previous_rank: userReset.previousRankTitle,
-                new_rank: userReset.newRankTitle,
-                starting_rp: userReset.startingRP,
-                month_name: new Date().toLocaleString('en-US', { month: 'long' }),
-              };
-              try {
-                localStorage.setItem(`studypulse_pending_season_reset_${currentMonthStr.replace('-', '_')}`, JSON.stringify(pendingResetAlert));
-              } catch { }
-            }
           } catch (e) {
             console.warn('Failed to sync level to Supabase profile:', e);
           }
+        }
+
+        if (isNewSeason || !isAlertAckHere) {
+          emitPendingResetAlert();
         }
 
         let storedStreakBonusDate: string | undefined;
@@ -678,7 +714,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               xp: currentLifetimeXP,
               lifetime_xp: currentLifetimeXP,
               lifetimeXp: currentLifetimeXP,
-              currentSeasonId: prev.currentSeasonId || getCurrentSeasonId(),
+              currentSeasonId:
+                needsRepair || profile.last_reset_month === currentMonthStr
+                  ? currentMonthStr
+                  : (prev.currentSeasonId || profile.last_reset_month || getCurrentSeasonId()),
+              last_reset_month: needsRepair ? currentMonthStr : (profile.last_reset_month ?? prev.last_reset_month),
+              last_season_rank: needsRepair ? userReset.previousRankTitle : (profile.last_season_rank ?? prev.last_season_rank),
               seasonRp: syncedRP,
               rp: syncedRP,
               rank_title: getRankTier(syncedRP).name.toUpperCase(),
@@ -923,7 +964,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const dbSessions = sessionsRes.data;
 
         const userReset = resolveUserSeasonReset(data, dbSessions || []);
-        const resolvedCarryover = Math.max(Number(data.season_base_rp || 0), userReset.startingRP);
+        let lastResetMonth = data.last_reset_month;
+        const resolvedCarryover =
+          lastResetMonth === currentMonthStr
+            ? Math.max(Number(data.season_base_rp || 0), userReset.startingRP)
+            : userReset.startingRP;
         const liveStats = resolveLiveSeasonStats(
           { ...data, season_base_rp: resolvedCarryover },
           dbSessions || []
@@ -933,7 +978,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const resolvedRankTitle = liveStats.rankTier.fullTitle || userReset.newRankTitle;
         const prevRankTitle = userReset.previousRankTitle;
         const newBadge = liveStats.rankTier.badge;
-        let lastResetMonth = data.last_reset_month;
 
         const mappedSess = (dbSessions || []).map((s: any) => ({
           id: s.id,
@@ -963,6 +1007,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await supabase.from('profiles').update({ streak_days: computedStreak }).eq('id', user.id);
           } catch { }
         }
+
+        const isRefetchNewSeason = data.last_reset_month !== currentMonthStr;
 
         if (
           lastResetMonth !== currentMonthStr ||
@@ -996,6 +1042,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           data.current_rank = resolvedRankTitle;
           data.last_season_rank = prevRankTitle;
         }
+
+        try {
+          const acked = localStorage.getItem(`season_reset_alert_acknowledged_${currentMonthStr}`) === 'true';
+          if ((isRefetchNewSeason || !acked) && data.is_onboarded !== false) {
+            const refNow = new Date();
+            const startCurr = Date.UTC(refNow.getUTCFullYear(), refNow.getUTCMonth(), 1, 0, 0, 0, 0);
+            const startPrev = Date.UTC(refNow.getUTCFullYear(), refNow.getUTCMonth() - 1, 1, 0, 0, 0, 0);
+            const prevSecs = (dbSessions || []).reduce((acc: number, s: any) => {
+              const ts = new Date(s?.started_at || s?.startTime || s?.created_at || 0).getTime();
+              if (ts >= startPrev && ts < startCurr) {
+                return acc + Math.max(0, Number(s?.credited_seconds ?? s?.duration_seconds ?? 0));
+              }
+              return acc;
+            }, 0);
+            if (prevSecs > 0 && (userReset.previousRP > 0 || Boolean(prevRankTitle))) {
+              const pendingResetAlert = {
+                needs_reset: true,
+                previous_rank: userReset.previousRankTitle,
+                new_rank: userReset.newRankTitle,
+                starting_rp: userReset.startingRP,
+                month_name: new Date().toLocaleString('en-US', { month: 'long' }),
+              };
+              localStorage.setItem(
+                `studypulse_pending_season_reset_${currentMonthStr.replace('-', '_')}`,
+                JSON.stringify(pendingResetAlert)
+              );
+              window.dispatchEvent(
+                new CustomEvent('studypulse:season-reset-pending', { detail: pendingResetAlert })
+              );
+            }
+          }
+        } catch { }
 
         const resolvedAvatar = resolveAppAvatar(data.avatar_url, data.username || user.username || user.displayName || user.id);
         if (!isAppAvatar(data.avatar_url)) {

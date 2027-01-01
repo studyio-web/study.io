@@ -1167,30 +1167,68 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let isMounted = true;
 
+    const normalizeSessionsForReset = (rawList: any[]) =>
+      (rawList || []).map((s: any) => ({
+        ...s,
+        startTime: s?.startTime || s?.started_at || s?.startedAt || s?.created_at || s?.createdAt,
+        started_at: s?.started_at || s?.startTime || s?.startedAt || s?.created_at || s?.createdAt,
+        credited_seconds: s?.credited_seconds ?? s?.creditedSeconds ?? s?.duration_seconds ?? s?.durationSeconds ?? 0,
+        duration_seconds: s?.duration_seconds ?? s?.durationSeconds ?? s?.credited_seconds ?? s?.creditedSeconds ?? 0,
+        durationSeconds: s?.durationSeconds ?? s?.credited_seconds ?? s?.duration_seconds ?? s?.creditedSeconds ?? 0,
+      }));
+
     const performSeasonResetCheck = async () => {
       const currentMonth = getCurrentSeasonId();
       const safeKey = currentMonth.replace('-', '_');
 
-      // Check if user already dismissed/acknowledged this month's alert in local cache
+      // Check only the key written upon explicit modal dismissal (underscore-only keys from /recap or stale bugs must not suppress the reset notification)
       try {
-        const isAcknowledged = localStorage.getItem(`season_reset_alert_acknowledged_${safeKey}`) === 'true';
+        const isAcknowledged = localStorage.getItem(`season_reset_alert_acknowledged_${currentMonth}`) === 'true';
         if (isAcknowledged) return;
       } catch { }
 
       if (isLoading || !isAuthenticated || !user?.id || user.id.startsWith('user-scholar') || user.id.startsWith('guest')) return;
 
       const supabase = getSupabase();
+      const refDate = new Date();
+      const startOfCurrMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth(), 1, 0, 0, 0, 0);
+      const startOfPrevMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth() - 1, 1, 0, 0, 0, 0);
 
-      // Ensure we have user's study sessions loaded before evaluating ranks
-      let activeSessions = sessions;
-      if ((!activeSessions || activeSessions.length === 0) && supabase && user?.id) {
+      // Ensure we have user's study sessions (especially expiring-month sessions) before evaluating ranks
+      let activeSessions = normalizeSessionsForReset(sessions || []);
+      const hasLocalPrevMonthSessions = activeSessions.some((s: any) => {
+        const ts = new Date(s?.started_at || s?.startTime || s?.created_at || 0).getTime();
+        return ts >= startOfPrevMonthUTC && ts < startOfCurrMonthUTC;
+      });
+
+      if ((!activeSessions || activeSessions.length === 0 || !hasLocalPrevMonthSessions) && supabase && user?.id) {
         try {
-          const { data: dbSess } = await supabase
+          let { data: dbSess, error: dbSessErr } = await supabase
             .from('study_sessions')
-            .select('*')
-            .eq('user_id', user.id);
+            .select('id, user_id, credited_seconds, duration_seconds, started_at, ended_at, created_at')
+            .eq('user_id', user.id)
+            .lt('started_at', new Date(startOfCurrMonthUTC).toISOString())
+            .order('started_at', { ascending: false })
+            .limit(5000);
+          if (dbSessErr && (dbSessErr.code === '42703' || dbSessErr.message?.toLowerCase().includes('credited_seconds'))) {
+            const fb = await supabase
+              .from('study_sessions')
+              .select('id, user_id, duration_seconds, started_at, ended_at, created_at')
+              .eq('user_id', user.id)
+              .lt('started_at', new Date(startOfCurrMonthUTC).toISOString())
+              .order('started_at', { ascending: false })
+              .limit(5000);
+            dbSess = fb.data as any;
+          }
           if (dbSess && dbSess.length > 0) {
-            activeSessions = dbSess;
+            const seenIds = new Set(activeSessions.map((s: any) => s?.id).filter(Boolean));
+            const merged = [...activeSessions];
+            for (const row of normalizeSessionsForReset(dbSess)) {
+              if (!row?.id || !seenIds.has(row.id)) {
+                merged.push(row);
+              }
+            }
+            activeSessions = merged;
           }
         } catch { }
       }
@@ -1200,13 +1238,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       const live = resolveLiveSeasonStats(user, activeSessions);
 
       // Requirement: Never show season reset popup to brand-new accounts or users with no previous season/rank/focus time
-      const refDate = new Date();
-      const startOfCurrMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth(), 1, 0, 0, 0, 0);
-      const startOfPrevMonthUTC = Date.UTC(refDate.getUTCFullYear(), refDate.getUTCMonth() - 1, 1, 0, 0, 0, 0);
       const prevMonthFocusSeconds = (activeSessions || []).reduce((acc: number, s: any) => {
-        const ts = new Date(s?.started_at || s?.created_at || 0).getTime();
+        const ts = new Date(s?.started_at || s?.startTime || s?.created_at || 0).getTime();
         if (ts >= startOfPrevMonthUTC && ts < startOfCurrMonthUTC) {
-          return acc + Math.max(0, Number(s?.duration_seconds || 0));
+          return acc + Math.max(0, Number(s?.credited_seconds ?? s?.duration_seconds ?? s?.durationSeconds ?? 0));
         }
         return acc;
       }, 0);
@@ -1215,65 +1250,60 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         prevMonthFocusSeconds > 0 &&
         (userReset.previousRP > 0 || Boolean((user as any)?.last_season_rank));
 
+      if (!hasPreviousSeasonEvidence) {
+        // Do NOT poison localStorage acknowledged flag here because sessions may still be syncing
+        return;
+      }
+
+      const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' });
+
+      // Keep carryover baseline consistent without regressing higher known same-season RP
+      const existingBaseRp = Math.min(
+        HARD_RESET_CAP_RP,
+        Math.max(0, Number((user as any)?.season_base_rp ?? (user as any)?.carryover_rp ?? 0))
+      );
+      const isSameMonthCarryover = (user as any)?.last_reset_month === currentMonth;
+      const safeCarryoverRp = isSameMonthCarryover
+        ? Math.max(userReset.startingRP, existingBaseRp)
+        : userReset.startingRP;
+      const existingSeasonRp = Number(user.seasonRp ?? (user as any)?.rp ?? 0) || 0;
+      const safeSeasonRp = Math.max(
+        calculateSeasonRp(safeCarryoverRp, Math.max(0, Math.floor(live.seasonRp > safeCarryoverRp ? (live.seasonRp - live.startingRp) * 36 : 0))),
+        live.startingRp === safeCarryoverRp ? Math.max(live.seasonRp, getAuthoritativeKnownSeasonRp(user)) : safeCarryoverRp
+      );
+      const safeRankTier = getRankTier(safeSeasonRp);
+
       // 1. Check for pending reset payload stashed during AuthContext login/profile fetch
       try {
         const pendingRaw = localStorage.getItem(`studypulse_pending_season_reset_${safeKey}`);
         if (pendingRaw) {
           const pending = JSON.parse(pendingRaw);
-          if (pending && pending.needs_reset && hasPreviousSeasonEvidence) {
-            if (Number(pending.starting_rp) === userReset.startingRP) {
-              const startRp = Number(pending.starting_rp ?? 0);
-              const rankTitle = live.rankTier.name || pending.new_rank || getRankTier(startRp).fullTitle;
-              if (isMounted) {
-                updateProfile({
-                  rp: live.seasonRp,
-                  seasonRp: live.seasonRp,
-                  season_base_rp: startRp,
-                  carryover_rp: startRp,
-                  rank_title: rankTitle,
-                  currentSeasonId: currentMonth,
-                });
-                setSeasonResetAlert(pending);
-              }
-              return;
-            } else {
-              // Stale pending reset from prior calculation, remove it
-              localStorage.removeItem(`studypulse_pending_season_reset_${safeKey}`);
+          if (pending && pending.needs_reset) {
+            const startRp = userReset.startingRP ?? Number(pending.starting_rp ?? 0);
+            const prevRank = userReset.previousRankTitle || pending.previous_rank || 'Bronze I';
+            const newRank = userReset.newRankTitle || pending.new_rank || getRankTier(startRp).fullTitle;
+            const syncedPayload: SeasonResetData = {
+              needs_reset: true,
+              previous_rank: prevRank,
+              new_rank: newRank,
+              starting_rp: startRp,
+              month_name: pending.month_name || currentMonthName,
+            };
+            if (isMounted) {
+              updateProfile({
+                rp: Math.max(safeSeasonRp, startRp),
+                seasonRp: Math.max(safeSeasonRp, startRp),
+                season_base_rp: startRp,
+                carryover_rp: startRp,
+                rank_title: safeRankTier.fullTitle || newRank,
+                currentSeasonId: currentMonth,
+              });
+              setSeasonResetAlert(syncedPayload);
             }
-          } else {
-            localStorage.removeItem(`studypulse_pending_season_reset_${safeKey}`);
+            return;
           }
         }
       } catch { }
-
-      const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' });
-
-      // Guarantee state profile does not lag behind dynamic soft-reset baseline without regressing higher known RP
-      const existingBaseRp = Math.min(
-        HARD_RESET_CAP_RP,
-        Math.max(0, Number((user as any)?.season_base_rp ?? (user as any)?.carryover_rp ?? 0))
-      );
-      const safeCarryoverRp = Math.max(userReset.startingRP, existingBaseRp);
-      const existingSeasonRp = Number(user.seasonRp ?? (user as any)?.rp ?? 0) || 0;
-      const safeSeasonRp = Math.max(live.seasonRp, getAuthoritativeKnownSeasonRp(user));
-      const safeRankTier = getRankTier(safeSeasonRp);
-
-      if (
-        user.currentSeasonId !== currentMonth ||
-        safeCarryoverRp !== existingBaseRp ||
-        safeSeasonRp > existingSeasonRp
-      ) {
-        if (isMounted) {
-          updateProfile({
-            rp: safeSeasonRp,
-            seasonRp: safeSeasonRp,
-            season_base_rp: safeCarryoverRp,
-            carryover_rp: safeCarryoverRp,
-            rank_title: safeRankTier.fullTitle,
-            currentSeasonId: currentMonth,
-          });
-        }
-      }
 
       // 2. Supabase RPC check_and_apply_season_reset()
       if (supabase && !user.id.startsWith('user-scholar') && !user.id.startsWith('guest')) {
@@ -1288,23 +1318,6 @@ export function StudyProvider({ children }: { children: ReactNode }) {
               const newRank = userReset.newRankTitle || parsedData.new_rank || 'Bronze I';
               const startingRP = userReset.startingRP ?? parsedData.starting_rp ?? 0;
 
-              if (!hasPreviousSeasonEvidence) {
-                try {
-                  localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
-                } catch { }
-                if (isMounted) {
-                  updateProfile({
-                    rp: startingRP,
-                    seasonRp: startingRP,
-                    rank_title: newRank,
-                    season_base_rp: startingRP,
-                    carryover_rp: startingRP,
-                    currentSeasonId: currentMonth,
-                  });
-                }
-                return;
-              }
-
               const resolvedPayload: SeasonResetData = {
                 needs_reset: true,
                 previous_rank: previousRank,
@@ -1315,9 +1328,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
               if (isMounted) {
                 updateProfile({
-                  rp: startingRP,
-                  seasonRp: startingRP,
-                  rank_title: newRank,
+                  rp: Math.max(safeSeasonRp, startingRP),
+                  seasonRp: Math.max(safeSeasonRp, startingRP),
+                  rank_title: safeRankTier.fullTitle || newRank,
                   season_base_rp: startingRP,
                   carryover_rp: startingRP,
                   currentSeasonId: currentMonth,
@@ -1332,54 +1345,48 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 3. Client-side Model 2 check (graceful fallback for local dev, offline, or prior to RPC migration)
-      if (user.currentSeasonId && user.currentSeasonId !== currentMonth) {
-        if (!hasPreviousSeasonEvidence) {
-          try {
-            localStorage.setItem(`season_reset_alert_acknowledged_${safeKey}`, 'true');
-          } catch { }
-          if (isMounted) {
-            updateProfile({
-              currentSeasonId: currentMonth,
-              seasonRp: user.seasonRp ?? user.rp ?? 0,
-            });
-          }
-          return;
-        }
+      // 3. Unacknowledged new-season fallback (handles AuthContext/cron pre-updates and offline/local dev)
+      const resetAlertData: SeasonResetData = {
+        needs_reset: true,
+        previous_rank: userReset.previousRankTitle,
+        new_rank: userReset.newRankTitle,
+        starting_rp: userReset.startingRP,
+        month_name: currentMonthName,
+      };
 
-        const resetAlertData: SeasonResetData = {
-          needs_reset: true,
-          previous_rank: userReset.previousRankTitle,
-          new_rank: userReset.newRankTitle,
-          starting_rp: userReset.startingRP,
-          month_name: currentMonthName,
-        };
-
-        if (isMounted) {
+      if (isMounted) {
+        if (
+          user.currentSeasonId !== currentMonth ||
+          safeCarryoverRp !== existingBaseRp ||
+          safeSeasonRp > existingSeasonRp
+        ) {
           updateProfile({
-            rp: userReset.startingRP,
-            seasonRp: userReset.startingRP,
-            rank_title: userReset.newRankTitle,
-            season_base_rp: userReset.startingRP,
-            carryover_rp: userReset.startingRP,
+            rp: safeSeasonRp,
+            seasonRp: safeSeasonRp,
+            rank_title: safeRankTier.fullTitle,
+            season_base_rp: safeCarryoverRp,
+            carryover_rp: safeCarryoverRp,
             currentSeasonId: currentMonth,
           });
-          setSeasonResetAlert(resetAlertData);
         }
-      } else if (!user.currentSeasonId) {
-        updateProfile({
-          currentSeasonId: currentMonth,
-          seasonRp: user.seasonRp ?? user.rp ?? 0,
-        });
+        setSeasonResetAlert(resetAlertData);
       }
     };
 
     performSeasonResetCheck();
 
+    const handlePendingResetEvent = () => {
+      if (isMounted) {
+        void performSeasonResetCheck();
+      }
+    };
+    window.addEventListener('studypulse:season-reset-pending', handlePendingResetEvent);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('studypulse:season-reset-pending', handlePendingResetEvent);
     };
-  }, [user?.id, user?.currentSeasonId, user?.seasonRp, isLoading, isAuthenticated, updateProfile]);
+  }, [user?.id, user?.currentSeasonId, user?.seasonRp, (user as any)?.last_reset_month, sessions.length, isLoading, isAuthenticated, updateProfile]);
 
   // Compute total focus time in seconds from all saved sessions (merging overlapping sessions)
   const totalStudySeconds = useMemo(() => {

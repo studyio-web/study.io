@@ -690,6 +690,86 @@ export function resolveAccountSeasonCarryover(
   return safeCarryover;
 }
 
+/**
+ * Computes the starting carryover RP entering `targetSeasonId` (e.g. "2026-12")
+ * by rolling prior UTC months forward with 2-below soft resets and combining
+ * any known stored base RP or verified account-level carryover baseline.
+ */
+export function resolveSeasonCarryoverRP(
+  user: any,
+  sessions: any[] = [],
+  targetSeasonId: string,
+  knownBaseRp: number = 0
+): number {
+  const [targetYearStr, targetMonthStr] = String(targetSeasonId || '').split('-');
+  const targetYear = Number(targetYearStr);
+  const targetMonth = Number(targetMonthStr);
+  if (!Number.isFinite(targetYear) || !Number.isFinite(targetMonth) || targetMonth < 1 || targetMonth > 12) {
+    return Math.min(HARD_RESET_CAP_RP, Math.max(0, Number(knownBaseRp || 0)));
+  }
+
+  const targetStartMs = Date.UTC(targetYear, targetMonth - 1, 1, 0, 0, 0, 0);
+  const targetStartDate = new Date(targetStartMs);
+  const targetTotalMonths = targetYear * 12 + (targetMonth - 1);
+
+  const monthSeconds = new Map<string, number>();
+  let earliestTotalMonths = Number.POSITIVE_INFINITY;
+
+  if (Array.isArray(sessions) && sessions.length > 0) {
+    for (const s of sessions) {
+      if (!s) continue;
+      const raw = String(s.startTime || s.started_at || s.startedAt || s.createdAt || s.created_at || s.date || '');
+      if (!raw) continue;
+      const ms = new Date(raw).getTime();
+      if (!Number.isFinite(ms) || ms < Date.UTC(2024, 0, 1) || ms >= targetStartMs) continue;
+      const d = new Date(ms);
+      const y = d.getUTCFullYear();
+      const mIdx = d.getUTCMonth();
+      const ymKey = `${y}-${String(mIdx + 1).padStart(2, '0')}`;
+      const dur = Math.max(
+        0,
+        Math.floor(Number(s.credited_seconds ?? s.creditedSeconds ?? s.durationSeconds ?? s.duration_seconds ?? s.duration ?? 0))
+      );
+      if (dur > 0) {
+        monthSeconds.set(ymKey, (monthSeconds.get(ymKey) || 0) + dur);
+        const totalM = y * 12 + mIdx;
+        if (totalM < earliestTotalMonths) earliestTotalMonths = totalM;
+      }
+    }
+  }
+
+  let rollingBase = 0;
+  if (Number.isFinite(earliestTotalMonths) && earliestTotalMonths < targetTotalMonths) {
+    const clampedStart = Math.max(earliestTotalMonths, targetTotalMonths - 24);
+    for (let totalM = clampedStart; totalM < targetTotalMonths; totalM++) {
+      const y = Math.floor(totalM / 12);
+      const mIdx = totalM % 12;
+      const ymKey = `${y}-${String(mIdx + 1).padStart(2, '0')}`;
+      const monthStartDate = new Date(Date.UTC(y, mIdx, 1, 0, 0, 0, 0));
+      const monthBase = resolveAccountSeasonCarryover(user, rollingBase, monthStartDate);
+      const secs = monthSeconds.get(ymKey) || 0;
+      if (secs > 0) {
+        const monthEndRp = monthBase + Math.floor(secs / 36);
+        rollingBase = Math.min(HARD_RESET_CAP_RP, calculateSeasonReset(monthEndRp).newRP);
+      } else {
+        rollingBase = 0;
+      }
+    }
+  }
+
+  const dbSameTargetBase =
+    user?.last_reset_month === targetSeasonId || (!user?.last_reset_month && user?.currentSeasonId === targetSeasonId)
+      ? Math.max(0, Number(user?.season_base_rp ?? user?.carryover_rp ?? 0))
+      : 0;
+
+  const seededBase = Math.min(
+    HARD_RESET_CAP_RP,
+    Math.max(rollingBase, Math.max(0, Number(knownBaseRp || 0)), dbSameTargetBase)
+  );
+
+  return resolveAccountSeasonCarryover(user, seededBase, targetStartDate);
+}
+
 export function resolveUserSeasonReset(
   user: any,
   sessions: any[] = [],
@@ -762,9 +842,11 @@ export function resolveUserSeasonReset(
 
   let previousRP = 0;
   let matchedTier: RankTierConfig | undefined;
+  const prevSeasonId = getPreviousSeasonId(referenceDate);
 
   if (prevSeconds > 0) {
-    previousRP = Math.floor(prevSeconds / 36);
+    const prevCarryoverRp = resolveSeasonCarryoverRP(user, sessions, prevSeasonId);
+    previousRP = prevCarryoverRp + Math.floor(prevSeconds / 36);
     matchedTier = getRankTier(previousRP).config;
   } else if (user?.last_season_rp && Number(user.last_season_rp) > 0) {
     previousRP = Number(user.last_season_rp);
@@ -786,9 +868,10 @@ export function resolveUserSeasonReset(
       previousRP = matchedTier.minRP;
     }
   } else if (
-    (user?.season_rp && Number(user.season_rp) > 0) ||
-    (user?.seasonRp && Number(user.seasonRp) > 0) ||
-    (user?.rp && Number(user.rp) > 0)
+    user?.last_reset_month !== currentSeasonId &&
+    ((user?.season_rp && Number(user.season_rp) > 0) ||
+      (user?.seasonRp && Number(user.seasonRp) > 0) ||
+      (user?.rp && Number(user.rp) > 0))
   ) {
     previousRP = Number(user.season_rp ?? user.seasonRp ?? user.rp);
     matchedTier = getRankTier(previousRP).config;

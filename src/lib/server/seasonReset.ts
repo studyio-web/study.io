@@ -2,6 +2,7 @@ import 'server-only';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from './supabaseAdmin';
 import { getRankTier, calculateSeasonRp, HARD_RESET_CAP_RP } from '../ranks';
+import { resolveAccountSeasonCarryover } from '../rankedSystem';
 
 export interface SeasonResetResult {
   success: boolean;
@@ -152,7 +153,11 @@ export async function executeMonthlySeasonReset(
       newCarryoverRp = 0; // Inactive decay
     } else {
       // User was active: Season RP = previous base carryover + Math.floor(prevMonthSeconds / 36)
-      const prevBase = Number(profile.season_base_rp || 0);
+      const prevBase = resolveAccountSeasonCarryover(
+        profile,
+        Number(profile.season_base_rp || 0),
+        new Date(prevMonthStartUTC)
+      );
       previousFinalSeasonRp = calculateSeasonRp(prevBase, prevMonthSeconds);
       previousTierObj = getRankTier(previousFinalSeasonRp);
 
